@@ -1,0 +1,4075 @@
+(function () {
+  "use strict";
+
+  const canvas = document.getElementById("sim-canvas");
+  const sim = new window.SocietySim();
+  const renderer = new window.SocietyRenderer(canvas, sim);
+
+  const ui = {
+    lens: "politics",
+    showHeatmap: true,
+    showTrails: false,
+    showBonds: true,
+    paused: false,
+    speed: 1,
+    selectedId: null,
+    followSelected: false,
+    cardExpanded: false,
+    cardTab: "profile",
+    camPreset: "director",
+    directorTimer: 0,
+    directorBeat: 0,
+    lastDirectorKind: null,
+    pendingImportantKind: null,
+    pendingImportantUrgent: false,
+    urgentDelay: 0,
+    importantCheckAccum: 0,
+    lastSeenMaxGen: 1,
+    lastLeadAlertMs: 0,
+    eventCam: null,
+    manualCamActive: false,
+    manualCamIdleTimer: 0,
+    manualCamLastSec: -1,
+    chatVoices: true
+  };
+
+  // DOM refs
+  const lensBtns = document.querySelectorAll("[data-lens]");
+  const camPresetBtns = document.querySelectorAll("[data-cam-preset]");
+  const btnCamPreset = document.getElementById("btn-cam-preset");
+  const camActionNote = document.getElementById("cam-action-note");
+  const btnSpeed = document.getElementById("btn-speed");
+  const btnVoices = document.getElementById("btn-voices");
+  const btnHeatmap = document.getElementById("toggle-heatmap");
+  const btnTrails = document.getElementById("toggle-trails");
+  const btnBonds = document.getElementById("toggle-bonds");
+  const btnPause = document.getElementById("btn-pause");
+  const btnResetSim = document.getElementById("btn-reset-sim");
+  const btnResetCam = document.getElementById("btn-reset-cam");
+  const shockDropdown = document.getElementById("shock-dropdown");
+  const shockPillBtn = document.getElementById("shock-pill-btn");
+  const shockMenu = document.getElementById("shock-menu");
+  const btnBoom = document.getElementById("shock-boom");
+  const btnFamine = document.getElementById("shock-famine");
+  const btnPlague = document.getElementById("shock-plague");
+  const shockStatus = document.getElementById("shock-status");
+  const fpsBadge = document.getElementById("fps-badge");
+
+  const sidebar = document.getElementById("sidebar");
+  const sidebarToggle = document.getElementById("sidebar-toggle");
+  const hudPill = document.getElementById("hud-pill");
+  const hudPillText = document.getElementById("hud-pill-text");
+
+  const kpiPop = document.getElementById("kpi-pop");
+  const kpiYear = document.getElementById("kpi-year");
+  const kpiGen = document.getElementById("kpi-gen");
+  const kpiGini = document.getElementById("kpi-gini");
+  const chartPopMeta = document.getElementById("chart-pop-meta");
+  const chartPopCanvas = document.getElementById("chart-pop");
+  const chartPopLegendEl = document.getElementById("chart-pop-legend");
+  const matrixMeta = document.getElementById("matrix-meta");
+  const demoMatrixEl = document.getElementById("demo-matrix");
+  const inspectorSection = document.getElementById("inspector-section");
+  const inspectorBody = document.getElementById("inspector-body");
+  const lensLegend = document.getElementById("lens-legend");
+  const lensDock = document.getElementById("lens-dock");
+  const lensPillBtn = document.getElementById("lens-pill-btn");
+  const lensPillValue = document.getElementById("lens-pill-value");
+  const lensPillSwatch = document.getElementById("lens-pill-swatch");
+  const lensMenu = document.getElementById("lens-menu");
+  const demoPillBtn = document.getElementById("demo-pill-btn");
+  const demoInviteTip = document.getElementById("demo-invite-tip");
+  const demoPillIcon = document.getElementById("demo-pill-icon");
+  const demoPillLabel = document.getElementById("demo-pill-label");
+  const demoCursor = document.getElementById("demo-cursor");
+  const demoCursorRipple = document.getElementById("demo-cursor-ripple");
+  const demoCaption = document.getElementById("demo-caption");
+  const demoCaptionText = document.getElementById("demo-caption-text");
+  const studioTabs = document.querySelectorAll("[data-studio-tab]");
+  const tabPaneStats = document.getElementById("tab-panel-stats");
+  const tabPaneChats = document.getElementById("tab-panel-chats");
+  const tabPaneView = document.getElementById("tab-panel-view");
+  const chatTabCountEl = document.getElementById("chat-tab-count");
+  const chatSumTotal = document.getElementById("chat-sum-total");
+  const chatSumEvents = document.getElementById("chat-sum-events");
+  const chatSumAmbient = document.getElementById("chat-sum-ambient");
+  const chatEventsMeta = document.getElementById("chat-events-meta");
+  const chatAmbientMeta = document.getElementById("chat-ambient-meta");
+  const chatStatsEventsEl = document.getElementById("chat-stats-events");
+  const chatStatsAmbientEl = document.getElementById("chat-stats-ambient");
+  const followTooltip = document.getElementById("follow-tooltip");
+  const followConnector = document.getElementById("follow-connector");
+  const followConnectorLine = document.getElementById("follow-connector-line");
+  const followConnectorDot = document.getElementById("follow-connector-dot");
+  const followConnectorTip = document.getElementById("follow-connector-tip");
+  const kinLabelsEl = document.getElementById("kin-labels");
+  const kinConnectorsEl = document.getElementById("kin-connectors");
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const kinLabelMap = new Map();
+  let kinLastTextAt = 0;
+
+  let drawerAnimateOnce = false;
+  const cardDismiss = { personId: null, exitTimer: null, clearTimer: null };
+  let lastInspectorStatus = { id: null, alive: false };
+  const followTipState = {
+    personId: null,
+    lastSeq: 0,
+    toasts: [],
+    deathHoldUntil: 0,
+    lastRenderAt: 0,
+    x: 0,
+    y: 0,
+    posInit: false,
+    lastSideX: 0,
+    lastSideY: -1,
+    hovered: false,
+    pointerDown: false
+  };
+
+  function cancelCardDismiss() {
+    if (cardDismiss.exitTimer !== null) {
+      clearTimeout(cardDismiss.exitTimer);
+      cardDismiss.exitTimer = null;
+    }
+    if (cardDismiss.clearTimer !== null) {
+      clearTimeout(cardDismiss.clearTimer);
+      cardDismiss.clearTimer = null;
+    }
+    cardDismiss.personId = null;
+    inspectorSection.classList.remove("dismissing");
+    followTooltip.classList.remove("fading", "deceased");
+    followConnector.classList.remove("fading");
+    kinLabelsEl.classList.remove("fading");
+  }
+
+  function startCardDismiss(personId) {
+    if (cardDismiss.personId === personId) return;
+    cancelCardDismiss();
+    cardDismiss.personId = personId;
+    lastInspectorStatus = { id: personId, alive: false };
+    updateInspector(true);
+
+    const card = inspectorBody.querySelector(".id-card");
+    if (card) {
+      card.classList.add("deceased-fade");
+    }
+
+    cardDismiss.exitTimer = setTimeout(() => {
+      const currentCard = inspectorBody.querySelector(".id-card");
+      if (currentCard) {
+        currentCard.classList.add("exiting");
+      }
+      inspectorSection.classList.add("dismissing");
+      followTooltip.classList.add("fading");
+      followConnector.classList.add("fading");
+      kinLabelsEl.classList.add("fading");
+    }, 1850);
+
+    cardDismiss.clearTimer = setTimeout(() => {
+      const wasSelected = ui.selectedId === personId;
+      if (wasSelected) {
+        ui.selectedId = null;
+        ui.followSelected = false;
+        ui.cardExpanded = false;
+        ui.cardTab = "profile";
+      }
+      cardDismiss.personId = null;
+      cardDismiss.exitTimer = null;
+      cardDismiss.clearTimer = null;
+      inspectorSection.classList.remove("dismissing");
+      followTooltip.classList.remove("fading", "deceased");
+      followConnector.classList.remove("fading");
+      kinLabelsEl.classList.remove("fading");
+      lastInspectorStatus = { id: null, alive: false };
+      updateInspector(true);
+      if (wasSelected) {
+        applyCameraPreset("director");
+      }
+    }, 2650);
+  }
+
+  function faithIconHtml(relInfo, size = 11, color = null) {
+    const c = color || (relInfo && relInfo.color) || "currentColor";
+    const key = (relInfo && relInfo.iconKey) || "secular";
+    let inner = "";
+    if (key === "solari") {
+      inner = `<circle cx="8" cy="8" r="2.9" fill="${c}"/><path d="M8 1.5v2.1M8 12.4v2.1M1.5 8h2.1M12.4 8h2.1M3.4 3.4l1.5 1.5M11.1 11.1l1.5 1.5M12.6 3.4l-1.5 1.5M4.9 11.1l-1.5 1.5" stroke="${c}" stroke-width="1.5" stroke-linecap="round"/>`;
+    } else if (key === "aetheri") {
+      inner = `<path d="M8 1.2L9.7 6.3L14.8 8L9.7 9.7L8 14.8L6.3 9.7L1.2 8L6.3 6.3Z" fill="${c}"/>`;
+    } else if (key === "verdant") {
+      inner = `<path d="M13.6 2.4C7.8 2.4 3.6 6.2 3.6 12C9.4 12 13.6 8.2 13.6 2.4Z" fill="${c}"/><path d="M2.8 13.2L10.4 5.6" stroke="rgba(10,16,30,0.65)" stroke-width="1.3" stroke-linecap="round"/>`;
+    } else if (key === "vesper") {
+      inner = `<path d="M10.4 2.1A5.8 5.8 0 1 0 13.8 11.5A4.6 4.6 0 1 1 10.4 2.1Z" fill="${c}"/>`;
+    } else {
+      inner = `<circle cx="8" cy="8" r="4.9" fill="none" stroke="${c}" stroke-width="1.7"/><circle cx="8" cy="8" r="1.5" fill="${c}"/>`;
+    }
+    return `<svg class="cid-faith-ico" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true">${inner}</svg>`;
+  }
+
+  function cityFlagHtml(spotOrId, w = 14, h = 9) {
+    const spot = typeof spotOrId === "number"
+      ? (spotOrId >= 0 ? sim.hotspots[spotOrId] : null)
+      : spotOrId;
+    if (!spot || !spot.flag) {
+      return `<svg class="cid-flag-ico" viewBox="0 0 18 12" width="${w}" height="${h}" aria-hidden="true"><rect width="18" height="12" fill="#1e293b"/><path d="M2.5 9L6.5 4.4L9.5 7.4L12.2 4.8L15.5 9" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+    const { pattern, c1, c2, c3 } = spot.flag;
+    let body = `<rect width="18" height="12" fill="${c1}"/>`;
+    if (pattern === "bicolor-sun") {
+      body = `<rect width="18" height="6" fill="${c1}"/><rect y="6" width="18" height="6" fill="${c2}"/><circle cx="9" cy="6" r="2.7" fill="${c3}"/>`;
+    } else if (pattern === "triband-diamond") {
+      body = `<rect width="6" height="12" fill="${c1}"/><rect x="6" width="6" height="12" fill="${c2}"/><rect x="12" width="6" height="12" fill="${c1}"/><polygon points="9,2.8 12.4,6 9,9.2 5.6,6" fill="${c3}"/>`;
+    } else if (pattern === "sash-chevron") {
+      body = `<rect width="18" height="12" fill="${c1}"/><polygon points="0,9.5 13.5,0 18,0 18,2.5 4.5,12 0,12" fill="${c2}"/><polygon points="2.2,3 5.6,6 2.2,9 2.2,7.3 3.7,6 2.2,4.7" fill="${c3}"/>`;
+    } else if (pattern === "cross-star") {
+      body = `<rect width="18" height="12" fill="${c1}"/><rect x="5.4" width="2.6" height="12" fill="${c2}"/><rect y="4.7" width="18" height="2.6" fill="${c2}"/><circle cx="6.7" cy="6" r="1.4" fill="${c3}"/>`;
+    } else if (pattern === "bicolor-crescent") {
+      body = `<rect width="7" height="12" fill="${c1}"/><rect x="7" width="11" height="12" fill="${c2}"/><path d="M12.9 3A3.1 3.1 0 1 0 12.9 9A2.4 2.4 0 1 1 12.9 3Z" fill="${c3}"/>`;
+    } else if (pattern === "stripes-ring") {
+      body = `<rect width="18" height="4" fill="${c1}"/><rect y="4" width="18" height="4" fill="${c2}"/><rect y="8" width="18" height="4" fill="${c1}"/><circle cx="9" cy="6" r="2.5" fill="none" stroke="${c3}" stroke-width="1.4"/>`;
+    }
+    return `<svg class="cid-flag-ico" viewBox="0 0 18 12" width="${w}" height="${h}" aria-hidden="true">${body}</svg>`;
+  }
+
+  function renderLensLegend(lens) {
+    lensLegend.replaceChildren();
+
+    const keyLabel = document.createElement("span");
+    keyLabel.className = "legend-key";
+    keyLabel.textContent = "Key";
+    lensLegend.appendChild(keyLabel);
+
+    if (lens === "politics" || lens === "religion") {
+      const items = lens === "politics" ? sim.coalitions : sim.religions;
+      const list = document.createElement("div");
+      list.className = "legend-grid";
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i];
+        const item = document.createElement("span");
+        item.className = "legend-item";
+        if (lens === "religion") {
+          item.innerHTML = `${faithIconHtml(entry, 11, entry.color)}<span>${entry.name}</span>`;
+        } else {
+          const dot = document.createElement("span");
+          dot.className = "legend-dot";
+          dot.style.background = entry.color;
+          const lbl = document.createElement("span");
+          lbl.textContent = entry.name;
+          item.append(dot, lbl);
+        }
+        list.appendChild(item);
+      }
+      lensLegend.appendChild(list);
+      return;
+    }
+
+    const specs = {
+      wealth: { left: "Poor", mid: "Mid", right: "Affluent", grad: "linear-gradient(90deg, #723ee8 0%, #1c9af5 25%, #20d486 50%, #fc881e 75%, #ffec4e 100%)" },
+      age: { left: "Child (0)", mid: "Adult (40)", right: "Elder (82+)", grad: "linear-gradient(90deg, #44f272 0%, #1cc6fc 25%, #fcc024 50%, #f24a70 75%, #b858fa 100%)" },
+      health: { left: "Critical", mid: "Fair", right: "Vital", grad: "linear-gradient(90deg, #f8303e 0%, #fc801e 25%, #fad62a 50%, #2ce070 75%, #24e8e0 100%)" }
+    };
+    const spec = specs[lens];
+    if (!spec) return;
+
+    const bar = document.createElement("div");
+    bar.className = "legend-grad";
+    bar.style.background = spec.grad;
+    const scale = document.createElement("div");
+    scale.className = "legend-scale";
+    const lSpan = document.createElement("span");
+    lSpan.textContent = spec.left;
+    const mSpan = document.createElement("span");
+    mSpan.textContent = spec.mid;
+    const rSpan = document.createElement("span");
+    rSpan.textContent = spec.right;
+    scale.append(lSpan, mSpan, rSpan);
+    lensLegend.append(bar, scale);
+  }
+
+  function setStudioTab(tab) {
+    studioTabs.forEach((btn) => {
+      const isActive = btn.dataset.studioTab === tab;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+    });
+    tabPaneStats.classList.toggle("active", tab === "stats");
+    if (tabPaneChats) tabPaneChats.classList.toggle("active", tab === "chats");
+    tabPaneView.classList.toggle("active", tab === "view");
+  }
+
+  studioTabs.forEach((btn) => {
+    btn.addEventListener("click", () => setStudioTab(btn.dataset.studioTab));
+  });
+
+  function setLensMenuOpen(open) {
+    if (!lensMenu || !lensPillBtn) return;
+    lensMenu.classList.toggle("hidden", !open);
+    lensPillBtn.classList.toggle("open", open);
+    lensPillBtn.setAttribute("aria-expanded", String(open));
+  }
+
+  function setLens(lens) {
+    ui.lens = lens;
+    lensBtns.forEach((b) => {
+      const isActive = b.dataset.lens === lens;
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-checked", String(isActive));
+    });
+    const label = lens.charAt(0).toUpperCase() + lens.slice(1);
+    if (lensPillValue) {
+      lensPillValue.textContent = label;
+    }
+    if (lensPillSwatch) {
+      lensPillSwatch.className = `lens-swatch swatch-${lens}`;
+    }
+    renderLensLegend(lens);
+  }
+
+  if (lensPillBtn && lensMenu) {
+    lensPillBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setLensMenuOpen(lensMenu.classList.contains("hidden"));
+    });
+    lensMenu.addEventListener("pointerdown", (e) => e.stopPropagation());
+    document.addEventListener("pointerdown", (e) => {
+      if (lensDock && !lensDock.contains(e.target) && !lensMenu.classList.contains("hidden")) {
+        setLensMenuOpen(false);
+      }
+    });
+  }
+
+  lensBtns.forEach((b) => {
+    b.addEventListener("click", () => setLens(b.dataset.lens));
+  });
+
+  const SPEED_STEPS = [0.5, 1, 2, 4];
+  function syncSpeedBtn() {
+    if (!btnSpeed) return;
+    btnSpeed.textContent = `${ui.speed}×`;
+    btnSpeed.classList.toggle("speed-fast", ui.speed > 1);
+    btnSpeed.classList.toggle("speed-slow", ui.speed < 1);
+  }
+  if (btnSpeed) {
+    syncSpeedBtn();
+    btnSpeed.addEventListener("click", () => {
+      const idx = SPEED_STEPS.indexOf(ui.speed);
+      ui.speed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+      syncSpeedBtn();
+    });
+  }
+
+  btnHeatmap.addEventListener("click", () => {
+    ui.showHeatmap = !ui.showHeatmap;
+    btnHeatmap.classList.toggle("active", ui.showHeatmap);
+  });
+
+  btnTrails.addEventListener("click", () => {
+    ui.showTrails = !ui.showTrails;
+    btnTrails.classList.toggle("active", ui.showTrails);
+  });
+
+  btnBonds.addEventListener("click", () => {
+    ui.showBonds = !ui.showBonds;
+    btnBonds.classList.toggle("active", ui.showBonds);
+  });
+
+  function togglePause() {
+    ui.paused = !ui.paused;
+    if (btnPause) btnPause.textContent = ui.paused ? "Play" : "Pause";
+    if (ui.paused) stopCitizenVoice();
+  }
+
+  if (btnPause) btnPause.addEventListener("click", togglePause);
+
+  function setChatVoicesEnabled(enabled) {
+    ui.chatVoices = Boolean(enabled);
+    if (btnVoices) {
+      btnVoices.classList.toggle("active", ui.chatVoices);
+      btnVoices.setAttribute("aria-pressed", ui.chatVoices ? "true" : "false");
+    }
+    if (!ui.chatVoices) {
+      stopCitizenVoice();
+    }
+  }
+
+  if (btnVoices) {
+    btnVoices.addEventListener("click", () => {
+      userHasInteracted = true;
+      setChatVoicesEnabled(!ui.chatVoices);
+    });
+  }
+
+  if (btnResetSim) btnResetSim.addEventListener("click", () => {
+    cancelCardDismiss();
+    resetMatrixHistory();
+    sim.reset();
+    if (renderer.resetChatStats) renderer.resetChatStats();
+    renderer.resetView();
+    ui.selectedId = null;
+    ui.followSelected = false;
+    ui.pendingImportantKind = null;
+    ui.pendingImportantUrgent = false;
+    ui.urgentDelay = 0;
+    ui.importantCheckAccum = 0;
+    ui.lastSeenMaxGen = 1;
+    ui.lastLeadAlertMs = 0;
+    ui.eventCam = null;
+    applyCameraPreset("director");
+    updateSidebar(true);
+  });
+
+  if (btnResetCam) btnResetCam.addEventListener("click", () => {
+    ui.followSelected = false;
+    ui.eventCam = null;
+    renderer.resetView();
+    markUserCameraInput();
+    updateInspector();
+  });
+
+  const MANUAL_CAM_TIMEOUT = 5.0;
+  const EVENT_CAM_KINDS = new Set(["births", "souls", "bonds", "crisis", "shifts"]);
+
+  const CAM_PRESET_ORDER = [
+    "director", "atlas", "zenith", "horizon",
+    "births", "bonds", "souls", "crisis", "shifts"
+  ];
+  const CAM_PRESET_LABELS = {
+    director: "Director",
+    atlas: "Atlas",
+    zenith: "Zenith",
+    horizon: "Horizon",
+    births: "Births",
+    bonds: "Bonds",
+    souls: "Souls",
+    crisis: "Crisis",
+    shifts: "Shifts"
+  };
+
+  function setCamNote(text) {
+    if (camActionNote) {
+      camActionNote.textContent = text;
+    }
+  }
+
+  function setActiveCamPresetChip(id) {
+    ui.camPreset = id;
+    camPresetBtns.forEach((b) => b.classList.toggle("active", b.dataset.camPreset === id));
+    if (btnCamPreset) {
+      btnCamPreset.textContent = `Cam: ${CAM_PRESET_LABELS[id] || "Atlas"}`;
+    }
+  }
+
+  function markUserCameraInput() {
+    ui.manualCamIdleTimer = 0;
+    ui.manualCamLastSec = -1;
+    if (!ui.followSelected) {
+      ui.manualCamActive = true;
+      ui.eventCam = null;
+      if (ui.camPreset === "director" || EVENT_CAM_KINDS.has(ui.camPreset)) {
+        setActiveCamPresetChip("atlas");
+      }
+      setCamNote("Manual · Director in 5s");
+    }
+  }
+
+  function getBusiestSpot(offset = 0) {
+    const spots = sim.hotspots;
+    if (!spots || spots.length === 0) return { x: sim.worldW * 0.5, z: sim.worldD * 0.5 };
+    const counts = new Int32Array(spots.length);
+    for (let i = 0; i < sim.people.length; i += 2) {
+      const p = sim.people[i];
+      let bestH = 0;
+      let bestD2 = Infinity;
+      for (let h = 0; h < spots.length; h++) {
+        const dx = spots[h].x - p.x;
+        const dz = spots[h].z - p.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestH = h;
+        }
+      }
+      counts[bestH]++;
+    }
+    const ranked = spots.map((s, idx) => ({ spot: s, count: counts[idx] })).sort((a, b) => b.count - a.count);
+    return ranked[offset % ranked.length].spot;
+  }
+
+  function startEventCamBeat(kind, excludePersonId = null) {
+    const cue = sim.cueUpcomingEvent(kind, excludePersonId);
+    if (!cue) {
+      const focus = sim.getActionFocus(kind, null, ui.directorBeat++);
+      ui.eventCam = { kind, cue: null, phase: "showing", timer: 0, lastPersonId: focus.personId || null, focusId: focus.personId || null, eventX: focus.x, eventZ: focus.z };
+      renderer.flyTo({
+        targetX: focus.x,
+        targetZ: focus.z,
+        yaw: renderer.yaw + (focus.yawOffset || 0.28),
+        pitch: focus.pitch || 0.35,
+        distance: focus.distance || 340,
+        duration: 3.4
+      });
+      setCamNote(`Scanning · ${focus.label}`);
+      return;
+    }
+    ui.eventCam = {
+      kind,
+      cue,
+      phase: "gliding",
+      timer: 0,
+      lastPersonId: cue.personId,
+      focusId: cue.personId,
+      eventX: cue.x,
+      eventZ: cue.z
+    };
+    renderer.flyTo({
+      targetX: cue.x,
+      targetZ: cue.z,
+      yaw: renderer.yaw + (cue.yawOffset || 0.28),
+      pitch: cue.pitch || 0.36,
+      distance: cue.distance || 260,
+      duration: 3.4
+    });
+    setCamNote(`Next · ${cue.label}`);
+  }
+
+  function applyCameraPreset(id) {
+    ui.manualCamActive = false;
+    ui.manualCamIdleTimer = 0;
+    ui.manualCamLastSec = -1;
+    ui.directorTimer = 0;
+    ui.urgentDelay = 0;
+    ui.pendingImportantKind = null;
+    ui.pendingImportantUrgent = false;
+    ui.importantCheckAccum = 0;
+    if (id === "atlas") {
+      ui.eventCam = null;
+      ui.followSelected = false;
+      renderer.flyTo({
+        targetX: sim.worldW * 0.5,
+        targetZ: sim.worldD * 0.5,
+        yaw: renderer.yaw + 0.38,
+        pitch: 0.62,
+        distance: Math.max(2200, Math.hypot(sim.worldW, sim.worldD) * 0.68),
+        duration: 4.8
+      });
+      setCamNote("Atlas overview");
+    } else if (id === "zenith") {
+      ui.eventCam = null;
+      ui.followSelected = false;
+      renderer.flyTo({
+        targetX: sim.worldW * 0.5,
+        targetZ: sim.worldD * 0.5,
+        yaw: renderer.yaw + 0.18,
+        pitch: 1.44,
+        distance: Math.max(2500, Math.hypot(sim.worldW, sim.worldD) * 0.74),
+        duration: 5.0
+      });
+      setCamNote("Top-down heatmap map");
+    } else if (id === "horizon") {
+      ui.eventCam = null;
+      const spot = getBusiestSpot(0);
+      ui.followSelected = false;
+      renderer.flyTo({
+        targetX: spot.x,
+        targetZ: spot.z,
+        yaw: renderer.yaw + 0.40,
+        pitch: 0.22,
+        distance: 1380,
+        duration: 5.2
+      });
+      setCamNote(`Skyline over ${spot.name || "plaza"}`);
+    } else if (EVENT_CAM_KINDS.has(id)) {
+      ui.followSelected = false;
+      const prevPid = ui.eventCam && ui.eventCam.kind === id ? ui.eventCam.lastPersonId : null;
+      startEventCamBeat(id, prevPid);
+    } else {
+      ui.eventCam = null;
+      ui.followSelected = false;
+      const focus = sim.getActionFocus(id, id === "director" ? ui.lastDirectorKind : null, ui.directorBeat);
+      if (id === "director") {
+        ui.lastDirectorKind = focus.kind;
+        ui.directorBeat++;
+      }
+      renderer.flyTo({
+        targetX: focus.x,
+        targetZ: focus.z,
+        yaw: renderer.yaw + (focus.yawOffset || 0.28),
+        pitch: focus.pitch || 0.35,
+        distance: focus.distance || 340,
+        duration: 5.2
+      });
+      setCamNote(`Live · ${focus.label}`);
+    }
+    setActiveCamPresetChip(id);
+    updateInspector();
+  }
+
+  camPresetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => applyCameraPreset(btn.dataset.camPreset));
+  });
+
+  if (btnCamPreset) {
+    btnCamPreset.addEventListener("click", () => {
+      const curIdx = CAM_PRESET_ORDER.indexOf(ui.camPreset);
+      const nextId = CAM_PRESET_ORDER[(curIdx + 1) % CAM_PRESET_ORDER.length];
+      applyCameraPreset(nextId);
+    });
+  }
+
+  function setShockMenuOpen(open) {
+    if (!shockMenu || !shockPillBtn) return;
+    shockMenu.classList.toggle("hidden", !open);
+    shockPillBtn.classList.toggle("open", open);
+    shockPillBtn.setAttribute("aria-expanded", String(open));
+  }
+
+  if (shockPillBtn && shockMenu) {
+    shockPillBtn.addEventListener("click", () => {
+      const opening = shockMenu.classList.contains("hidden");
+      if (opening) setLensMenuOpen(false);
+      setShockMenuOpen(opening);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (shockDropdown && !shockDropdown.contains(e.target) && !shockMenu.classList.contains("hidden")) {
+        setShockMenuOpen(false);
+      }
+    });
+  }
+
+  function triggerWorldShock(type) {
+    setShockMenuOpen(false);
+    sim.triggerShock(type);
+    if (ui.camPreset === "director") {
+      ui.pendingImportantKind = type === "boom" ? "births" : "crisis";
+      ui.pendingImportantUrgent = true;
+      ui.urgentDelay = 0;
+    }
+  }
+
+  btnBoom.addEventListener("click", () => triggerWorldShock("boom"));
+  btnFamine.addEventListener("click", () => triggerWorldShock("famine"));
+  btnPlague.addEventListener("click", () => triggerWorldShock("plague"));
+
+  const bottomDockEl = document.querySelector(".bottom-dock");
+
+  function setHudVisible(visible) {
+    sidebar.classList.toggle("hidden", !visible);
+    hudPill.classList.toggle("hidden", visible);
+    sidebarToggle.setAttribute("aria-expanded", String(visible));
+  }
+
+  function getRightHudInset() {
+    return !sidebar.classList.contains("hidden") ? 304 : 14;
+  }
+
+  function getHudObstacleRects() {
+    const rects = [];
+    const pad = 10;
+    const addRect = (el) => {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        rects.push({ left: r.left - pad, top: r.top - pad, right: r.right + pad, bottom: r.bottom + pad });
+      }
+    };
+    if (!sidebar.classList.contains("hidden")) {
+      addRect(sidebar);
+    }
+    if (!hudPill.classList.contains("hidden")) {
+      addRect(hudPill);
+    }
+    if (lensPillBtn) {
+      addRect(lensPillBtn);
+    }
+    if (demoPillBtn) {
+      addRect(demoPillBtn);
+    }
+    if (lensMenu && !lensMenu.classList.contains("hidden")) {
+      addRect(lensMenu);
+    }
+    if (bottomDockEl) {
+      addRect(bottomDockEl);
+    }
+    return rects;
+  }
+
+  // Guided UI Demo Controller (Bottom-Right Demo Pill)
+  const demoState = {
+    running: false,
+    runId: 0,
+    x: 0,
+    y: 0,
+    rafId: null,
+    timerId: null
+  };
+
+  function setDemoCursorPos(x, y) {
+    demoState.x = x;
+    demoState.y = y;
+    if (demoCursor) {
+      demoCursor.style.transform = `translate3d(${Math.round(x - 16)}px, ${Math.round(y - 4)}px, 0)`;
+    }
+  }
+
+  let cachedDemoVoice = null;
+  let activeDemoUtterance = null;
+  let activeDemoSpeechPromise = null;
+  let activeDemoSpeechResolve = null;
+  let activeDemoSpeechTimer = null;
+  let activeDemoSpeechEndedAt = 0;
+  let activeDemoSpeechMinEndAt = 0;
+
+  function scoreDemoSpeechVoice(voice) {
+    if (!voice || !voice.name) return 0;
+    const n = voice.name;
+    if (/google uk english female/i.test(n)) return 100;
+    const isNeural = /online.*natural|natural.*online|neural/i.test(n);
+    if (isNeural && /sonia|libby|aria|jenny|ava|emma|michelle|maisie/i.test(n)) return 95;
+    if (isNeural) return 90;
+    if (/google us english/i.test(n)) return 85;
+    if (/google uk english/i.test(n)) return 82;
+    if (/google/i.test(n)) return 78;
+    if (/samantha|serena|martha|karen|moira|tessa/i.test(n)) return 72;
+    if (voice.localService === false) return 65;
+    if (!/microsoft (david|zira|mark|hazel|george|susan)\b/i.test(n)) return 20;
+    return 5;
+  }
+
+  function getDemoSpeechVoice() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || !voices.length) return cachedDemoVoice;
+      const enVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
+      const pool = enVoices.length ? enVoices : voices;
+      let best = null;
+      let bestScore = -1;
+      for (let i = 0; i < pool.length; i++) {
+        const s = scoreDemoSpeechVoice(pool[i]);
+        if (s > bestScore) {
+          bestScore = s;
+          best = pool[i];
+        }
+      }
+      cachedDemoVoice = best || null;
+      return cachedDemoVoice;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  if (typeof window !== "undefined" && "speechSynthesis" in window && "onvoiceschanged" in window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = () => {
+      cachedDemoVoice = null;
+      cachedCitizenVoicePools = null;
+      getDemoSpeechVoice();
+    };
+  }
+
+  function finishActiveDemoSpeech(markEnded = true) {
+    if (activeDemoSpeechTimer !== null) {
+      clearTimeout(activeDemoSpeechTimer);
+      activeDemoSpeechTimer = null;
+    }
+    if (activeDemoUtterance) {
+      activeDemoUtterance.onend = null;
+      activeDemoUtterance.onerror = null;
+      activeDemoUtterance = null;
+    }
+    if (markEnded) {
+      activeDemoSpeechEndedAt = performance.now();
+    }
+    const resolve = activeDemoSpeechResolve;
+    activeDemoSpeechResolve = null;
+    activeDemoSpeechPromise = null;
+    if (resolve) resolve();
+  }
+
+  function stopDemoSpeech() {
+    finishActiveDemoSpeech(false);
+    activeDemoSpeechMinEndAt = 0;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+  }
+
+  function speakDemoText(text) {
+    finishActiveDemoSpeech(false);
+    activeDemoSpeechMinEndAt = 0;
+    if (!text || typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    const spoken = String(text)
+      .replace(/Coalition\s*×\s*Faith/gi, "Coalition by Faith")
+      .replace(/Click\s*×/gi, "Click clear")
+      .replace(/\s*—\s*/g, ", ")
+      .replace(/×/g, "by")
+      .replace(/&/g, "and")
+      .trim();
+    if (!spoken) return;
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+      const voice = getDemoSpeechVoice();
+      const utter = new SpeechSynthesisUtterance(spoken);
+      utter.lang = (voice && voice.lang) ? voice.lang : "en-GB";
+      utter.rate = 0.96;
+      utter.pitch = 1.07;
+      utter.volume = 0.98;
+      if (voice) utter.voice = voice;
+      activeDemoUtterance = utter;
+      activeDemoSpeechPromise = new Promise((resolve) => {
+        activeDemoSpeechResolve = resolve;
+      });
+      utter.onend = () => finishActiveDemoSpeech(true);
+      utter.onerror = () => finishActiveDemoSpeech(true);
+      const minSpeechMs = Math.max(1500, Math.round(spoken.length * 52) + 500);
+      activeDemoSpeechMinEndAt = performance.now() + minSpeechMs;
+      const maxWaitMs = Math.min(14000, Math.max(3000, Math.round(spoken.length * 105) + 2500));
+      activeDemoSpeechTimer = setTimeout(() => finishActiveDemoSpeech(true), maxWaitMs);
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      finishActiveDemoSpeech(false);
+    }
+  }
+
+  function setDemoCaption(text, speak = true) {
+    if (!demoCaption || !demoCaptionText) return;
+    if (!text) {
+      demoCaption.classList.add("hidden");
+      stopDemoSpeech();
+      return;
+    }
+    demoCaptionText.textContent = text;
+    demoCaption.classList.remove("hidden");
+    if (speak && demoState.running) {
+      speakDemoText(text);
+    }
+  }
+
+  let cachedCitizenVoicePools = null;
+  let userHasInteracted = false;
+  let citizenVoiceBusy = false;
+  let activeCitizenUtterance = null;
+  let citizenVoiceTimer = null;
+  let lastCitizenSpeechEndedAt = 0;
+  let lastSpokenPersonId = null;
+  let lastSpokenVoiceName = "";
+  let lastSpokenPitch = 1.0;
+  const spokenBalloonKeys = [];
+  const spokenBalloonSet = new Set();
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    const markVoiceInteraction = () => { userHasInteracted = true; };
+    window.addEventListener("pointerdown", markVoiceInteraction, { capture: true, passive: true });
+    window.addEventListener("keydown", markVoiceInteraction, { capture: true, passive: true });
+  }
+
+  function getCitizenVoicePools() {
+    if (cachedCitizenVoicePools) return cachedCitizenVoicePools;
+    const empty = { female: [], male: [], all: [] };
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return empty;
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || !voices.length) return empty;
+      const enVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
+      const rawPool = enVoices.length ? enVoices : voices;
+      const isLegacySapi = (v) => /microsoft (david|zira|mark|hazel|george|susan)\b/i.test(v.name || "");
+      const naturalPool = rawPool.filter((v) => !isLegacySapi(v));
+      const cleanPool = (naturalPool.length ? naturalPool : rawPool).slice().sort(
+        (a, b) => scoreDemoSpeechVoice(b) - scoreDemoSpeechVoice(a)
+      );
+      const maleRe = /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark/i;
+      const femaleRe = /female|sonia|libby|aria|jenny|ava|emma|michelle|maisie|samantha|serena|martha|karen|moira|tessa|natasha|clara|neerja|molly|emily|google us english/i;
+      const male = [];
+      const female = [];
+      for (let i = 0; i < cleanPool.length; i++) {
+        const v = cleanPool[i];
+        const n = v.name || "";
+        if (maleRe.test(n) && !/female/i.test(n)) {
+          male.push(v);
+        } else if (femaleRe.test(n)) {
+          female.push(v);
+        } else {
+          female.push(v);
+        }
+      }
+      cachedCitizenVoicePools = { female, male, all: cleanPool };
+      return cachedCitizenVoicePools;
+    } catch (_) {
+      return empty;
+    }
+  }
+
+  function pickCitizenVoiceProfile(personId, sex, age, prevVoiceName = "", prevPitch = 1.0) {
+    const pools = getCitizenVoicePools();
+    const id = Math.abs(Math.trunc(personId || 0));
+    const h1 = (((id * 2654435761) >>> 0) % 1000) / 1000;
+    const h2 = (((id * 2246822519 + 17) >>> 0) % 1000) / 1000;
+    const genderPool = sex === "M" ? pools.male : pools.female;
+    const pool = genderPool.length ? genderPool : pools.all;
+    let voice = null;
+    if (pool.length) {
+      let idx = id % pool.length;
+      voice = pool[idx];
+      if (pool.length > 1 && voice && voice.name === prevVoiceName) {
+        voice = pool[(idx + 1) % pool.length];
+      }
+    }
+    const isMaleVoice = Boolean(voice && /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark/i.test(voice.name || "") && !/female/i.test(voice.name || ""));
+    let pitch = 1.0;
+    let rate = 0.98;
+    if (age < 15) {
+      pitch = 1.24 + (h1 - 0.5) * 0.12;
+      rate = 1.03 + (h2 - 0.5) * 0.08;
+    } else if (age >= 66) {
+      pitch = (sex === "M" ? 0.81 : 0.95) + (h1 - 0.5) * 0.10;
+      rate = 0.89 + (h2 - 0.5) * 0.08;
+    } else if (sex === "M") {
+      pitch = (isMaleVoice ? 0.93 : 0.81) + (h1 - 0.5) * 0.14;
+      rate = 0.97 + (h2 - 0.5) * 0.10;
+    } else {
+      pitch = 1.08 + (h1 - 0.5) * 0.16;
+      rate = 0.98 + (h2 - 0.5) * 0.10;
+    }
+    if (voice && voice.name === prevVoiceName && Math.abs(pitch - prevPitch) < 0.09) {
+      const nudge = pitch <= prevPitch ? -0.11 : 0.11;
+      pitch += nudge;
+      if (pitch < 0.72) pitch = prevPitch + 0.11;
+      else if (pitch > 1.38) pitch = prevPitch - 0.11;
+    }
+    return {
+      voice,
+      pitch: Math.max(0.72, Math.min(1.38, pitch)),
+      rate: Math.max(0.82, Math.min(1.18, rate))
+    };
+  }
+
+  function finishCitizenVoice(nowMs = performance.now()) {
+    if (citizenVoiceTimer !== null) {
+      clearTimeout(citizenVoiceTimer);
+      citizenVoiceTimer = null;
+    }
+    if (activeCitizenUtterance) {
+      activeCitizenUtterance.onend = null;
+      activeCitizenUtterance.onerror = null;
+      activeCitizenUtterance = null;
+    }
+    citizenVoiceBusy = false;
+    lastCitizenSpeechEndedAt = nowMs;
+    if (renderer) renderer.speakingChatKey = null;
+  }
+
+  function stopCitizenVoice() {
+    finishCitizenVoice(performance.now());
+    if (demoState.running) return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (_) {}
+  }
+
+  function speakCitizenBalloon(b, nowMs) {
+    if (!b || !b.text || typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    const spoken = String(b.text).replace(/\s*—\s*/g, ", ").replace(/&/g, "and").trim();
+    if (!spoken) return;
+    if (!spokenBalloonSet.has(b.key)) {
+      spokenBalloonSet.add(b.key);
+      spokenBalloonKeys.push(b.key);
+      if (spokenBalloonKeys.length > 48) {
+        const old = spokenBalloonKeys.shift();
+        spokenBalloonSet.delete(old);
+      }
+    }
+    const profile = pickCitizenVoiceProfile(b.personId, b.sex, b.age, lastSpokenVoiceName, lastSpokenPitch);
+    const vol = Math.max(0.28, Math.min(0.90, 0.90 - ((b.camD - 140) / 520) * 0.52));
+    try {
+      const utter = new SpeechSynthesisUtterance(spoken);
+      utter.lang = (profile.voice && profile.voice.lang) ? profile.voice.lang : "en-GB";
+      if (profile.voice) utter.voice = profile.voice;
+      utter.pitch = profile.pitch;
+      utter.rate = profile.rate;
+      utter.volume = vol;
+      citizenVoiceBusy = true;
+      activeCitizenUtterance = utter;
+      lastSpokenPersonId = b.personId;
+      lastSpokenVoiceName = profile.voice ? profile.voice.name : "";
+      lastSpokenPitch = profile.pitch;
+      if (renderer) renderer.speakingChatKey = b.key;
+      utter.onend = () => finishCitizenVoice(performance.now());
+      utter.onerror = () => finishCitizenVoice(performance.now());
+      const maxMs = Math.min(7000, Math.max(2200, spoken.length * 95 + 1500));
+      citizenVoiceTimer = setTimeout(() => finishCitizenVoice(performance.now()), maxMs);
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      finishCitizenVoice(nowMs);
+    }
+  }
+
+  function tickCitizenVoices(nowMs) {
+    if (!ui.chatVoices || ui.paused || demoState.running || !userHasInteracted || citizenVoiceBusy) return;
+    const visible = renderer && renderer.visibleChatBalloons;
+    if (!visible || !visible.length) return;
+    if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis.speaking) return;
+
+    let replyCand = null;
+    if (lastSpokenPersonId !== null) {
+      for (let i = 0; i < visible.length; i++) {
+        const c = visible[i];
+        if (c.replyToId === lastSpokenPersonId && !spokenBalloonSet.has(c.key) && c.lifeT < 0.78 && c.camD <= 640) {
+          replyCand = c;
+          break;
+        }
+      }
+    }
+    if (replyCand) {
+      if (nowMs >= lastCitizenSpeechEndedAt + 360) {
+        speakCitizenBalloon(replyCand, nowMs);
+      }
+      return;
+    }
+
+    if (nowMs < lastCitizenSpeechEndedAt + 1350) return;
+
+    let best = null;
+    for (let i = 0; i < visible.length; i++) {
+      const c = visible[i];
+      if (!spokenBalloonSet.has(c.key) && c.lifeT < 0.72 && c.camD <= 640) {
+        if (!best || c.score > best.score) best = c;
+      }
+    }
+    if (best) {
+      speakCitizenBalloon(best, nowMs);
+    }
+  }
+
+  function stopDemo() {
+    demoState.running = false;
+    demoState.runId++;
+    setDemoCaption("");
+    stopDemoSpeech();
+    setShockMenuOpen(false);
+    if (demoState.rafId !== null) {
+      cancelAnimationFrame(demoState.rafId);
+      demoState.rafId = null;
+    }
+    if (demoState.timerId !== null) {
+      clearTimeout(demoState.timerId);
+      demoState.timerId = null;
+    }
+    if (demoCursor) {
+      demoCursor.classList.add("hidden");
+      demoCursor.classList.remove("clicking");
+    }
+    if (demoCursorRipple) {
+      demoCursorRipple.classList.remove("pop");
+    }
+    if (demoMatrixEl) {
+      demoMatrixEl.classList.remove("demo-highlight");
+    }
+    if (tabPaneChats) {
+      tabPaneChats.classList.remove("demo-highlight");
+    }
+    if (shockPillBtn) {
+      shockPillBtn.classList.remove("demo-highlight");
+    }
+    if (shockMenu) {
+      shockMenu.classList.remove("demo-highlight");
+    }
+    if (btnBoom && btnBoom.parentElement) {
+      btnBoom.parentElement.classList.remove("demo-highlight");
+    }
+    if (demoPillBtn) demoPillBtn.classList.remove("running");
+    if (demoPillIcon) demoPillIcon.innerHTML = "&#9654;";
+    if (demoPillLabel) demoPillLabel.textContent = "Demo";
+  }
+
+  function demoWait(ms, runId) {
+    return new Promise((resolve) => {
+      if (!demoState.running || demoState.runId !== runId) {
+        resolve(false);
+        return;
+      }
+      demoState.timerId = setTimeout(() => {
+        demoState.timerId = null;
+        resolve(demoState.running && demoState.runId === runId);
+      }, ms);
+    });
+  }
+
+  async function waitForDemoSpeech(runId, tailPauseMs = 520) {
+    if (!demoState.running || demoState.runId !== runId) return false;
+    const hadPromise = Boolean(activeDemoSpeechPromise);
+    if (activeDemoSpeechPromise) {
+      await activeDemoSpeechPromise;
+      if (!demoState.running || demoState.runId !== runId) return false;
+    }
+    if (activeDemoSpeechMinEndAt > 0) {
+      const minRemaining = activeDemoSpeechMinEndAt - performance.now();
+      if (minRemaining > 16) {
+        if (!(await demoWait(Math.ceil(minRemaining), runId))) return false;
+      }
+      activeDemoSpeechMinEndAt = 0;
+    }
+    if (tailPauseMs > 0) {
+      if (hadPromise || activeDemoSpeechEndedAt <= 0) {
+        return await demoWait(tailPauseMs, runId);
+      }
+      const remaining = tailPauseMs - (performance.now() - activeDemoSpeechEndedAt);
+      if (remaining > 16) return await demoWait(Math.ceil(remaining), runId);
+    }
+    return demoState.running && demoState.runId === runId;
+  }
+
+  function moveCursorTo(target, durationMs, runId, offsetX = 0, offsetY = 0) {
+    return new Promise((resolve) => {
+      if (!target || !demoState.running || demoState.runId !== runId) {
+        resolve(false);
+        return;
+      }
+      const startX = demoState.x;
+      const startY = demoState.y;
+      let lastX = startX;
+      let lastY = startY;
+      const startT = performance.now();
+
+      function resolveTargetPoint() {
+        const res = typeof target === "function" ? target() : target;
+        if (!res) return null;
+        if (typeof res.getBoundingClientRect === "function") {
+          const rect = res.getBoundingClientRect();
+          if (rect.width <= 0 && rect.height <= 0) return null;
+          return { x: rect.left + rect.width * 0.5 + offsetX, y: rect.top + rect.height * 0.5 + offsetY };
+        }
+        if (typeof res.x === "number" && typeof res.y === "number") {
+          return { x: res.x + offsetX, y: res.y + offsetY };
+        }
+        return null;
+      }
+
+      function stepMove(now) {
+        if (!demoState.running || demoState.runId !== runId) {
+          demoState.rafId = null;
+          resolve(false);
+          return;
+        }
+        const pt = resolveTargetPoint();
+        if (pt) {
+          lastX = pt.x;
+          lastY = pt.y;
+        }
+        const rawT = Math.min(1, (now - startT) / Math.max(1, durationMs));
+        const ease = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+        setDemoCursorPos(startX + (lastX - startX) * ease, startY + (lastY - startY) * ease);
+
+        if (rawT < 1) {
+          demoState.rafId = requestAnimationFrame(stepMove);
+        } else {
+          demoState.rafId = null;
+          resolve(true);
+        }
+      }
+
+      demoState.rafId = requestAnimationFrame(stepMove);
+    });
+  }
+
+  async function pulseCursorClick(runId) {
+    if (!demoState.running || demoState.runId !== runId) return false;
+    if (demoCursor) demoCursor.classList.add("clicking");
+    if (demoCursorRipple) {
+      demoCursorRipple.classList.remove("pop");
+      void demoCursorRipple.offsetWidth;
+      demoCursorRipple.classList.add("pop");
+    }
+    const ok = await demoWait(200, runId);
+    if (demoCursor) demoCursor.classList.remove("clicking");
+    return ok;
+  }
+
+  function pickDemoCitizen() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const cx = w * 0.5;
+    const cy = h * 0.52;
+    let best = null;
+    let bestScore = -1e9;
+    let fallback = null;
+
+    for (let i = 0; i < sim.people.length; i++) {
+      const p = sim.people[i];
+      if (!p.alive) continue;
+      const py = (sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0) + (p.height || 22) * 0.55;
+      const pt = renderer.worldToScreen(p.x, py, p.z);
+      if (!pt.visible) continue;
+      if (pt.x >= 60 && pt.x <= w - 60 && pt.y >= 80 && pt.y <= h - 80) {
+        if (!fallback) fallback = p;
+      }
+      if (pt.x < 160 || pt.x > w - 160 || pt.y < 150 || pt.y > h - 150) continue;
+      const distCenter = Math.hypot(pt.x - cx, pt.y - cy);
+      const score =
+        (p.partner && p.partner.alive ? 4 : 0) +
+        Math.min(3, p.childrenIds.length) * 2 +
+        p.parentIds.length * 2 +
+        (p.lifeLog.length > 1 ? 2 : 0) -
+        distCenter * 0.003;
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    return best || fallback || sim.people[0] || null;
+  }
+
+  async function runDemo() {
+    if (demoState.running) {
+      stopDemo();
+      return;
+    }
+    if (!demoPillBtn || !demoCursor) return;
+
+    stopCitizenVoice();
+    const runId = ++demoState.runId;
+    demoState.running = true;
+    demoPillBtn.classList.add("running");
+    if (demoPillIcon) demoPillIcon.innerHTML = "&#9632;";
+    if (demoPillLabel) demoPillLabel.textContent = "Stop";
+
+    const startRect = demoPillBtn.getBoundingClientRect();
+    setDemoCursorPos(startRect.left + startRect.width * 0.5, startRect.top + startRect.height * 0.5);
+    demoCursor.classList.remove("hidden");
+
+    const origLens = ui.lens;
+    setLensMenuOpen(false);
+    if (!(await demoWait(220, runId))) return;
+
+    // 1. Move to Lens pill and open it
+    setDemoCaption("Welcome! Let's start by exploring the different lenses.");
+    if (!(await moveCursorTo(lensPillBtn, 900, runId))) return;
+    if (!(await demoWait(220, runId))) return;
+    if (!(await pulseCursorClick(runId))) return;
+    setLensMenuOpen(true);
+    if (!(await demoWait(550, runId))) return;
+    if (!(await waitForDemoSpeech(runId))) return;
+
+    // 2. Cycle through every lens option, ending back on the original lens
+    const allLenses = ["politics", "religion", "wealth", "age", "health"];
+    const lensCopy = {
+      politics: "Here's the political landscape across the cities.",
+      religion: "Now let's see how the faiths are distributed.",
+      wealth: "This view highlights wealth and prosperity.",
+      age: "You can also spot the generations by age.",
+      health: "And check the overall health of the crowd."
+    };
+    const lensReturnCopy = {
+      politics: "Let's head back to the political view.",
+      religion: "Let's return to the faith view.",
+      wealth: "Let's head back to the wealth view.",
+      age: "Let's return to the age view.",
+      health: "Let's return to the health view."
+    };
+    const startIdx = Math.max(0, allLenses.indexOf(origLens));
+    const cycleOrder = [];
+    for (let step = 1; step <= allLenses.length; step++) {
+      cycleOrder.push(allLenses[(startIdx + step) % allLenses.length]);
+    }
+
+    for (let i = 0; i < cycleOrder.length; i++) {
+      const lensKey = cycleOrder[i];
+      const isLast = i === cycleOrder.length - 1;
+      const optBtn = document.querySelector(`#lens-group .lens-option[data-lens="${lensKey}"]`);
+      if (optBtn) {
+        setDemoCaption(isLast ? (lensReturnCopy[lensKey] || "Let's head back where we started.") : (lensCopy[lensKey] || `Taking a look at ${lensKey}.`));
+        if (!(await moveCursorTo(optBtn, 680, runId))) return;
+        if (!(await demoWait(180, runId))) return;
+        if (!(await pulseCursorClick(runId))) return;
+        setLens(lensKey);
+      }
+      if (!(await demoWait(isLast ? 1150 : 1650, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+    }
+
+    // 3. Close the Lens menu
+    setDemoCaption("Closing lenses", false);
+    if (!(await moveCursorTo(lensPillBtn, 620, runId))) return;
+    if (!(await demoWait(160, runId))) return;
+    if (!(await pulseCursorClick(runId))) return;
+    setLensMenuOpen(false);
+    if (!(await demoWait(450, runId))) return;
+
+    // 4. Move to top-right HUD pill and open Society panel to show the matrix
+    setDemoCaption("Next, let's open the Society Stats panel.");
+    if (sidebar.classList.contains("hidden")) {
+      if (!(await moveCursorTo(hudPill, 1050, runId))) return;
+      if (!(await demoWait(220, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      setHudVisible(true);
+    }
+    setStudioTab("stats");
+    if (!matrixCache) updateSidebar(true);
+    clearChartSeries();
+    if (!(await demoWait(600, runId))) return;
+    if (!(await waitForDemoSpeech(runId))) return;
+
+    // 5. Move over Coalition x Faith matrix and click row/column headers to plot specific series
+    if (demoMatrixEl) {
+      setDemoCaption("Here's how political coalitions and faiths overlap.");
+      if (!(await moveCursorTo(demoMatrixEl, 760, runId))) return;
+      demoMatrixEl.classList.add("demo-highlight");
+      if (!(await demoWait(1650, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+
+      if (matrixCache && matrixCache.rowHeads && matrixCache.colHeads) {
+        setDemoCaption("Tap any coalition row to track it on the graph.");
+        if (matrixCache.rowHeads[1]) {
+          if (!(await moveCursorTo(matrixCache.rowHeads[1], 640, runId))) return;
+          if (!(await demoWait(180, runId))) return;
+          if (!(await pulseCursorClick(runId))) return;
+          toggleChartSeries("pol:1");
+          if (!(await demoWait(1200, runId))) return;
+        }
+        if (matrixCache.rowHeads[0]) {
+          if (!(await moveCursorTo(matrixCache.rowHeads[0], 640, runId))) return;
+          if (!(await demoWait(180, runId))) return;
+          if (!(await pulseCursorClick(runId))) return;
+          toggleChartSeries("pol:0");
+          if (!(await demoWait(1200, runId))) return;
+        }
+        if (!(await waitForDemoSpeech(runId))) return;
+
+        setDemoCaption("You can layer faith groups right alongside them.");
+        if (matrixCache.colHeads[0]) {
+          if (!(await moveCursorTo(matrixCache.colHeads[0], 640, runId))) return;
+          if (!(await demoWait(180, runId))) return;
+          if (!(await pulseCursorClick(runId))) return;
+          toggleChartSeries("rel:0");
+          if (!(await demoWait(1250, runId))) return;
+        }
+        if (matrixCache.colHeads[4]) {
+          if (!(await moveCursorTo(matrixCache.colHeads[4], 640, runId))) return;
+          if (!(await demoWait(180, runId))) return;
+          if (!(await pulseCursorClick(runId))) return;
+          toggleChartSeries("rel:4");
+          if (!(await demoWait(1250, runId))) return;
+        }
+        if (!(await waitForDemoSpeech(runId))) return;
+
+        if (matrixCache.corner) {
+          setDemoCaption("And hit clear anytime to reset the chart.");
+          if (!(await moveCursorTo(matrixCache.corner, 640, runId))) return;
+          if (!(await demoWait(180, runId))) return;
+          if (!(await pulseCursorClick(runId))) return;
+          clearChartSeries();
+          if (!(await demoWait(1100, runId))) return;
+          if (!(await waitForDemoSpeech(runId))) return;
+        }
+      } else {
+        if (!(await demoWait(1800, runId))) return;
+      }
+
+      demoMatrixEl.classList.remove("demo-highlight");
+    }
+
+    // 5b. Switch to the Chats tab and showcase live conversation counts
+    const chatsTabBtn = document.querySelector('[data-studio-tab="chats"]');
+    if (chatsTabBtn && tabPaneChats) {
+      setDemoCaption("Over in Chats, you can follow live conversations across every city.");
+      if (!(await moveCursorTo(chatsTabBtn, 720, runId))) return;
+      if (!(await demoWait(200, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      setStudioTab("chats");
+      if (sidebar) sidebar.scrollTop = 0;
+      if (!(await demoWait(450, runId))) return;
+      if (!(await moveCursorTo(tabPaneChats, 640, runId))) return;
+      tabPaneChats.classList.add("demo-highlight");
+      if (!(await demoWait(1600, runId))) return;
+      if (sidebar && sidebar.scrollHeight > sidebar.clientHeight + 20) {
+        sidebar.scrollTo({ top: Math.min(300, sidebar.scrollHeight - sidebar.clientHeight), behavior: "smooth" });
+        if (!(await demoWait(1650, runId))) return;
+        sidebar.scrollTo({ top: 0, behavior: "smooth" });
+        if (!(await demoWait(450, runId))) return;
+      } else {
+        if (!(await demoWait(1400, runId))) return;
+      }
+      if (!(await waitForDemoSpeech(runId))) return;
+      tabPaneChats.classList.remove("demo-highlight");
+    }
+
+    // 6. Close the top-right panel
+    if (sidebarToggle) {
+      setDemoCaption("Tucking the panel away", false);
+      if (!(await moveCursorTo(sidebarToggle, 740, runId))) return;
+      if (!(await demoWait(200, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      setHudVisible(false);
+      if (!(await demoWait(500, runId))) return;
+    }
+
+    // 7. Select a visible individual to open their compact Citizen ID card
+    const chosen = pickDemoCitizen();
+    if (chosen) {
+      setDemoCaption(`Want a closer look? Let's follow ${chosen.name}.`);
+      const targetCitizenPt = () => {
+        const cy = (sim.getTerrainHeight ? sim.getTerrainHeight(chosen.x, chosen.z) : 0) + (chosen.height || 22) * 0.55;
+        const pt = renderer.worldToScreen(chosen.x, cy, chosen.z);
+        return pt.visible ? { x: pt.x, y: pt.y } : null;
+      };
+      if (!(await moveCursorTo(targetCitizenPt, 1000, runId))) return;
+      if (!(await demoWait(220, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      cancelCardDismiss();
+      ui.selectedId = chosen.id;
+      ui.followSelected = Boolean(chosen.alive);
+      ui.cardExpanded = false;
+      ui.cardTab = "profile";
+      ui.eventCam = null;
+      setActiveCamPresetChip("atlas");
+      setCamNote(`Following ${chosen.name}`);
+      updateInspector(true);
+      if (!(await demoWait(1250, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+
+      // 8. Click through Profile, Family, and Log tabs on the Citizen ID card, then close it
+      const demoTabs = [
+        ["profile", 1750],
+        ["family", 1750],
+        ["log", 1600]
+      ];
+      const tabCaptions = {
+        profile: "Here's their personal profile and background.",
+        family: "You can browse their partner, parents, and children.",
+        log: "And read through the key moments of their life."
+      };
+      for (let i = 0; i < demoTabs.length; i++) {
+        const [tabKey, dwellMs] = demoTabs[i];
+        const findTabBtn = () => inspectorBody.querySelector(`[data-cid-tab="${tabKey}"]`);
+        if (findTabBtn()) {
+          setDemoCaption(tabCaptions[tabKey] || "Inspecting citizen details");
+          if (!(await moveCursorTo(findTabBtn, 680, runId))) return;
+          if (!(await demoWait(180, runId))) return;
+          if (!(await pulseCursorClick(runId))) return;
+          drawerAnimateOnce = true;
+          ui.cardExpanded = true;
+          ui.cardTab = tabKey;
+          updateInspector(true);
+          if (!(await demoWait(dwellMs, runId))) return;
+          if (!(await waitForDemoSpeech(runId))) return;
+        }
+      }
+
+      setDemoCaption("Now let's pull back out to the Director camera.");
+      const findCloseBtn = () => inspectorBody.querySelector('[data-cid-action="close"]');
+      if (findCloseBtn()) {
+        if (!(await moveCursorTo(findCloseBtn, 660, runId))) return;
+        if (!(await demoWait(180, runId))) return;
+        if (!(await pulseCursorClick(runId))) return;
+      }
+      cancelCardDismiss();
+      ui.selectedId = null;
+      ui.followSelected = false;
+      ui.cardExpanded = false;
+      ui.cardTab = "profile";
+      updateInspector(true);
+      applyCameraPreset("director");
+      if (!(await demoWait(850, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+    }
+
+    // 9. Open Shock pill menu and trigger a Plague shock
+    if (shockPillBtn && btnPlague) {
+      setDemoCaption("Finally, you can test the society with world shocks.");
+      shockPillBtn.classList.add("demo-highlight");
+      if (!(await moveCursorTo(shockPillBtn, 950, runId))) return;
+      if (!(await demoWait(220, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      shockPillBtn.classList.remove("demo-highlight");
+      setShockMenuOpen(true);
+      if (shockMenu) shockMenu.classList.add("demo-highlight");
+      if (!(await demoWait(650, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+
+      setDemoCaption("Let's unleash a plague and see how the cities cope!");
+      if (!(await moveCursorTo(btnPlague, 640, runId))) return;
+      if (!(await demoWait(200, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      triggerWorldShock("plague");
+      if (shockMenu) shockMenu.classList.remove("demo-highlight");
+      if (!(await demoWait(2200, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+    }
+
+    // 10. Closing commentary
+    if (demoCursor) demoCursor.classList.add("hidden");
+    setDemoCaption("That wraps up the tour! Sit back, relax, and watch how the society unfolds — or jump in and steer it yourself. Good luck!");
+    if (!(await demoWait(1200, runId))) return;
+    if (!(await waitForDemoSpeech(runId, 650))) return;
+
+    stopDemo();
+  }
+
+  if (demoPillBtn) {
+    let demoInviteTimer = null;
+    const dismissDemoInvite = () => {
+      if (demoInviteTimer !== null) {
+        clearTimeout(demoInviteTimer);
+        demoInviteTimer = null;
+      }
+      demoPillBtn.classList.remove("demo-invite");
+      if (demoInviteTip) {
+        demoInviteTip.classList.remove("showing");
+        demoInviteTip.classList.add("hidden");
+      }
+    };
+
+    demoPillBtn.classList.add("demo-invite");
+    if (demoInviteTip) {
+      demoInviteTip.classList.remove("hidden");
+      demoInviteTip.classList.add("showing");
+      demoInviteTip.addEventListener("pointerdown", (e) => e.stopPropagation());
+      demoInviteTip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        dismissDemoInvite();
+        runDemo();
+      });
+      demoInviteTip.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          dismissDemoInvite();
+          runDemo();
+        }
+      });
+    }
+
+    demoPillBtn.addEventListener("animationend", (e) => {
+      if (e.animationName === "demoPillInvite") {
+        demoPillBtn.classList.remove("demo-invite");
+        if (demoInviteTip) {
+          demoInviteTimer = setTimeout(() => {
+            demoInviteTip.classList.remove("showing");
+            demoInviteTip.classList.add("hidden");
+            demoInviteTimer = null;
+          }, 900);
+        }
+      }
+    });
+    demoPillBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    demoPillBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dismissDemoInvite();
+      runDemo();
+    });
+  }
+
+  inspectorSection.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    followTipState.pointerDown = true;
+  });
+  inspectorSection.addEventListener("wheel", (e) => e.stopPropagation());
+  inspectorSection.addEventListener("pointerenter", () => {
+    followTipState.hovered = true;
+  });
+  inspectorSection.addEventListener("pointerleave", () => {
+    followTipState.hovered = false;
+  });
+  window.addEventListener("pointerup", () => {
+    followTipState.pointerDown = false;
+  });
+  window.addEventListener("pointercancel", () => {
+    followTipState.pointerDown = false;
+  });
+
+  inspectorBody.addEventListener("click", (e) => {
+    e.stopPropagation();
+
+    const tabBtn = e.target.closest("[data-cid-tab]");
+    if (tabBtn) {
+      const tabKey = tabBtn.getAttribute("data-cid-tab");
+      if (ui.cardExpanded && ui.cardTab === tabKey) {
+        ui.cardExpanded = false;
+      } else {
+        drawerAnimateOnce = true;
+        ui.cardExpanded = true;
+        ui.cardTab = tabKey;
+      }
+      updateInspector(true);
+      return;
+    }
+
+    const relBtn = e.target.closest("[data-cid-rel]");
+    if (relBtn) {
+      const relId = Number(relBtn.getAttribute("data-cid-rel"));
+      const rel = sim.getPerson(relId);
+      if (!rel) return;
+      cancelCardDismiss();
+      ui.selectedId = rel.id;
+      ui.followSelected = Boolean(rel.alive);
+      updateInspector(true);
+      return;
+    }
+
+    const actionEl = e.target.closest("[data-cid-action]");
+    if (!actionEl) return;
+    const action = actionEl.getAttribute("data-cid-action");
+
+    if (action === "follow") {
+      ui.followSelected = !ui.followSelected;
+      updateInspector(true);
+    } else if (action === "close") {
+      cancelCardDismiss();
+      ui.selectedId = null;
+      ui.followSelected = false;
+      ui.cardExpanded = false;
+      ui.cardTab = "profile";
+      updateInspector(true);
+      applyCameraPreset("director");
+    } else if (action === "toggle") {
+      if (!ui.cardExpanded) drawerAnimateOnce = true;
+      ui.cardExpanded = !ui.cardExpanded;
+      updateInspector(true);
+    } else if (action === "basic" && !e.target.closest("button")) {
+      if (!ui.cardExpanded) drawerAnimateOnce = true;
+      ui.cardExpanded = !ui.cardExpanded;
+      updateInspector(true);
+    }
+  });
+
+  sidebarToggle.addEventListener("click", () => setHudVisible(false));
+  hudPill.addEventListener("click", () => setHudVisible(true));
+
+  // 3D Orbit / Pan / Zoom / Pick
+  let dragging = false;
+  let dragMode = "orbit";
+  let moved = 0;
+  let lastX = 0;
+  let lastY = 0;
+
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  canvas.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    dragMode = e.button === 2 || e.shiftKey ? "pan" : "orbit";
+    moved = 0;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.classList.add("dragging");
+    canvas.setPointerCapture(e.pointerId);
+    renderer.setUserInteracting(true);
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    moved += Math.hypot(dx, dy);
+    lastX = e.clientX;
+    lastY = e.clientY;
+    if (moved > 3) {
+      if (dragMode === "pan") {
+        ui.followSelected = false;
+        renderer.pan(dx, dy);
+      } else {
+        renderer.orbit(dx, dy);
+      }
+      markUserCameraInput();
+    }
+  });
+
+  function endPointer(e) {
+    if (!dragging) return;
+    dragging = false;
+    canvas.classList.remove("dragging");
+    renderer.setUserInteracting(false);
+    if (canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
+    if (moved <= 4) {
+      cancelCardDismiss();
+      const wasSelected = ui.selectedId !== null;
+      const rect = canvas.getBoundingClientRect();
+      const hit = renderer.pickAgent(e.clientX - rect.left, e.clientY - rect.top);
+      ui.selectedId = hit ? hit.id : null;
+      ui.followSelected = Boolean(hit && hit.alive);
+      if (!hit) {
+        ui.cardExpanded = false;
+        ui.cardTab = "profile";
+      }
+      if (hit && hit.alive && (ui.camPreset === "director" || EVENT_CAM_KINDS.has(ui.camPreset))) {
+        ui.eventCam = null;
+        setActiveCamPresetChip("atlas");
+        setCamNote(`Following ${hit.name}`);
+      }
+      updateInspector(true);
+      if (!hit && wasSelected) {
+        applyCameraPreset("director");
+      }
+    }
+  }
+
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+      renderer.zoomBy(factor);
+      markUserCameraInput();
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener("dblclick", () => {
+    ui.followSelected = false;
+    ui.eventCam = null;
+    renderer.resetView();
+    markUserCameraInput();
+    updateInspector();
+  });
+
+  window.addEventListener("resize", () => renderer.resize());
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+      e.preventDefault();
+      togglePause();
+    } else if (e.key === "Escape") {
+      if (demoState.running) {
+        stopDemo();
+        return;
+      }
+      if (lensMenu && !lensMenu.classList.contains("hidden")) {
+        setLensMenuOpen(false);
+        return;
+      }
+      if (shockMenu && !shockMenu.classList.contains("hidden")) {
+        setShockMenuOpen(false);
+        return;
+      }
+      if (ui.selectedId !== null || ui.followSelected) {
+        const wasSelected = ui.selectedId !== null;
+        cancelCardDismiss();
+        ui.selectedId = null;
+        ui.followSelected = false;
+        ui.cardExpanded = false;
+        ui.cardTab = "profile";
+        updateInspector(true);
+        if (wasSelected) {
+          applyCameraPreset("director");
+        }
+      }
+    } else if (e.key === "h" || e.key === "H") {
+      setHudVisible(sidebar.classList.contains("hidden"));
+    } else if (e.key === "r" || e.key === "R") {
+      ui.followSelected = false;
+      ui.eventCam = null;
+      renderer.resetView();
+      markUserCameraInput();
+      updateInspector();
+    } else if ((e.key === "c" || e.key === "C") && !e.target.matches("input, textarea, select")) {
+      const curIdx = CAM_PRESET_ORDER.indexOf(ui.camPreset);
+      const nextId = CAM_PRESET_ORDER[(curIdx + 1) % CAM_PRESET_ORDER.length];
+      applyCameraPreset(nextId);
+    } else if ((e.key === "a" || e.key === "A") && !e.target.matches("input, textarea, select")) {
+      applyCameraPreset("director");
+    } else if ((e.key === "v" || e.key === "V") && !e.target.matches("input, textarea, select")) {
+      setChatVoicesEnabled(!ui.chatVoices);
+    } else if (e.key >= "1" && e.key <= "5") {
+      const lenses = ["politics", "religion", "wealth", "age", "health"];
+      setLens(lenses[Number(e.key) - 1]);
+    }
+  });
+
+  // Mini-charts & Inspector rendering
+  const POL_SHORT = ["Egal", "Lib", "Ctr", "Con", "Trad"];
+  const REL_SHORT = ["Sol", "Aet", "Ver", "Ves", "Sec"];
+  const activeChartSeries = new Set();
+
+  if (chartPopLegendEl) {
+    chartPopLegendEl.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-series-key]");
+      if (chip) toggleChartSeries(chip.dataset.seriesKey);
+    });
+  }
+
+  function getActiveSeriesList() {
+    const list = [];
+    for (let c = 0; c < sim.coalitions.length; c++) {
+      const key = `pol:${c}`;
+      if (activeChartSeries.has(key)) {
+        const pol = sim.coalitions[c];
+        list.push({
+          key,
+          kind: "pol",
+          idx: c,
+          label: POL_SHORT[c],
+          fullName: pol.name,
+          color: pol.color,
+          dashed: false
+        });
+      }
+    }
+    for (let r = 0; r < sim.religions.length; r++) {
+      const key = `rel:${r}`;
+      if (activeChartSeries.has(key)) {
+        const rel = sim.religions[r];
+        list.push({
+          key,
+          kind: "rel",
+          idx: r,
+          label: REL_SHORT[r],
+          fullName: rel.name,
+          color: rel.color,
+          relInfo: rel,
+          dashed: true
+        });
+      }
+    }
+    return list;
+  }
+
+  function updatePopChartLegend(seriesList, lastPt) {
+    if (!chartPopLegendEl) return;
+    if (!seriesList || seriesList.length === 0) {
+      chartPopLegendEl.classList.add("hidden");
+      chartPopLegendEl.replaceChildren();
+      return;
+    }
+    chartPopLegendEl.classList.remove("hidden");
+    const totalVal = lastPt ? lastPt.pop.toLocaleString() : sim.people.length.toLocaleString();
+    const parts = [
+      `<span class="chart-legend-chip total-ref" data-tip="Total population (left axis)"><span class="chart-legend-line" style="color:#6ea4b8"></span><span>Total</span><span class="chart-legend-cnt">${totalVal}</span></span>`
+    ];
+    for (let i = 0; i < seriesList.length; i++) {
+      const s = seriesList[i];
+      let val = 0;
+      if (lastPt) {
+        val = s.kind === "pol"
+          ? ((lastPt.polCounts && lastPt.polCounts[s.idx]) || 0)
+          : ((lastPt.relCounts && lastPt.relCounts[s.idx]) || 0);
+      }
+      const badge = s.relInfo
+        ? faithIconHtml(s.relInfo, 9, s.color)
+        : `<i class="cid-dot" style="background:${s.color}"></i>`;
+      parts.push(
+        `<button type="button" class="chart-legend-chip" data-series-key="${s.key}" data-tip="Click to hide ${s.fullName}" data-tip-accent="${s.color}">${badge}<span class="chart-legend-line${s.dashed ? " dashed" : ""}" style="color:${s.color}"></span><span>${s.label}</span><span class="chart-legend-cnt">${val.toLocaleString()}</span></button>`
+      );
+    }
+    chartPopLegendEl.innerHTML = parts.join("");
+  }
+
+  function syncMatrixHeaderStates() {
+    if (!matrixCache) return;
+    const hasSel = activeChartSeries.size > 0;
+    demoMatrixEl.classList.toggle("has-chart-selection", hasSel);
+    for (let c = 0; c < matrixCache.rowHeads.length; c++) {
+      const on = activeChartSeries.has(`pol:${c}`);
+      const rh = matrixCache.rowHeads[c];
+      rh.classList.toggle("mx-head-active", on);
+      rh.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    for (let r = 0; r < matrixCache.colHeads.length; r++) {
+      const on = activeChartSeries.has(`rel:${r}`);
+      const ch = matrixCache.colHeads[r];
+      ch.classList.toggle("mx-head-active", on);
+      ch.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    if (matrixCache.corner) {
+      matrixCache.corner.textContent = hasSel ? "\u00d7" : "P\\F";
+      matrixCache.corner.classList.toggle("mx-clear-btn", hasSel);
+      if (hasSel) {
+        matrixCache.corner.setAttribute("data-tip", "Clear selected graph overlays");
+      } else {
+        matrixCache.corner.removeAttribute("data-tip");
+      }
+    }
+  }
+
+  function toggleChartSeries(key) {
+    if (activeChartSeries.has(key)) {
+      activeChartSeries.delete(key);
+    } else {
+      activeChartSeries.add(key);
+    }
+    syncMatrixHeaderStates();
+    drawPopChart(sim.history);
+  }
+
+  function clearChartSeries() {
+    if (activeChartSeries.size === 0) return;
+    activeChartSeries.clear();
+    syncMatrixHeaderStates();
+    drawPopChart(sim.history);
+  }
+
+  function drawPopChart(history) {
+    const ctx = chartPopCanvas.getContext("2d");
+    const dpr = 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = chartPopCanvas.width / dpr;
+    const h = chartPopCanvas.height / dpr;
+    ctx.clearRect(0, 0, w, h);
+
+    const seriesList = getActiveSeriesList();
+    const lastPt = history && history.length > 0 ? history[history.length - 1] : null;
+    updatePopChartLegend(seriesList, lastPt);
+
+    if (!history || history.length < 2) return;
+    let minPop = Infinity;
+    let maxPop = -Infinity;
+    for (let i = 0; i < history.length; i++) {
+      const pop = history[i].pop;
+      if (pop < minPop) minPop = pop;
+      if (pop > maxPop) maxPop = pop;
+    }
+
+    const span = Math.max(40, maxPop - minPop);
+    const yMin = Math.max(0, Math.floor(minPop - span * 0.18));
+    const yMax = Math.ceil(maxPop + span * 0.18);
+    const yRange = Math.max(1, yMax - yMin);
+
+    const padT = 10;
+    const padB = 10;
+    const padL = 4;
+    const padR = 5;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    // Subtle dashed horizontal grid lines
+    ctx.save();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    for (let g = 0; g <= 3; g++) {
+      const gy = padT + (plotH * g) / 3;
+      ctx.beginPath();
+      ctx.moveTo(padL, gy);
+      ctx.lineTo(w - padR, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const firstPop = history[0].pop;
+    const lastPop = history[history.length - 1].pop;
+    const shrinking = lastPop < firstPop * 0.94;
+    const strokeCol = shrinking ? "#d49259" : "#6ea4b8";
+    const fillAlpha = seriesList.length > 0 ? 0.10 : 0.28;
+    const fillTop = shrinking ? `rgba(212, 146, 89, ${fillAlpha})` : `rgba(110, 164, 184, ${fillAlpha})`;
+    const fillBot = shrinking ? "rgba(212, 146, 89, 0.0)" : "rgba(110, 164, 184, 0.0)";
+    const dotCol = shrinking ? "#e4ae7d" : "#9ac4d4";
+
+    let lastX = padL;
+    let lastY = h - padB;
+    ctx.save();
+    if (seriesList.length > 0) ctx.globalAlpha = 0.42;
+    ctx.beginPath();
+    for (let i = 0; i < history.length; i++) {
+      const x = padL + (i / (history.length - 1)) * plotW;
+      const y = padT + (1 - (history[i].pop - yMin) / yRange) * plotH;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+      lastX = x;
+      lastY = y;
+    }
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = seriesList.length > 0 ? 1.4 : 1.8;
+    ctx.stroke();
+
+    ctx.lineTo(lastX, h - padB);
+    ctx.lineTo(padL, h - padB);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+    grad.addColorStop(0, fillTop);
+    grad.addColorStop(1, fillBot);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Glowing tip dot
+    ctx.fillStyle = dotCol;
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, seriesList.length > 0 ? 2 : 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    let syMin = 0;
+    let syMax = 0;
+    if (seriesList.length > 0) {
+      let sMin = Infinity;
+      let sMax = -Infinity;
+      for (let sIdx = 0; sIdx < seriesList.length; sIdx++) {
+        const s = seriesList[sIdx];
+        for (let i = 0; i < history.length; i++) {
+          const pt = history[i];
+          const v = s.kind === "pol"
+            ? ((pt.polCounts && pt.polCounts[s.idx]) || 0)
+            : ((pt.relCounts && pt.relCounts[s.idx]) || 0);
+          if (v < sMin) sMin = v;
+          if (v > sMax) sMax = v;
+        }
+      }
+      const sSpan = Math.max(20, sMax - sMin);
+      syMin = Math.max(0, Math.floor(sMin - sSpan * 0.16));
+      syMax = Math.ceil(sMax + sSpan * 0.16);
+      const syRange = Math.max(1, syMax - syMin);
+
+      for (let sIdx = 0; sIdx < seriesList.length; sIdx++) {
+        const s = seriesList[sIdx];
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.fillStyle = s.color;
+        ctx.lineWidth = 1.9;
+        if (s.dashed) ctx.setLineDash([5, 2.5]);
+        let sx = padL;
+        let sy = h - padB;
+        ctx.beginPath();
+        for (let i = 0; i < history.length; i++) {
+          const pt = history[i];
+          const v = s.kind === "pol"
+            ? ((pt.polCounts && pt.polCounts[s.idx]) || 0)
+            : ((pt.relCounts && pt.relCounts[s.idx]) || 0);
+          sx = padL + (i / (history.length - 1)) * plotW;
+          sy = padT + (1 - (v - syMin) / syRange) * plotH;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Y-axis range labels (left: Total Pop, right: Active Group Pop)
+    ctx.save();
+    ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillStyle = seriesList.length > 0 ? "rgba(148, 163, 184, 0.48)" : "rgba(148, 163, 184, 0.68)";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(yMax.toLocaleString(), padL + 2, 2);
+    ctx.textBaseline = "bottom";
+    ctx.fillText(yMin.toLocaleString(), padL + 2, h - 1);
+
+    if (seriesList.length > 0) {
+      ctx.fillStyle = "#cbd5e1";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillText(syMax.toLocaleString(), w - padR - 2, 2);
+      ctx.textBaseline = "bottom";
+      ctx.fillText(syMin.toLocaleString(), w - padR - 2, h - 1);
+    }
+    ctx.restore();
+  }
+
+  let matrixCache = null;
+
+  function hexToRgba(hex, alpha) {
+    const clean = hex.replace("#", "");
+    const n = parseInt(clean, 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha.toFixed(3)})`;
+  }
+
+  function matrixTrendBrightnessStyle(trendDir, b) {
+    // Hue = recent increasing (green) / decreasing (red) / steady (slate); Brightness = table-wide gain since Yr 0
+    const r = trendDir > 0 ? 34 : trendDir < 0 ? 239 : 100;
+    const g = trendDir > 0 ? 197 : trendDir < 0 ? 68 : 116;
+    const bl = trendDir > 0 ? 94 : trendDir < 0 ? 68 : 139;
+    const alpha = 0.14 + b * 0.76;
+    const lift = b * b * 0.26;
+    const br = Math.round(r + (255 - r) * lift);
+    const bg = Math.round(g + (255 - g) * lift);
+    const bb = Math.round(bl + (255 - bl) * lift);
+    const effR = br * alpha + 10 * (1 - alpha);
+    const effG = bg * alpha + 16 * (1 - alpha);
+    const effB = bb * alpha + 30 * (1 - alpha);
+    const lum = (0.299 * effR + 0.587 * effG + 0.114 * effB) / 255;
+    return {
+      bg: `rgba(${br}, ${bg}, ${bb}, ${alpha.toFixed(3)})`,
+      textColor: lum > 0.52 ? "#07111e" : b > 0.32 ? "#f8fafc" : "rgba(203, 213, 225, 0.80)",
+      weight: b > 0.55 ? "700" : "500"
+    };
+  }
+
+  function applyHeaderChipStyle(el, hex) {
+    const clean = hex.replace("#", "");
+    const n = parseInt(clean, 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    const alpha = 0.86;
+    const effR = r * alpha + 10 * (1 - alpha);
+    const effG = g * alpha + 16 * (1 - alpha);
+    const effB = b * alpha + 30 * (1 - alpha);
+    const lum = (0.299 * effR + 0.587 * effG + 0.114 * effB) / 255;
+    el.style.background = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    el.style.color = lum > 0.54 ? "#07111e" : "#f8fafc";
+  }
+
+  function ensureMatrixBuilt() {
+    if (matrixCache) return matrixCache;
+    demoMatrixEl.replaceChildren();
+
+    const corner = document.createElement("div");
+    corner.className = "mx-corner";
+    corner.textContent = "P\\F";
+    corner.addEventListener("click", () => {
+      if (activeChartSeries.size > 0) clearChartSeries();
+    });
+    demoMatrixEl.appendChild(corner);
+
+    const colHeads = [];
+    for (let r = 0; r < sim.religions.length; r++) {
+      const ch = document.createElement("div");
+      ch.className = "mx-col-head";
+      ch.setAttribute("role", "button");
+      ch.tabIndex = 0;
+      ch.setAttribute("aria-pressed", "false");
+      ch.setAttribute("data-tip-title", `${sim.religions[r].name} Faith`);
+      ch.setAttribute("data-tip", "Click to toggle population curve on graph");
+      ch.setAttribute("data-tip-accent", sim.religions[r].color);
+      ch.innerHTML = `${faithIconHtml(sim.religions[r], 9, "currentColor")}<span>${REL_SHORT[r]}</span>`;
+      applyHeaderChipStyle(ch, sim.religions[r].color);
+      ch.addEventListener("click", () => toggleChartSeries(`rel:${r}`));
+      ch.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleChartSeries(`rel:${r}`);
+        }
+      });
+      demoMatrixEl.appendChild(ch);
+      colHeads.push(ch);
+    }
+
+    const sumHead = document.createElement("div");
+    sumHead.className = "mx-corner";
+    sumHead.textContent = "Row";
+    demoMatrixEl.appendChild(sumHead);
+
+    const rowHeads = [];
+    const cells = [];
+    const rowTotals = [];
+    for (let c = 0; c < sim.coalitions.length; c++) {
+      const rh = document.createElement("div");
+      rh.className = "mx-row-head";
+      rh.setAttribute("role", "button");
+      rh.tabIndex = 0;
+      rh.setAttribute("aria-pressed", "false");
+      rh.setAttribute("data-tip-title", `${sim.coalitions[c].name} Coalition`);
+      rh.setAttribute("data-tip", "Click to toggle population curve on graph");
+      rh.setAttribute("data-tip-accent", sim.coalitions[c].color);
+      rh.textContent = POL_SHORT[c];
+      applyHeaderChipStyle(rh, sim.coalitions[c].color);
+      rh.addEventListener("click", () => toggleChartSeries(`pol:${c}`));
+      rh.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleChartSeries(`pol:${c}`);
+        }
+      });
+      demoMatrixEl.appendChild(rh);
+      rowHeads.push(rh);
+
+      for (let r = 0; r < sim.religions.length; r++) {
+        const cell = document.createElement("div");
+        cell.className = "mx-cell";
+        demoMatrixEl.appendChild(cell);
+        cells.push(cell);
+      }
+
+      const rt = document.createElement("div");
+      rt.className = "mx-total";
+      demoMatrixEl.appendChild(rt);
+      rowTotals.push(rt);
+    }
+
+    const colLabel = document.createElement("div");
+    colLabel.className = "mx-corner";
+    colLabel.textContent = "Col";
+    demoMatrixEl.appendChild(colLabel);
+
+    const colTotals = [];
+    for (let r = 0; r < sim.religions.length; r++) {
+      const ct = document.createElement("div");
+      ct.className = "mx-total";
+      demoMatrixEl.appendChild(ct);
+      colTotals.push(ct);
+    }
+
+    const grand = document.createElement("div");
+    grand.className = "mx-total mx-grand";
+    grand.textContent = "0";
+    demoMatrixEl.appendChild(grand);
+
+    matrixCache = {
+      corner,
+      colHeads,
+      rowHeads,
+      cells,
+      rowTotals,
+      colTotals,
+      grandTotal: grand,
+      initialized: false,
+      cellBase: new Float64Array(25),
+      cellFast: new Float64Array(25),
+      cellSlow: new Float64Array(25),
+      cellTrend: new Int8Array(25),
+      rowFast: new Float64Array(5),
+      rowSlow: new Float64Array(5),
+      rowTrend: new Int8Array(5),
+      colFast: new Float64Array(5),
+      colSlow: new Float64Array(5),
+      colTrend: new Int8Array(5),
+      prevLeadKey: ""
+    };
+    syncMatrixHeaderStates();
+    return matrixCache;
+  }
+
+  function resetMatrixHistory() {
+    if (!matrixCache) return;
+    matrixCache.initialized = false;
+    matrixCache.cellBase.fill(0);
+    matrixCache.cellFast.fill(0);
+    matrixCache.cellSlow.fill(0);
+    matrixCache.cellTrend.fill(0);
+    matrixCache.rowFast.fill(0);
+    matrixCache.rowSlow.fill(0);
+    matrixCache.rowTrend.fill(0);
+    matrixCache.colFast.fill(0);
+    matrixCache.colSlow.fill(0);
+    matrixCache.colTrend.fill(0);
+    matrixCache.prevLeadKey = "";
+    for (let i = 0; i < matrixCache.cells.length; i++) {
+      matrixCache.cells[i].classList.remove("mx-flash-up", "mx-flash-down", "mx-trend-up", "mx-trend-down");
+    }
+    for (let i = 0; i < matrixCache.rowTotals.length; i++) {
+      matrixCache.rowTotals[i].classList.remove("mx-total-up", "mx-total-down", "mx-total-trend-up", "mx-total-trend-down");
+    }
+    for (let i = 0; i < matrixCache.colTotals.length; i++) {
+      matrixCache.colTotals[i].classList.remove("mx-total-up", "mx-total-down", "mx-total-trend-up", "mx-total-trend-down");
+    }
+    if (matrixMeta) {
+      matrixMeta.classList.remove("mx-lead-flash");
+    }
+  }
+
+  function drawDemoMatrix(stats) {
+    const cache = ensureMatrixBuilt();
+    const total = Math.max(1, stats.pop);
+    const mat = stats.polRelMatrix;
+    const numPol = sim.coalitions.length;
+    const numRel = sim.religions.length;
+    if (!cache.initialized) {
+      for (let i = 0; i < mat.length; i++) {
+        cache.cellBase[i] = mat[i];
+        cache.cellFast[i] = mat[i];
+        cache.cellSlow[i] = mat[i];
+      }
+      for (let c = 0; c < numPol; c++) {
+        cache.rowFast[c] = stats.polCounts[c];
+        cache.rowSlow[c] = stats.polCounts[c];
+      }
+      for (let r = 0; r < numRel; r++) {
+        cache.colFast[r] = stats.relCounts[r];
+        cache.colSlow[r] = stats.relCounts[r];
+      }
+      cache.initialized = true;
+    }
+
+    const growth = new Float64Array(25);
+    let minGrowth = Infinity;
+    let maxGrowth = -Infinity;
+    for (let i = 0; i < mat.length; i++) {
+      const g = mat[i] - cache.cellBase[i];
+      growth[i] = g;
+      if (g < minGrowth) minGrowth = g;
+      if (g > maxGrowth) maxGrowth = g;
+    }
+    const growthSpan = Math.max(8, maxGrowth - minGrowth);
+
+    const pendingFlashes = [];
+    for (let c = 0; c < numPol; c++) {
+      const pol = sim.coalitions[c];
+      for (let r = 0; r < numRel; r++) {
+        const idx = c * numRel + r;
+        const cnt = mat[idx];
+        const pct = Math.round((cnt / total) * 100);
+        const cell = cache.cells[idx];
+        cell.textContent = String(cnt);
+
+        const fast = (cache.cellFast[idx] += (cnt - cache.cellFast[idx]) * 0.18);
+        const slow = (cache.cellSlow[idx] += (cnt - cache.cellSlow[idx]) * 0.032);
+        const delta = fast - slow;
+        const enterThr = Math.max(3.5, slow * 0.025);
+        const exitThr = enterThr * 0.45;
+        const prevDir = cache.cellTrend[idx];
+        let nextDir = prevDir;
+        if (prevDir <= 0 && delta >= enterThr) nextDir = 1;
+        else if (prevDir >= 0 && delta <= -enterThr) nextDir = -1;
+        else if (Math.abs(delta) < exitThr) nextDir = 0;
+        cache.cellTrend[idx] = nextDir;
+
+        const normGain = maxGrowth === minGrowth ? 0.18 : Math.max(0, Math.min(1, (growth[idx] - minGrowth) / growthSpan));
+        const bright = Math.pow(normGain, 0.85);
+        const bs = matrixTrendBrightnessStyle(nextDir, bright);
+        cell.style.background = bs.bg;
+        cell.style.color = bs.textColor;
+        cell.style.fontWeight = bs.weight;
+
+        cell.classList.toggle("mx-trend-up", nextDir > 0);
+        cell.classList.toggle("mx-trend-down", nextDir < 0);
+        if (nextDir !== prevDir && nextDir !== 0) {
+          pendingFlashes.push({ el: cell, cls: nextDir > 0 ? "mx-flash-up" : "mx-flash-down" });
+        }
+
+        const gVal = Math.round(growth[idx]);
+        const gStr = gVal >= 0 ? `+${gVal}` : String(gVal);
+        const trendDelta = Math.round(delta);
+        const deltaStr = nextDir > 0
+          ? ` • Recent ▲+${Math.max(1, trendDelta)}`
+          : nextDir < 0
+            ? ` • Recent ▼${Math.min(-1, trendDelta)}`
+            : " • Steady";
+        cell.setAttribute("data-tip-title", `${pol.name} × ${sim.religions[r].name}`);
+        cell.setAttribute("data-tip", `${cnt.toLocaleString()} citizens (${pct}%) • Since start: ${gStr}${deltaStr}`);
+        cell.setAttribute("data-tip-accent", pol.color);
+      }
+
+      const rowCnt = stats.polCounts[c];
+      const rt = cache.rowTotals[c];
+      rt.textContent = String(rowCnt);
+      const rFast = (cache.rowFast[c] += (rowCnt - cache.rowFast[c]) * 0.18);
+      const rSlow = (cache.rowSlow[c] += (rowCnt - cache.rowSlow[c]) * 0.032);
+      const rDelta = rFast - rSlow;
+      const rEnter = Math.max(8, rSlow * 0.018);
+      const rExit = rEnter * 0.45;
+      const rPrev = cache.rowTrend[c];
+      let rNext = rPrev;
+      if (rPrev <= 0 && rDelta >= rEnter) rNext = 1;
+      else if (rPrev >= 0 && rDelta <= -rEnter) rNext = -1;
+      else if (Math.abs(rDelta) < rExit) rNext = 0;
+      cache.rowTrend[c] = rNext;
+      rt.classList.toggle("mx-total-trend-up", rNext > 0);
+      rt.classList.toggle("mx-total-trend-down", rNext < 0);
+    }
+
+    for (let r = 0; r < numRel; r++) {
+      const colCnt = stats.relCounts[r];
+      const ct = cache.colTotals[r];
+      ct.textContent = String(colCnt);
+      const cFast = (cache.colFast[r] += (colCnt - cache.colFast[r]) * 0.18);
+      const cSlow = (cache.colSlow[r] += (colCnt - cache.colSlow[r]) * 0.032);
+      const cDelta = cFast - cSlow;
+      const cEnter = Math.max(8, cSlow * 0.018);
+      const cExit = cEnter * 0.45;
+      const cPrev = cache.colTrend[r];
+      let cNext = cPrev;
+      if (cPrev <= 0 && cDelta >= cEnter) cNext = 1;
+      else if (cPrev >= 0 && cDelta <= -cEnter) cNext = -1;
+      else if (Math.abs(cDelta) < cExit) cNext = 0;
+      cache.colTrend[r] = cNext;
+      ct.classList.toggle("mx-total-trend-up", cNext > 0);
+      ct.classList.toggle("mx-total-trend-down", cNext < 0);
+    }
+
+    if (cache.grandTotal) {
+      cache.grandTotal.textContent = String(stats.pop);
+    }
+
+    const lb = stats.leadingBloc;
+    if (matrixMeta && lb) {
+      matrixMeta.textContent = `${POL_SHORT[lb.polId]}·${REL_SHORT[lb.relId]} ${lb.count} (${lb.pct}%)`;
+      const leadKey = `${lb.polId}:${lb.relId}`;
+      if (cache.prevLeadKey && leadKey !== cache.prevLeadKey) {
+        pendingFlashes.push({ el: matrixMeta, cls: "mx-lead-flash" });
+        const nowMs = performance.now();
+        if (ui.camPreset === "director" && !ui.pendingImportantUrgent && nowMs - ui.lastLeadAlertMs >= 45000) {
+          ui.lastLeadAlertMs = nowMs;
+          ui.pendingImportantKind = "shifts";
+        }
+      }
+      cache.prevLeadKey = leadKey;
+    }
+
+    if (pendingFlashes.length > 0) {
+      for (let i = 0; i < pendingFlashes.length; i++) {
+        pendingFlashes[i].el.classList.remove("mx-flash-up", "mx-flash-down", "mx-total-up", "mx-total-down", "mx-lead-flash");
+      }
+      void demoMatrixEl.offsetWidth;
+      for (let i = 0; i < pendingFlashes.length; i++) {
+        pendingFlashes[i].el.classList.add(pendingFlashes[i].cls);
+      }
+    }
+  }
+
+  function selectRandomCenterAgent(autoFollow = true) {
+    const cx = sim.worldW * 0.5;
+    const cz = sim.worldD * 0.5;
+    const dxMax = sim.worldW * 0.24;
+    const dzMax = sim.worldD * 0.24;
+
+    const centralPrime = [];
+    const centralAll = [];
+    const alive = [];
+
+    for (let i = 0; i < sim.people.length; i++) {
+      const a = sim.people[i];
+      if (!a.alive) continue;
+      alive.push(a);
+      if (Math.abs(a.x - cx) <= dxMax && Math.abs(a.z - cz) <= dzMax) {
+        centralAll.push(a);
+        if (a.age >= 14 && a.age <= 55) {
+          centralPrime.push(a);
+        }
+      }
+    }
+
+    let pool = centralPrime.length > 0 ? centralPrime : centralAll;
+    if (pool.length === 0 && alive.length > 0) {
+      alive.sort((a, b) => {
+        const da = (a.x - cx) * (a.x - cx) + (a.z - cz) * (a.z - cz);
+        const db = (b.x - cx) * (b.x - cx) + (b.z - cz) * (b.z - cz);
+        return da - db;
+      });
+      pool = alive.slice(0, 20);
+    }
+
+    if (pool.length === 0) {
+      ui.selectedId = null;
+      ui.followSelected = false;
+      return;
+    }
+
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    ui.selectedId = chosen.id;
+    ui.followSelected = Boolean(autoFollow);
+  }
+
+  function makeRelativeChip(id, roleLabel) {
+    const rel = sim.getPerson(id);
+    if (!rel) return null;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `rel-chip${rel.alive ? "" : " deceased"}`;
+    btn.setAttribute("data-cid-rel", String(rel.id));
+    btn.textContent = `${roleLabel}: ${rel.name}${rel.alive ? "" : " †"}`;
+    return btn;
+  }
+
+  function buildIdPortraitSvg(p, polColor, relColor) {
+    const faded = !p.alive;
+    const opacity = faded ? 0.52 : 1;
+    const sexGlyph =
+      p.sex === "F"
+        ? `<circle cx="38" cy="46" r="3.4" fill="none" stroke="${polColor}" stroke-width="1.4" opacity="0.9"/>`
+        : `<polygon points="38,42 41.5,46 38,50 34.5,46" fill="none" stroke="${polColor}" stroke-width="1.4" opacity="0.9"/>`;
+    const wealthRing =
+      p.wealth >= 40
+        ? `<circle cx="24" cy="22" r="14.5" fill="none" stroke="#d4a259" stroke-width="1" stroke-dasharray="2.5 2" opacity="0.8"/>`
+        : "";
+    const deceasedMark = faded
+      ? `<path d="M10,11 L15,16 M15,11 L10,16" stroke="#8b9bb4" stroke-width="1.4" stroke-linecap="round"/>`
+      : "";
+
+    return `
+      <svg viewBox="0 0 48 56" width="48" height="56" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <radialGradient id="idGlow-${p.id}" cx="50%" cy="38%" r="55%">
+            <stop offset="0%" stop-color="${polColor}" stop-opacity="0.34"/>
+            <stop offset="100%" stop-color="#050914" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="48" height="56" fill="url(#idGlow-${p.id})"/>
+        <path d="M0 14H48M0 28H48M0 42H48M12 0V56M24 0V56M36 0V56" stroke="rgba(148,163,184,0.08)" stroke-width="0.6"/>
+        <g opacity="${opacity}">
+          ${wealthRing}
+          <circle cx="24" cy="21" r="8.2" fill="${polColor}" fill-opacity="0.88" stroke="${relColor}" stroke-width="1.4"/>
+          <path d="M10.5 47 C11 36.5, 17 32.5, 24 32.5 C31 32.5, 37 36.5, 37.5 47 Z" fill="${polColor}" fill-opacity="0.72" stroke="${relColor}" stroke-width="1.2"/>
+        </g>
+        ${sexGlyph}
+        ${deceasedMark}
+      </svg>
+    `;
+  }
+
+  function updateInspector(force = false) {
+    if (!force && followTipState.pointerDown) {
+      return;
+    }
+    if (!force && cardDismiss.personId !== null && ui.selectedId === cardDismiss.personId) {
+      return;
+    }
+    if (cardDismiss.personId === null) {
+      inspectorSection.classList.remove("dismissing");
+    }
+
+    const prevLog = inspectorBody.querySelector(".cid-timeline");
+    const prevScroll = prevLog ? prevLog.scrollTop : 0;
+
+    if (ui.selectedId === null) {
+      cancelCardDismiss();
+      lastInspectorStatus = { id: null, alive: false };
+      inspectorSection.style.display = "none";
+      inspectorBody.replaceChildren();
+      return;
+    }
+
+    const p = sim.getPerson(ui.selectedId);
+    if (!p) {
+      cancelCardDismiss();
+      lastInspectorStatus = { id: null, alive: false };
+      ui.selectedId = null;
+      inspectorSection.style.display = "none";
+      inspectorBody.replaceChildren();
+      return;
+    }
+
+    if (!force && lastInspectorStatus.id === p.id && lastInspectorStatus.alive && !p.alive && cardDismiss.personId !== p.id) {
+      startCardDismiss(p.id);
+      return;
+    }
+
+    lastInspectorStatus = { id: p.id, alive: p.alive };
+    inspectorSection.style.display = "";
+    inspectorSection.classList.toggle("is-collapsed", !ui.cardExpanded);
+    inspectorBody.replaceChildren();
+
+    const relInfo = sim.religions[p.religion] || sim.religions[4];
+    const polInfo = sim.coalitions[p.politics] || sim.coalitions[2];
+    const act = describeCitizenActivity(p);
+    const activeToasts = followTipState.personId === p.id ? followTipState.toasts : [];
+
+    // Shared real metrics
+    const hPct = Math.round(p.health * 100);
+    const isCritical = p.alive && p.health < 0.32;
+    const hColor = p.infected > 0 || isCritical ? "#c9645b" : p.health > 0.6 ? "#6ca887" : "#d4a259";
+    const wealthText = p.wealth >= 1000 ? `${(p.wealth / 1000).toFixed(1)}k cr` : `${p.wealth.toFixed(1)} cr`;
+    const bornYr = Math.max(0, Math.floor(p.birthYear || 0));
+
+    const hasLivingPartner = !!(p.partner && p.partner.alive);
+    const maritalText = hasLivingPartner
+      ? "Bonded"
+      : p.widowed
+        ? "Widowed"
+        : p.age < 18
+          ? "Youth"
+          : "Single";
+
+    let seekInfo;
+    if (!p.alive) {
+      seekInfo = { text: "—", cls: "muted" };
+    } else if (hasLivingPartner) {
+      seekInfo = { text: "Bonded", cls: "bonded" };
+    } else if (p.bondCooldown > 0) {
+      seekInfo = { text: "Mourning", cls: "muted" };
+    } else if (p.age < 18) {
+      seekInfo = { text: "Under 18", cls: "muted" };
+    } else if (p.age > 54) {
+      seekInfo = { text: "Settled", cls: "muted" };
+    } else if (p.health <= 0.40) {
+      seekInfo = { text: "Low HP", cls: "muted" };
+    } else {
+      seekInfo = { text: "Seeking", cls: "seeking" };
+    }
+
+    let bestSpot = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < sim.hotspots.length; i++) {
+      const s = sim.hotspots[i];
+      const d = Math.hypot(p.x - s.x, p.z - s.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestSpot = s;
+      }
+    }
+    const locSpot = bestSpot && bestDist <= bestSpot.radius * 1.08 ? bestSpot : null;
+    const locText = locSpot ? locSpot.name : "Frontier";
+
+    let pillSpec;
+    if (!p.alive) {
+      pillSpec = { text: "Deceased", cls: "deceased" };
+    } else if (p.infected > 0) {
+      pillSpec = { text: "Infected", cls: "danger" };
+    } else if (isCritical) {
+      pillSpec = { text: "Critical", cls: "danger" };
+    } else if (hasLivingPartner) {
+      pillSpec = { text: "Bonded", cls: "bonded" };
+    } else if (seekInfo.text === "Seeking") {
+      pillSpec = { text: "Seeking", cls: "seeking" };
+    } else if (p.widowed) {
+      pillSpec = { text: "Widowed", cls: "muted" };
+    } else if (p.age < 18) {
+      pillSpec = { text: "Youth", cls: "muted" };
+    } else {
+      pillSpec = { text: "Single", cls: "muted" };
+    }
+
+    const basePolStr = typeof p.polStrength === "number" ? p.polStrength : 0.6;
+    const effPol = Math.min(1, Math.max(0.12, basePolStr * 0.78 + (p.age > 35 ? 0.12 : 0) + (p.politicsCooldown > 0 ? 0.14 : 0)));
+    const polPct = Math.round(effPol * 100);
+    const polTier = polPct >= 80 ? "Staunch" : polPct >= 60 ? "Firm" : polPct >= 40 ? "Moderate" : "Flexible";
+    const polShifts = p.polShifts || 0;
+
+    const baseFaithStr = typeof p.faithStrength === "number" ? p.faithStrength : 0.6;
+    const faithLocked = p.religionCooldown > 0 || p.conversions >= 2;
+    const effFaith = faithLocked
+      ? Math.max(0.88, baseFaithStr)
+      : Math.min(1, Math.max(0.12, baseFaithStr * 0.76 + (p.age > 50 ? 0.20 : p.age > 32 ? 0.12 : 0) + (p.conversions > 0 ? 0.10 : 0)));
+    const faithPct = Math.round(effFaith * 100);
+    const faithTier = faithPct >= 80 ? "Devout" : faithPct >= 60 ? "Firm" : faithPct >= 40 ? "Moderate" : "Open";
+
+    const card = document.createElement("div");
+    card.className = `id-card${ui.cardExpanded ? " expanded" : " collapsed"}`;
+    card.style.setProperty("--card-accent", polInfo.color);
+
+    // 1) Always-visible Basic Identity Card
+    const basic = document.createElement("div");
+    basic.className = "cid-basic";
+    basic.setAttribute("data-cid-action", "basic");
+
+    const head = document.createElement("div");
+    head.className = "cid-head";
+
+    const idGroup = document.createElement("div");
+    idGroup.className = "cid-id-group";
+
+    const avatar = document.createElement("div");
+    avatar.className = "cid-avatar";
+    avatar.innerHTML = buildIdPortraitSvg(p, polInfo.color, relInfo.color);
+
+    const titleStack = document.createElement("div");
+    titleStack.className = "cid-title-stack";
+    const nameEl = document.createElement("div");
+    nameEl.className = "cid-name";
+    nameEl.textContent = p.name;
+    nameEl.setAttribute("data-tip", p.name);
+    const subEl = document.createElement("div");
+    subEl.className = "cid-sub";
+    const sexLabel = p.sex === "F" ? "F" : "M";
+    subEl.textContent = p.alive
+      ? `${sexLabel} · ${Math.floor(p.age)}y · G${p.generation}`
+      : `${sexLabel} · ${Math.floor(p.age)}y · Yr ${Math.floor(p.deathYear || 0)} †`;
+    titleStack.append(nameEl, subEl);
+    idGroup.append(avatar, titleStack);
+
+    const actions = document.createElement("div");
+    actions.className = "cid-actions";
+    if (p.alive) {
+      const followBtn = document.createElement("button");
+      followBtn.type = "button";
+      followBtn.className = `tiny-btn${ui.followSelected ? " active" : ""}`;
+      followBtn.setAttribute("data-cid-action", "follow");
+      followBtn.textContent = ui.followSelected ? "Following" : "Follow";
+      actions.appendChild(followBtn);
+    }
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "tiny-btn";
+    closeBtn.setAttribute("data-cid-action", "close");
+    closeBtn.textContent = "×";
+    closeBtn.setAttribute("data-tip", "Close Citizen ID");
+    actions.appendChild(closeBtn);
+    head.append(idGroup, actions);
+
+    // Live activity + concise status pill
+    const liveRow = document.createElement("div");
+    liveRow.className = "cid-live";
+    const locWrap = document.createElement("div");
+    locWrap.className = "cid-live-left";
+    const locIcon = document.createElement("span");
+    locIcon.className = "ft-loc-icon";
+    locIcon.style.setProperty("--act-color", act.color);
+    locIcon.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 1.5C5.1 1.5 2.75 3.85 2.75 6.75C2.75 10.4 8 14.75 8 14.75C8 14.75 13.25 10.4 13.25 6.75C13.25 3.85 10.9 1.5 8 1.5Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><circle cx="8" cy="6.7" r="1.9" fill="currentColor"/></svg>`;
+    const liveText = document.createElement("span");
+    liveText.className = "cid-live-text";
+    liveText.textContent = act.text;
+    liveText.setAttribute("data-tip", act.text);
+    locWrap.append(locIcon, liveText);
+
+    const statusPill = document.createElement("span");
+    statusPill.className = `cid-pill ${pillSpec.cls}`;
+    statusPill.textContent = pillSpec.text;
+    liveRow.append(locWrap, statusPill);
+
+    // At-a-glance micro-strip (Politics · Faith · Wealth)
+    const glance = document.createElement("div");
+    glance.className = "cid-glance";
+    glance.innerHTML = `
+      <span class="cid-glance-item"><i class="cid-dot" style="background:${polInfo.color}"></i>${polInfo.short || polInfo.name}</span>
+      <span class="cid-glance-sep">·</span>
+      <span class="cid-glance-item">${faithIconHtml(relInfo, 10, relInfo.color)}${relInfo.name}</span>
+      <span class="cid-glance-wealth">${wealthText}</span>
+    `;
+
+    // Slim health hairline
+    const hpLine = document.createElement("div");
+    hpLine.className = "cid-hp-line";
+    const hpFill = document.createElement("div");
+    hpFill.className = "cid-hp-fill";
+    hpFill.style.width = `${hPct}%`;
+    hpFill.style.background = hColor;
+    hpLine.appendChild(hpFill);
+
+    basic.append(head, liveRow, glance, hpLine);
+
+    if (activeToasts.length > 0) {
+      const nowPerf = performance.now();
+      const evBox = document.createElement("div");
+      evBox.className = "id-toast-strip";
+      for (let i = 0; i < activeToasts.length; i++) {
+        const t = activeToasts[i];
+        const row = document.createElement("div");
+        const isFreshToast = t.createdAt && nowPerf - t.createdAt < 260;
+        row.className = `ft-event${isFreshToast ? " is-entering" : ""}`;
+        row.style.setProperty("--ev-color", t.color);
+        const badge = document.createElement("span");
+        badge.className = "ft-badge";
+        badge.textContent = `${t.badge} · Yr ${t.year}`;
+        const txt = document.createElement("span");
+        txt.className = "ft-ev-text";
+        txt.textContent = t.text;
+        row.append(badge, txt);
+        evBox.appendChild(row);
+      }
+      basic.appendChild(evBox);
+    }
+
+    card.appendChild(basic);
+
+    // 2) Progressive Reveal Bar
+    const kinCount = p.parentIds.length + (p.partnerId !== null ? 1 : 0) + p.childrenIds.length;
+    const bar = document.createElement("div");
+    bar.className = "cid-bar";
+    const tabGroup = document.createElement("div");
+    tabGroup.className = "cid-tabs";
+
+    const tabSpecs = [
+      ["profile", "Profile", 0],
+      ["family", "Family", kinCount],
+      ["log", "Log", p.lifeLog.length]
+    ];
+    for (let i = 0; i < tabSpecs.length; i++) {
+      const [tabKey, tabLabel, badgeCount] = tabSpecs[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isCurrent = ui.cardExpanded && ui.cardTab === tabKey;
+      btn.className = `cid-tab-btn${isCurrent ? " active" : ""}`;
+      btn.setAttribute("data-cid-tab", tabKey);
+      btn.textContent = badgeCount > 0 ? `${tabLabel} ${badgeCount}` : tabLabel;
+      tabGroup.appendChild(btn);
+    }
+
+    const chevBtn = document.createElement("button");
+    chevBtn.type = "button";
+    chevBtn.className = "cid-chev-btn";
+    chevBtn.setAttribute("data-cid-action", "toggle");
+    chevBtn.textContent = ui.cardExpanded ? "▴" : "▾";
+    chevBtn.setAttribute("data-tip", ui.cardExpanded ? "Collapse details" : "Show more details");
+    chevBtn.setAttribute("aria-expanded", String(ui.cardExpanded));
+    bar.append(tabGroup, chevBtn);
+    card.appendChild(bar);
+
+    // 3) Expandable Detail Drawer (only rendered when revealed)
+    if (ui.cardExpanded) {
+      const drawer = document.createElement("div");
+      drawer.className = `cid-drawer${drawerAnimateOnce ? " is-entering" : ""}`;
+      drawerAnimateOnce = false;
+
+      if (ui.cardTab === "profile") {
+        const kv = document.createElement("div");
+        kv.className = "cid-kv-grid";
+        const originSpot = p.originCityId != null && p.originCityId >= 0 ? sim.hotspots[p.originCityId] : null;
+        const originText = p.originName || (originSpot ? originSpot.name : "Frontier");
+        const kvItems = [
+          ["Born", `Yr ${bornYr}`, `Born in Year ${bornYr}`, "", null],
+          ["Lifespan", `${Math.floor(p.lifespan)}y`, "Natural lifespan", "", null],
+          ["Marital", maritalText, "", "", null],
+          ["Partner", seekInfo.text, "", seekInfo.cls, null],
+          ["Origin", originText, `Origin: ${originText}`, "", cityFlagHtml(originSpot, 16, 11)],
+          ["Region", locText, `Current region: ${locText}`, "", cityFlagHtml(locSpot, 16, 11)]
+        ];
+        for (let i = 0; i < kvItems.length; i++) {
+          const [k, v, tip, cls, flagHtml] = kvItems[i];
+          const cell = document.createElement("div");
+          cell.className = "cid-kv-cell";
+          if (tip) cell.setAttribute("data-tip", tip);
+          const kl = document.createElement("span");
+          kl.className = "cid-kv-k";
+          kl.textContent = k;
+          const vl = document.createElement("span");
+          vl.className = `cid-kv-v${cls ? ` cid-seek-${cls}` : ""}${flagHtml ? " cid-kv-flag" : ""}`;
+          if (flagHtml) {
+            vl.innerHTML = `${flagHtml}<span class="cid-kv-txt">${v}</span>`;
+          } else {
+            vl.textContent = v;
+          }
+          cell.append(kl, vl);
+          kv.appendChild(cell);
+        }
+        drawer.appendChild(kv);
+
+        const healthRow = document.createElement("div");
+        healthRow.className = "cid-health-row";
+        const critHtml = isCritical ? `<span class="cid-vtag danger">✚ Critical</span>` : "";
+        const infHtml = p.infected > 0 && !isCritical ? `<span class="cid-vtag danger">Infected</span>` : "";
+        const immHtml = p.alive && p.immune > 0 ? `<span class="cid-vtag good">Immune</span>` : "";
+        healthRow.innerHTML = `
+          <div class="stat-row-head"><span>Health ${critHtml}${infHtml}${immHtml}</span><span>${hPct}%</span></div>
+          <div class="progress-track"><div class="progress-fill" style="width:${hPct}%;background:${hColor}"></div></div>
+        `;
+        drawer.appendChild(healthRow);
+
+        const beliefs = document.createElement("div");
+        beliefs.className = "cid-beliefs";
+        const beliefSpecs = [
+          [
+            "Politics",
+            polInfo.name,
+            polInfo.color,
+            `${polTier} · ${polPct}%`,
+            polPct,
+            polShifts > 0 ? `${polShifts} shift${polShifts > 1 ? "s" : ""}` : ""
+          ],
+          [
+            "Faith",
+            relInfo.name,
+            relInfo.color,
+            `${faithTier} · ${faithPct}%`,
+            faithPct,
+            p.conversions > 0 ? `${p.conversions} conv` : faithLocked ? "Locked" : ""
+          ]
+        ];
+        for (let i = 0; i < beliefSpecs.length; i++) {
+          const [bKind, bName, bColor, bMeta, bPct, bTag] = beliefSpecs[i];
+          const bIcon = bKind === "Faith"
+            ? faithIconHtml(relInfo, 11, bColor)
+            : `<i class="cid-dot" style="background:${bColor}"></i>`;
+          const bRow = document.createElement("div");
+          bRow.className = "cid-belief-row";
+          bRow.innerHTML = `
+            <div class="cid-belief-top">
+              <span class="cid-belief-name">${bIcon}<b>${bKind}:</b> ${bName}</span>
+              <span class="cid-belief-meta">${bTag ? `<span class="cid-vtag">${bTag}</span> ` : ""}${bMeta}</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:${bPct}%;background:${bColor}"></div></div>
+          `;
+          beliefs.appendChild(bRow);
+        }
+        drawer.appendChild(beliefs);
+      } else if (ui.cardTab === "family") {
+        // Parents
+        const parentsGroup = document.createElement("div");
+        parentsGroup.className = "cid-fam-group";
+        const pLbl = document.createElement("div");
+        pLbl.className = "cid-fam-lbl";
+        pLbl.textContent = "Parents";
+        parentsGroup.appendChild(pLbl);
+        if (p.parentIds.length > 0) {
+          const pChips = document.createElement("div");
+          pChips.className = "rel-chips";
+          p.parentIds.forEach((pid, idx) => {
+            const chip = makeRelativeChip(pid, idx === 0 ? "Mother" : idx === 1 ? "Father" : "Parent");
+            if (chip) pChips.appendChild(chip);
+          });
+          parentsGroup.appendChild(pChips);
+        } else {
+          const note = document.createElement("div");
+          note.className = "cid-fam-note";
+          note.textContent = `Founding Gen · Settled Yr ${sim.startYear || 0}`;
+          parentsGroup.appendChild(note);
+        }
+        drawer.appendChild(parentsGroup);
+
+        // Partner
+        const partnerGroup = document.createElement("div");
+        partnerGroup.className = "cid-fam-group";
+        const prtLbl = document.createElement("div");
+        prtLbl.className = "cid-fam-lbl";
+        prtLbl.textContent = "Partner";
+        partnerGroup.appendChild(prtLbl);
+        if (p.partnerId !== null) {
+          const prtChips = document.createElement("div");
+          prtChips.className = "rel-chips";
+          const chip = makeRelativeChip(p.partnerId, hasLivingPartner ? "Partner" : "Late Partner");
+          if (chip) prtChips.appendChild(chip);
+          partnerGroup.appendChild(prtChips);
+        } else {
+          const prtNote = document.createElement("div");
+          prtNote.className = "cid-fam-note";
+          prtNote.textContent = !p.alive
+            ? "Unpartnered"
+            : seekInfo.text === "Seeking"
+              ? (p.widowed ? "Widowed · Seeking partner" : "Single · Seeking partner")
+              : `${maritalText} (${seekInfo.text})`;
+          partnerGroup.appendChild(prtNote);
+        }
+        drawer.appendChild(partnerGroup);
+
+        // Children
+        const kidsGroup = document.createElement("div");
+        kidsGroup.className = "cid-fam-group";
+        const kLbl = document.createElement("div");
+        kLbl.className = "cid-fam-lbl";
+        kLbl.textContent = `Children (${p.childrenIds.length})`;
+        kidsGroup.appendChild(kLbl);
+        if (p.childrenIds.length > 0) {
+          const kChips = document.createElement("div");
+          kChips.className = "rel-chips";
+          p.childrenIds.slice(0, 6).forEach((cid) => {
+            const chip = makeRelativeChip(cid, "Child");
+            if (chip) kChips.appendChild(chip);
+          });
+          if (p.childrenIds.length > 6) {
+            const more = document.createElement("span");
+            more.className = "cid-fam-more";
+            more.textContent = `+${p.childrenIds.length - 6} more`;
+            kChips.appendChild(more);
+          }
+          kidsGroup.appendChild(kChips);
+        } else {
+          const kNote = document.createElement("div");
+          kNote.className = "cid-fam-note";
+          kNote.textContent = "None yet";
+          kidsGroup.appendChild(kNote);
+        }
+        drawer.appendChild(kidsGroup);
+      } else {
+        // Log tab
+        const timeline = document.createElement("div");
+        timeline.className = "cid-timeline";
+        for (let i = 0; i < p.lifeLog.length; i++) {
+          const entry = document.createElement("div");
+          entry.className = "cid-tl-item";
+          const dot = document.createElement("span");
+          dot.className = "cid-tl-dot";
+          const txt = document.createElement("span");
+          txt.textContent = p.lifeLog[i];
+          entry.append(dot, txt);
+          timeline.appendChild(entry);
+        }
+        const foot = document.createElement("div");
+        foot.className = "cid-log-foot";
+        foot.textContent = `Citizen #${String(p.id).padStart(4, "0")} · Generation ${p.generation}`;
+        drawer.append(timeline, foot);
+      }
+
+      card.appendChild(drawer);
+    }
+
+    inspectorBody.appendChild(card);
+    if (prevScroll > 0) {
+      const nextLog = inspectorBody.querySelector(".cid-timeline");
+      if (nextLog) nextLog.scrollTop = prevScroll;
+    }
+  }
+
+  function describeCitizenActivity(p) {
+    let bestSpot = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < sim.hotspots.length; i++) {
+      const s = sim.hotspots[i];
+      const d = Math.hypot(p.x - s.x, p.z - s.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestSpot = s;
+      }
+    }
+    const inSpot = bestSpot && bestDist <= bestSpot.radius * 0.9;
+
+    let nearbyCount = 0;
+    for (let i = 0; i < sim.people.length; i++) {
+      const other = sim.people[i];
+      if (other.id === p.id || !other.alive) continue;
+      const dx = other.x - p.x;
+      const dz = other.z - p.z;
+      if (dx * dx + dz * dz <= 5625) {
+        nearbyCount++;
+      }
+    }
+
+    if (!p.alive) {
+      return { text: `Passed away at age ${Math.floor(p.age)}`, color: "#8b9bb4", tag: "Deceased" };
+    }
+    if (p.infected > 0) {
+      return {
+        text: `Fighting illness · ${inSpot ? bestSpot.name : "Frontier"}`,
+        color: "#c9645b",
+        tag: "Infected"
+      };
+    }
+    if (p.partner && p.partner.alive) {
+      const distPrt = Math.hypot(p.partner.x - p.x, p.partner.z - p.z);
+      const tag = p.childrenIds.length
+        ? `${p.childrenIds.length} child${p.childrenIds.length > 1 ? "ren" : ""}`
+        : "Partnered";
+      if (distPrt < 95) {
+        return {
+          text: `With ${p.partner.name} · ${inSpot ? bestSpot.name : "Roaming"}`,
+          color: "#d4a259",
+          tag
+        };
+      }
+      return {
+        text: `Moving to ${p.partner.name}`,
+        color: "#d4a259",
+        tag
+      };
+    }
+    if (p.age < 17 && p.primaryParent && p.primaryParent.alive) {
+      return {
+        text: `With parent ${p.primaryParent.name}`,
+        color: "#6ea4b8",
+        tag: "Youth"
+      };
+    }
+    if (p.health < 0.38) {
+      return {
+        text: `Low health · heading to ${bestSpot ? bestSpot.name : "shelter"}`,
+        color: "#c9645b",
+        tag: "Fragile"
+      };
+    }
+    if (p.age >= 19 && p.age <= 48 && !p.partner) {
+      return {
+        text: `Seeking partner · ${nearbyCount} nearby · ${inSpot ? bestSpot.name : "Roaming"}`,
+        color: "#6ea4b8",
+        tag: "Single"
+      };
+    }
+    return {
+      text: inSpot ? `Foraging in ${bestSpot.name}` : `Wandering near ${bestSpot ? bestSpot.name : "frontier"}`,
+      color: "#6ca887",
+      tag: p.age >= 60 ? "Elder" : "Single"
+    };
+  }
+
+  function clearKinLabels() {
+    if (kinLabelMap.size > 0) {
+      kinLabelMap.clear();
+      kinLabelsEl.replaceChildren();
+      kinConnectorsEl.replaceChildren();
+    }
+    kinLabelsEl.classList.add("hidden");
+  }
+
+  function rectsOverlapArea(a, b) {
+    const pad = 6;
+    const ix = Math.max(0, Math.min(a.right + pad, b.right + pad) - Math.max(a.left - pad, b.left - pad));
+    const iy = Math.max(0, Math.min(a.bottom + pad, b.bottom + pad) - Math.max(a.top - pad, b.top - pad));
+    return ix * iy;
+  }
+
+  function updateKinLabels(p, mainPt, mainRect, now, hudRects = []) {
+    const kinList = [];
+    if (p.partner && p.partner.alive) {
+      kinList.push({ person: p.partner, role: "partner" });
+    }
+    for (let i = 0; i < p.childrenIds.length && kinList.length < 7; i++) {
+      const child = sim.getPerson(p.childrenIds[i]);
+      if (child && child.alive) {
+        kinList.push({ person: child, role: "child" });
+      }
+    }
+
+    if (kinList.length === 0) {
+      clearKinLabels();
+      return false;
+    }
+
+    kinLabelsEl.classList.remove("hidden");
+
+    const activeIds = new Set();
+    for (let i = 0; i < kinList.length; i++) {
+      activeIds.add(kinList[i].person.id);
+    }
+
+    for (const [id, entry] of kinLabelMap.entries()) {
+      if (!activeIds.has(id)) {
+        entry.el.remove();
+        entry.lineEl.remove();
+        entry.dotEl.remove();
+        kinLabelMap.delete(id);
+      }
+    }
+
+    const refreshText = now - kinLastTextAt >= 350;
+    if (refreshText) {
+      kinLastTextAt = now;
+    }
+
+    const placedRects = mainRect ? [mainRect, ...hudRects] : [...hudRects];
+    const minLeft = 14;
+    const maxY = Math.max(20, window.innerHeight - 64);
+
+    for (let i = 0; i < kinList.length; i++) {
+      const { person: kp, role } = kinList[i];
+      let entry = kinLabelMap.get(kp.id);
+      let isNew = false;
+
+      if (!entry) {
+        isNew = true;
+        const kinId = kp.id;
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = `kin-label kin-${role}`;
+        el.addEventListener("pointerdown", (e) => e.stopPropagation());
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const target = sim.getPerson(kinId);
+          if (!target) return;
+          cancelCardDismiss();
+          ui.selectedId = kinId;
+          ui.followSelected = Boolean(target.alive);
+          updateInspector(true);
+        });
+
+        const roleEl = document.createElement("span");
+        roleEl.className = "kin-role";
+        roleEl.textContent = role === "partner" ? "Partner" : "Child";
+
+        const dotElDom = document.createElement("span");
+        dotElDom.className = "kin-dot";
+
+        const nameEl = document.createElement("span");
+        nameEl.className = "kin-name";
+
+        const ageEl = document.createElement("span");
+        ageEl.className = "kin-age";
+
+        el.append(roleEl, dotElDom, nameEl, ageEl);
+        kinLabelsEl.appendChild(el);
+
+        const lineEl = document.createElementNS(SVG_NS, "path");
+        lineEl.setAttribute("class", "fc-kin-line");
+        lineEl.style.stroke = role === "partner" ? "#d4a259" : "#6ea4b8";
+
+        const dotEl = document.createElementNS(SVG_NS, "circle");
+        dotEl.setAttribute("class", "fc-kin-dot");
+        dotEl.setAttribute("r", "2");
+
+        kinConnectorsEl.append(lineEl, dotEl);
+
+        entry = { el, roleEl, dotElDom, nameEl, ageEl, lineEl, dotEl, role };
+        kinLabelMap.set(kp.id, entry);
+      } else if (entry.role !== role) {
+        entry.role = role;
+        entry.el.className = `kin-label kin-${role}`;
+        entry.roleEl.textContent = role === "partner" ? "Partner" : "Child";
+        entry.lineEl.style.stroke = role === "partner" ? "#d4a259" : "#6ea4b8";
+      }
+
+      if (isNew || refreshText) {
+        const kPol = sim.coalitions[kp.politics] || sim.coalitions[2];
+        entry.dotElDom.style.background = kPol.color;
+        entry.nameEl.textContent = kp.name;
+        entry.ageEl.textContent = `Age ${Math.floor(kp.age)}`;
+        entry.dotEl.style.fill = kPol.color;
+      }
+
+      const kHeadY = (sim.getTerrainHeight ? sim.getTerrainHeight(kp.x, kp.z) : 0) + (kp.height || 22) * 0.85;
+      const kpt = renderer.worldToScreen(kp.x, kHeadY, kp.z);
+      const kOrbPx = renderer.worldRadiusToScreen(kp.x, kHeadY, kp.z, kp.r || 6.5);
+      if (!kpt.visible || kpt.x < -60 || kpt.x > window.innerWidth + 60 || kpt.y < -60 || kpt.y > window.innerHeight + 60) {
+        entry.el.style.display = "none";
+        entry.lineEl.style.display = "none";
+        entry.dotEl.style.display = "none";
+        continue;
+      }
+
+      entry.el.style.display = "";
+      entry.lineEl.style.display = "";
+      entry.dotEl.style.display = "";
+
+      const w = entry.el.offsetWidth || 145;
+      const h = entry.el.offsetHeight || 28;
+      const maxRight = Math.max(minLeft, window.innerWidth - w - 14);
+
+      let vx = kpt.x - mainPt.x;
+      let vy = kpt.y - mainPt.y;
+      if (Math.hypot(vx, vy) < 8) {
+        const ang = (i * 1.9) + 0.6;
+        vx = Math.cos(ang);
+        vy = Math.sin(ang);
+      }
+      const baseSx = vx >= 0 ? 1 : -1;
+      const baseSy = vy >= 0 ? 1 : -1;
+
+      const candidates = [
+        [baseSx, baseSy, 26, 30],
+        [baseSx, -baseSy, 26, 30],
+        [-baseSx, baseSy, 26, 30],
+        [-baseSx, -baseSy, 26, 30],
+        [baseSx, baseSy, 52, 54],
+        [baseSx, -baseSy, 52, 54],
+        [0, 1, 0, 34],
+        [-1, 1, 60, 62]
+      ];
+
+      let bestRect = null;
+      let bestCost = Infinity;
+      for (let c = 0; c < candidates.length; c++) {
+        const [sxSign, sySign, ox, oy] = candidates[c];
+        const rawX = sxSign === 0 ? kpt.x - w * 0.5 : (sxSign > 0 ? kpt.x + ox : kpt.x - ox - w);
+        const rawY = sySign > 0 ? kpt.y + kOrbPx + oy : kpt.y - kOrbPx - h - oy;
+        const cx = Math.max(minLeft, Math.min(maxRight, rawX));
+        const cy = Math.max(14, Math.min(maxY - h, rawY));
+        const rect = { left: cx, top: cy, right: cx + w, bottom: cy + h };
+
+        let cost = Math.abs(cx - rawX) * 20 + Math.abs(cy - rawY) * 20;
+        for (let j = 0; j < placedRects.length; j++) {
+          cost += rectsOverlapArea(rect, placedRects[j]) * 10;
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestRect = rect;
+          if (cost === 0) break;
+        }
+      }
+
+      placedRects.push(bestRect);
+      entry.el.style.transform = `translate3d(${Math.round(bestRect.left)}px, ${Math.round(bestRect.top)}px, 0)`;
+
+      // Connector line from outside kin orb to closest card edge
+      const cardSideRight = bestRect.left >= kpt.x;
+      const onHoriz = kpt.x >= bestRect.left - 2 && kpt.x <= bestRect.right + 2;
+      let ax, ay, elbowX;
+      if (onHoriz) {
+        ax = Math.max(bestRect.left + 12, Math.min(bestRect.right - 12, kpt.x));
+        ay = bestRect.top >= kpt.y ? bestRect.top : bestRect.bottom;
+      } else {
+        ax = cardSideRight ? bestRect.left : bestRect.right;
+        ay = Math.max(bestRect.top + 8, Math.min(bestRect.bottom - 8, bestRect.top + h * 0.5));
+        elbowX = cardSideRight ? ax - 10 : ax + 10;
+      }
+
+      const targetX = elbowX !== undefined ? elbowX : ax;
+      const dx = targetX - kpt.x;
+      const dy = ay - kpt.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const startGap = Math.min(dist * 0.45, kOrbPx + 4);
+      const sx = kpt.x + (dx / dist) * startGap;
+      const sy = kpt.y + (dy / dist) * startGap;
+
+      const d =
+        elbowX !== undefined && Math.abs(ax - sx) > 14
+          ? `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${elbowX.toFixed(1)} ${ay.toFixed(1)} L ${ax.toFixed(1)} ${ay.toFixed(1)}`
+          : `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ax.toFixed(1)} ${ay.toFixed(1)}`;
+
+      entry.lineEl.setAttribute("d", d);
+      entry.dotEl.setAttribute("cx", sx.toFixed(1));
+      entry.dotEl.setAttribute("cy", sy.toFixed(1));
+    }
+    return true;
+  }
+
+  function updateFollowTooltip(now) {
+    // Unified floating Citizen ID card (#inspector-section); keep duplicate #follow-tooltip hidden
+    followTooltip.classList.add("hidden");
+
+    const clearMainConnector = () => {
+      followConnectorLine.setAttribute("d", "");
+      followConnectorDot.style.display = "none";
+      followConnectorTip.style.display = "none";
+    };
+
+    if (ui.selectedId === null) {
+      clearMainConnector();
+      followConnector.classList.add("hidden");
+      clearKinLabels();
+      followTipState.personId = null;
+      followTipState.toasts = [];
+      followTipState.posInit = false;
+      followTipState.hovered = false;
+      return;
+    }
+
+    const p = sim.getPerson(ui.selectedId);
+    if (!p) {
+      clearMainConnector();
+      followConnector.classList.add("hidden");
+      clearKinLabels();
+      followTipState.personId = null;
+      followTipState.toasts = [];
+      followTipState.posInit = false;
+      followTipState.hovered = false;
+      return;
+    }
+
+    let dirty = false;
+    if (followTipState.personId !== p.id) {
+      followTipState.personId = p.id;
+      followTipState.toasts = [];
+      followTipState.deathHoldUntil = 0;
+      followTipState.lastSeq = p.events && p.events.length > 0 ? p.events[0].seq : 0;
+      followTipState.posInit = false;
+      followTipState.hovered = false;
+      dirty = true;
+    }
+
+    if (p.events && p.events.length > 0) {
+      const fresh = [];
+      for (let i = 0; i < p.events.length; i++) {
+        if (p.events[i].seq > followTipState.lastSeq) {
+          fresh.push(p.events[i]);
+        } else {
+          break;
+        }
+      }
+      if (fresh.length > 0) {
+        followTipState.lastSeq = fresh[0].seq;
+        for (let i = fresh.length - 1; i >= 0; i--) {
+          const ev = fresh[i];
+          followTipState.toasts.unshift({
+            badge: ev.badge,
+            text: ev.text,
+            color: ev.color,
+            year: ev.year,
+            createdAt: now,
+            expiresAt: now + 7500
+          });
+        }
+        if (followTipState.toasts.length > 3) {
+          followTipState.toasts.length = 3;
+        }
+        dirty = true;
+      }
+    }
+
+    const beforeLen = followTipState.toasts.length;
+    if (beforeLen > 0) {
+      followTipState.toasts = followTipState.toasts.filter((t) => t.expiresAt > now);
+      if (followTipState.toasts.length !== beforeLen) {
+        dirty = true;
+      }
+    }
+
+    if (dirty || now - followTipState.lastRenderAt >= 320) {
+      followTipState.lastRenderAt = now;
+      updateInspector();
+    }
+
+    const headY = (sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0) + (p.height || 22) * 0.85;
+    const pt = renderer.worldToScreen(p.x, headY, p.z);
+    const cardW = inspectorSection.offsetWidth || (ui.cardExpanded ? 292 : 254);
+    const cardH = inspectorSection.offsetHeight || (ui.cardExpanded ? 310 : 124);
+    const hudRects = getHudObstacleRects();
+    const minLeft = 14;
+    const maxRight = Math.max(minLeft, window.innerWidth - cardW - 14);
+    const minTop = 14;
+    const maxTop = Math.max(minTop, window.innerHeight - cardH - 68);
+
+    if (!pt.visible) {
+      const rightInset = !sidebar.classList.contains("hidden") ? 302 : 14;
+      const parkX = Math.max(minLeft, window.innerWidth - cardW - rightInset);
+      const parkY = !sidebar.classList.contains("hidden") ? 14 : 52;
+      followTipState.x = parkX;
+      followTipState.y = parkY;
+      followTipState.posInit = false;
+      inspectorSection.style.transform = `translate3d(${Math.round(parkX)}px, ${Math.round(parkY)}px, 0)`;
+      clearMainConnector();
+      followConnector.classList.add("hidden");
+      clearKinLabels();
+      return;
+    }
+
+    const orbPx = renderer.worldRadiusToScreen(p.x, headY, p.z, p.r || 6.5);
+    if (!followTipState.hovered || !followTipState.posInit) {
+      const offsetX = 36;
+      const offsetY = 34;
+      const personGuard = {
+        left: pt.x - Math.max(28, orbPx + 14),
+        top: pt.y - Math.max(28, orbPx + 14),
+        right: pt.x + Math.max(28, orbPx + 14),
+        bottom: pt.y + Math.max(28, orbPx + 14)
+      };
+
+      const preferAbove = window.innerWidth > 900;
+      const candidates = preferAbove
+        ? [
+            [pt.x - cardW * 0.5, pt.y - orbPx - cardH - offsetY, 0, -1],
+            [pt.x - offsetX - cardW, pt.y - orbPx - cardH - offsetY, -1, -1],
+            [pt.x + offsetX, pt.y - orbPx - cardH - offsetY, 1, -1],
+            [pt.x - offsetX - cardW, pt.y - cardH * 0.5, -1, 0],
+            [pt.x + offsetX, pt.y - cardH * 0.5, 1, 0],
+            [pt.x - cardW * 0.5, pt.y + orbPx + offsetY, 0, 1],
+            [pt.x - offsetX - cardW, pt.y + orbPx + offsetY, -1, 1],
+            [pt.x + offsetX, pt.y + orbPx + offsetY, 1, 1]
+          ]
+        : [
+            [pt.x - cardW * 0.5, pt.y - orbPx - cardH - offsetY, 0, -1],
+            [pt.x - cardW * 0.5, pt.y + orbPx + offsetY, 0, 1],
+            [pt.x - offsetX - cardW, pt.y - orbPx - cardH - offsetY, -1, -1],
+            [pt.x + offsetX, pt.y - orbPx - cardH - offsetY, 1, -1],
+            [pt.x - offsetX - cardW, pt.y - cardH * 0.5, -1, 0],
+            [pt.x + offsetX, pt.y - cardH * 0.5, 1, 0],
+            [pt.x - offsetX - cardW, pt.y + orbPx + offsetY, -1, 1],
+            [pt.x + offsetX, pt.y + orbPx + offsetY, 1, 1]
+          ];
+
+      let targetX = minLeft;
+      let targetY = minTop;
+      let chosenSx = 0;
+      let chosenSy = -1;
+      let bestScore = Infinity;
+
+      for (let idx = 0; idx < candidates.length; idx++) {
+        const [rawX, rawY, sxSign, sySign] = candidates[idx];
+        const cx = Math.max(minLeft, Math.min(maxRight, rawX));
+        const cy = Math.max(minTop, Math.min(maxTop, rawY));
+        const candRect = { left: cx, top: cy, right: cx + cardW, bottom: cy + cardH };
+
+        let hudOverlap = 0;
+        for (let k = 0; k < hudRects.length; k++) {
+          hudOverlap += rectsOverlapArea(candRect, hudRects[k]);
+        }
+        const personOverlap = rectsOverlapArea(candRect, personGuard);
+
+        let score =
+          hudOverlap * 600 +
+          personOverlap * 400 +
+          (Math.abs(cx - rawX) + Math.abs(cy - rawY)) * 8 +
+          idx * 24;
+
+        if (followTipState.posInit) {
+          if (sySign === followTipState.lastSideY) score -= 90;
+          if (sxSign === followTipState.lastSideX) score -= 60;
+        }
+
+        if (score < bestScore) {
+          bestScore = score;
+          targetX = cx;
+          targetY = cy;
+          chosenSx = sxSign;
+          chosenSy = sySign;
+        }
+      }
+
+      followTipState.lastSideX = chosenSx;
+      followTipState.lastSideY = chosenSy;
+      if (!followTipState.posInit) {
+        followTipState.x = targetX;
+        followTipState.y = targetY;
+        followTipState.posInit = true;
+      } else {
+        followTipState.x += (targetX - followTipState.x) * 0.22;
+        followTipState.y += (targetY - followTipState.y) * 0.22;
+      }
+    }
+
+    const left = Math.max(minLeft, Math.min(maxRight, followTipState.x));
+    const top = Math.max(minTop, Math.min(maxTop, followTipState.y));
+    inspectorSection.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+
+    // Draw SVG elbow leader-line connector from outside citizen orb to closest card edge
+    let ax, ay, elbowX;
+    const attachedHorizEdge = pt.x >= left - 4 && pt.x <= left + cardW + 4;
+    if (attachedHorizEdge) {
+      ax = Math.max(left + 16, Math.min(left + cardW - 16, pt.x));
+      ay = top >= pt.y ? top : top + cardH;
+    } else {
+      const cardOnRight = left >= pt.x;
+      ax = cardOnRight ? left : left + cardW;
+      ay = Math.max(top + 18, Math.min(top + cardH - 18, pt.y));
+      elbowX = cardOnRight ? ax - 14 : ax + 14;
+    }
+
+    const dirTargetX = elbowX !== undefined ? elbowX : ax;
+    const dx = dirTargetX - pt.x;
+    const dy = ay - pt.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const startGap = Math.min(dist * 0.45, orbPx + 5);
+    const sx = pt.x + (dx / dist) * startGap;
+    const sy = pt.y + (dy / dist) * startGap;
+
+    const pathD =
+      elbowX !== undefined && Math.abs(ax - sx) > 18
+        ? `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${elbowX.toFixed(1)} ${ay.toFixed(1)} L ${ax.toFixed(1)} ${ay.toFixed(1)}`
+        : `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ax.toFixed(1)} ${ay.toFixed(1)}`;
+
+    const polInfo = sim.coalitions[p.politics] || sim.coalitions[2];
+    followConnector.classList.remove("hidden");
+    followConnectorLine.setAttribute("d", pathD);
+    followConnectorDot.style.display = "";
+    followConnectorTip.style.display = "";
+    followConnectorDot.setAttribute("cx", sx.toFixed(1));
+    followConnectorDot.setAttribute("cy", sy.toFixed(1));
+    followConnectorDot.style.fill = polInfo.color;
+    followConnectorTip.setAttribute("cx", ax.toFixed(1));
+    followConnectorTip.setAttribute("cy", ay.toFixed(1));
+
+    const showKin =
+      ui.followSelected || (followTipState.personId === ui.selectedId && followTipState.deathHoldUntil > now);
+    if (showKin) {
+      updateKinLabels(p, pt, { left, top, right: left + cardW, bottom: top + cardH }, now, hudRects);
+    } else {
+      clearKinLabels();
+    }
+  }
+
+  const CHAT_EVENT_DEFS = [
+    { key: "bond", label: "Bonding", icon: "♥", color: "#f4b860" },
+    { key: "birth", label: "Birth", icon: "✦", color: "#fde047" },
+    { key: "politics", label: "Political Shift", icon: "▲", color: "#38bdf8" },
+    { key: "faith", label: "Faith Conversion", icon: "✧", color: "#c084fc" },
+    { key: "secular", label: "Secularization", icon: "✧", color: "#94a3b8" },
+    { key: "divorce", label: "Separation", icon: "✕", color: "#e07a72" },
+    { key: "migration", label: "City Migration", icon: "➤", color: "#2dd4bf" },
+    { key: "coming_of_age", label: "Coming of Age", icon: "★", color: "#a78bfa" },
+    { key: "elderhood", label: "Elderhood", icon: "✦", color: "#e2e8f0" },
+    { key: "illness", label: "Illness", icon: "✚", color: "#f87171" },
+    { key: "outbreak", label: "Outbreak Alert", icon: "!", color: "#fb7185" },
+    { key: "caregiving", label: "Caregiving", icon: "♥", color: "#67e8f9" },
+    { key: "recovery", label: "Recovery", icon: "✚", color: "#4ade80" },
+    { key: "inherit", label: "Inheritance", icon: "◈", color: "#f59e0b" },
+    { key: "loss", label: "Bereavement / Loss", icon: "†", color: "#94a3b8" }
+  ];
+
+  const CHAT_AMBIENT_DEFS = [
+    { key: "couple", label: "Bonded Couples", icon: "♥", color: "#f4b860" },
+    { key: "toddler", label: "Parent & Toddler", icon: "✦", color: "#fde047" },
+    { key: "youth", label: "Parent & Youth", icon: "✦", color: "#facc15" },
+    { key: "courting", label: "Courting Singles", icon: "♥", color: "#38bdf8" },
+    { key: "debate", label: "Cross-Coalition Debate", icon: "▲", color: "#60a5fa" },
+    { key: "coalition", label: "Shared-Coalition Banter", icon: "▲", color: "#818cf8" },
+    { key: "interfaith", label: "Cross-Faith Curiosity", icon: "✧", color: "#c084fc" },
+    { key: "elder", label: "Elder Reflections", icon: "•", color: "#cbd5e1" },
+    { key: "struggle", label: "Low-Wealth Struggle", icon: "•", color: "#fbbf24" },
+    { key: "affluent", label: "Affluent / Merchant", icon: "✦", color: "#34d399" },
+    { key: "civic", label: "Civic & Local Life", icon: "•", color: "#93c5d8" },
+    { key: "shock_boom", label: "Shock: Boom", icon: "✦", color: "#4ade80" },
+    { key: "shock_famine", label: "Shock: Famine", icon: "•", color: "#fb923c" },
+    { key: "shock_plague", label: "Shock: Plague", icon: "✚", color: "#f87171" }
+  ];
+
+  const CHAT_ROW_PITCH = 23;
+
+  function initChatStatRows(container, defs) {
+    const map = {};
+    if (!container) return map;
+    container.textContent = "";
+    container.style.height = `${Math.max(0, defs.length * CHAT_ROW_PITCH - 4)}px`;
+    for (let i = 0; i < defs.length; i++) {
+      const def = defs[i];
+      const row = document.createElement("div");
+      row.className = "chat-stat-row is-zero";
+      row.style.transform = `translate3d(0, ${i * CHAT_ROW_PITCH}px, 0)`;
+
+      const top = document.createElement("div");
+      top.className = "chat-stat-top";
+
+      const left = document.createElement("span");
+      left.className = "chat-stat-left";
+      const ic = document.createElement("span");
+      ic.className = "chat-stat-icon";
+      ic.style.color = def.color;
+      ic.textContent = def.icon;
+      const nm = document.createElement("span");
+      nm.className = "chat-stat-name";
+      nm.textContent = def.label;
+      left.append(ic, nm);
+
+      const right = document.createElement("span");
+      right.className = "chat-stat-right";
+      const pct = document.createElement("span");
+      pct.className = "chat-stat-pct";
+      pct.textContent = "0%";
+      const cnt = document.createElement("span");
+      cnt.className = "chat-stat-cnt";
+      cnt.textContent = "0";
+      right.append(pct, cnt);
+
+      top.append(left, right);
+
+      const track = document.createElement("div");
+      track.className = "chat-stat-bar-track";
+      const bar = document.createElement("div");
+      bar.className = "chat-stat-bar-fill";
+      bar.style.background = def.color;
+      track.append(bar);
+
+      row.append(top, track);
+      container.append(row);
+      map[def.key] = { row, cnt, pct, bar };
+    }
+    return map;
+  }
+
+  const chatEventRows = initChatStatRows(chatStatsEventsEl, CHAT_EVENT_DEFS);
+  const chatAmbientRows = initChatStatRows(chatStatsAmbientEl, CHAT_AMBIENT_DEFS);
+
+  function updateChatStats(stats) {
+    const evCounts = (stats && stats.chatCounts) || {};
+    const evTotal = (stats && stats.chatTotal) || 0;
+    const ambFromSim = stats && stats.ambientChatCounts;
+    const ambFallback = !ambFromSim && renderer.getAmbientChatStats ? renderer.getAmbientChatStats() : null;
+    const ambCounts = ambFromSim || (ambFallback && ambFallback.counts) || {};
+    const ambTotal = ambFromSim ? (stats.ambientChatTotal || 0) : ((ambFallback && ambFallback.total) || 0);
+    const grandTotal = evTotal + ambTotal;
+
+    if (chatTabCountEl) {
+      chatTabCountEl.textContent = grandTotal < 1000 ? String(grandTotal) : `${(grandTotal / 1000).toFixed(1)}k`;
+    }
+    if (chatSumTotal) chatSumTotal.textContent = grandTotal.toLocaleString();
+    if (chatSumEvents) chatSumEvents.textContent = evTotal.toLocaleString();
+    if (chatSumAmbient) chatSumAmbient.textContent = ambTotal.toLocaleString();
+    if (chatEventsMeta) chatEventsMeta.textContent = evTotal.toLocaleString();
+    if (chatAmbientMeta) chatAmbientMeta.textContent = ambTotal.toLocaleString();
+
+    const applyGroup = (defs, rows, counts, total) => {
+      const sorted = defs.map((d, idx) => ({ key: d.key, idx, val: counts[d.key] || 0 }));
+      sorted.sort((a, b) => (b.val - a.val) || (a.idx - b.idx));
+      const maxVal = Math.max(1, sorted[0] ? sorted[0].val : 1);
+      for (let rank = 0; rank < sorted.length; rank++) {
+        const item = sorted[rank];
+        const r = rows[item.key];
+        if (!r) continue;
+        const v = item.val;
+        r.row.style.transform = `translate3d(0, ${rank * CHAT_ROW_PITCH}px, 0)`;
+        r.row.classList.toggle("is-zero", v === 0);
+        r.cnt.textContent = v.toLocaleString();
+        r.pct.textContent = total > 0 ? `${Math.round((v / total) * 100)}%` : "0%";
+        r.bar.style.width = `${(v / maxVal) * 100}%`;
+      }
+    };
+
+    applyGroup(CHAT_EVENT_DEFS, chatEventRows, evCounts, evTotal);
+    applyGroup(CHAT_AMBIENT_DEFS, chatAmbientRows, ambCounts, ambTotal);
+  }
+
+  function updateSidebar(force = false) {
+    const stats = sim.getStats();
+    if (stats.maxGen > ui.lastSeenMaxGen) {
+      ui.lastSeenMaxGen = stats.maxGen;
+      if (ui.camPreset === "director" && !ui.pendingImportantUrgent) {
+        ui.pendingImportantKind = "births";
+      }
+    }
+    kpiPop.textContent = stats.pop.toLocaleString();
+    kpiYear.textContent = String(Math.floor(stats.year));
+    kpiGen.textContent = String(stats.maxGen);
+    kpiGini.textContent = stats.gini.toFixed(2);
+    hudPillText.textContent = `${stats.pop.toLocaleString()} · Yr ${Math.floor(stats.year)}`;
+    chartPopMeta.innerHTML = `<span class="birth-stat">&uarr;${stats.births.toLocaleString()}</span> <span class="death-stat">&darr;${stats.deaths.toLocaleString()}</span>`;
+
+    if (stats.shock) {
+      const labels = { boom: "Boom", famine: "Famine", plague: "Plague" };
+      shockStatus.style.display = "";
+      shockStatus.textContent = `${labels[stats.shock.type]} ${Math.ceil(stats.shock.remaining)}s`;
+      btnBoom.classList.toggle("active", stats.shock.type === "boom");
+      btnFamine.classList.toggle("active", stats.shock.type === "famine");
+      btnPlague.classList.toggle("active", stats.shock.type === "plague");
+    } else {
+      shockStatus.style.display = "none";
+      btnBoom.classList.remove("active");
+      btnFamine.classList.remove("active");
+      btnPlague.classList.remove("active");
+    }
+
+    drawPopChart(stats.history);
+    drawDemoMatrix(stats);
+    updateChatStats(stats);
+
+    if (force) {
+      updateInspector();
+    }
+  }
+
+  function detectClusterEvent(excludeKind) {
+    const fx = sim.fx;
+    if (!fx || fx.length < 6) return null;
+    const r2 = 100 * 100;
+    const deaths = [];
+    const births = [];
+    const pairs = [];
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i];
+      if (f.age >= 1.2) continue;
+      if (f.type === "death") deaths.push(f);
+      else if (f.type === "birth") births.push(f);
+      else if (f.type === "pair") pairs.push(f);
+    }
+    const hasCluster = (arr, minCount) => {
+      if (arr.length < minCount) return false;
+      for (let i = 0; i < arr.length; i++) {
+        let near = 1;
+        const a = arr[i];
+        for (let j = i + 1; j < arr.length; j++) {
+          const dx = arr[j].x - a.x;
+          const dz = arr[j].z - a.z;
+          if (dx * dx + dz * dz <= r2) {
+            near++;
+            if (near >= minCount) return true;
+          }
+        }
+      }
+      return false;
+    };
+    if (excludeKind !== "souls" && hasCluster(deaths, 6)) return "souls";
+    if (excludeKind !== "births" && hasCluster(births, 8)) return "births";
+    if (excludeKind !== "bonds" && hasCluster(pairs, 6)) return "bonds";
+    return null;
+  }
+
+  // Main Animation Loop
+  let lastNow = performance.now();
+  let uiAccum = 0;
+  let fpsFrames = 0;
+  let fpsLastNow = lastNow;
+
+  function frame(now) {
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+    lastNow = now;
+
+    fpsFrames++;
+    const fpsElapsed = (now - fpsLastNow) / 1000;
+    if (fpsElapsed >= 0.4) {
+      const fps = Math.round(fpsFrames / fpsElapsed);
+      fpsBadge.textContent = `${fps} FPS`;
+      fpsBadge.className = `fps-badge ${fps >= 50 ? "fps-good" : fps >= 30 ? "fps-mid" : "fps-low"}`;
+      fpsFrames = 0;
+      fpsLastNow = now;
+    }
+
+    if (!ui.paused) {
+      const totalDt = rawDt * ui.speed;
+      const substeps = ui.speed >= 4 ? 2 : 1;
+      const subDt = totalDt / substeps;
+      for (let s = 0; s < substeps; s++) {
+        sim.step(subDt);
+      }
+    }
+
+    if (ui.selectedId !== null) {
+      const target = sim.getPerson(ui.selectedId);
+      if (target && !target.alive && lastInspectorStatus.id === target.id && lastInspectorStatus.alive && cardDismiss.personId !== target.id) {
+        startCardDismiss(target.id);
+      }
+      if (ui.followSelected) {
+        if (target && target.alive) {
+          renderer.followAgent(target);
+        } else {
+          followTipState.deathHoldUntil = now + 2650;
+          ui.followSelected = false;
+        }
+      }
+    }
+
+    if (!ui.paused && ui.eventCam && EVENT_CAM_KINDS.has(ui.camPreset)) {
+      const ec = ui.eventCam;
+      if (ec.phase === "gliding") {
+        if (renderer.camAnim) {
+          if (ec.cue) {
+            const pos = sim.getCuePosition(ec.cue);
+            if (pos.valid) {
+              renderer.camAnim.toX = pos.x;
+              renderer.camAnim.toZ = pos.z;
+            }
+          }
+        } else {
+          ec.phase = "anticipation";
+          ec.timer = 0;
+        }
+      } else if (ec.phase === "anticipation") {
+        ec.timer += rawDt;
+        const cuePos = ec.cue ? sim.getCuePosition(ec.cue) : null;
+        if (cuePos && cuePos.valid) {
+          const followK = Math.min(1, rawDt * 6);
+          renderer.targetX += (cuePos.x - renderer.targetX) * followK;
+          renderer.targetZ += (cuePos.z - renderer.targetZ) * followK;
+          renderer._updateCamera();
+        }
+        const isBirthCue = Boolean(ec.cue && ec.cue.kind === "births");
+        const canTrigger = isBirthCue
+          ? ((cuePos && cuePos.ready && ec.timer >= 0.9) || ec.timer >= 2.8)
+          : ec.timer >= 0.75;
+        if (canTrigger) {
+          const res = ec.cue ? sim.triggerCuedEvent(ec.cue) : { triggered: false };
+          if (res.triggered) {
+            ec.phase = "showing";
+            ec.timer = 0;
+            ec.eventX = res.x;
+            ec.eventZ = res.z;
+            ec.focusId = res.focusId;
+            setCamNote(`Live · ${res.label}`);
+          } else {
+            startEventCamBeat(ec.kind, ec.lastPersonId);
+          }
+        }
+      } else if (ec.phase === "showing") {
+        ec.timer += rawDt;
+        if (ec.kind !== "souls" && ec.focusId !== null && ec.focusId !== undefined) {
+          const fp = sim.getPerson(ec.focusId);
+          if (fp && fp.alive) {
+            const followK = Math.min(1, rawDt * 3.5);
+            renderer.targetX += (fp.x - renderer.targetX) * followK;
+            renderer.targetZ += (fp.z - renderer.targetZ) * followK;
+            renderer._updateCamera();
+          }
+        }
+        if (ec.timer >= 5.0) {
+          startEventCamBeat(ec.kind, ec.lastPersonId);
+        }
+      }
+    }
+
+    if (ui.manualCamActive) {
+      if (ui.followSelected) {
+        ui.manualCamActive = false;
+        ui.manualCamIdleTimer = 0;
+        ui.manualCamLastSec = -1;
+      } else if (dragging) {
+        ui.manualCamIdleTimer = 0;
+      } else if (!ui.paused) {
+        ui.manualCamIdleTimer += rawDt;
+        const rem = Math.max(1, Math.ceil(MANUAL_CAM_TIMEOUT - ui.manualCamIdleTimer));
+        if (rem !== ui.manualCamLastSec) {
+          ui.manualCamLastSec = rem;
+          setCamNote(`Manual · Director in ${rem}s`);
+        }
+        if (ui.manualCamIdleTimer >= MANUAL_CAM_TIMEOUT) {
+          ui.manualCamActive = false;
+          ui.manualCamIdleTimer = 0;
+          ui.manualCamLastSec = -1;
+          applyCameraPreset("director");
+        }
+      }
+    }
+
+    if (!ui.paused && ui.camPreset === "director") {
+      let eventKind = null;
+      let shouldCut = false;
+
+      if (ui.pendingImportantUrgent) {
+        ui.urgentDelay += rawDt;
+        if (ui.urgentDelay >= 1.6) {
+          eventKind = ui.pendingImportantKind;
+          shouldCut = true;
+        }
+      } else if (!renderer.camAnim) {
+        ui.directorTimer += rawDt;
+        const isVeryFar = renderer.distance >= 1700 || ui.lastDirectorKind === "atlas" || ui.lastDirectorKind === "zenith";
+        const isMidFar = !isVeryFar && (renderer.distance >= 1100 || ui.lastDirectorKind === "horizon");
+        const maxDwell = isVeryFar ? 6.5 : isMidFar ? 9.5 : 32.0;
+        const pendingDwell = isVeryFar ? 4.2 : isMidFar ? 5.8 : 18.0;
+        const clusterDwell = isVeryFar ? 5.0 : isMidFar ? 7.0 : 20.0;
+
+        if (ui.pendingImportantKind && ui.directorTimer >= pendingDwell) {
+          eventKind = ui.pendingImportantKind;
+          shouldCut = true;
+        } else if (ui.directorTimer >= maxDwell) {
+          shouldCut = true;
+        } else if (ui.directorTimer >= clusterDwell) {
+          ui.importantCheckAccum += rawDt;
+          if (ui.importantCheckAccum >= 1.0) {
+            ui.importantCheckAccum = 0;
+            const clusterKind = detectClusterEvent(ui.lastDirectorKind);
+            if (clusterKind) {
+              eventKind = clusterKind;
+              shouldCut = true;
+            }
+          }
+        }
+      }
+
+      if (shouldCut) {
+        ui.directorTimer = 0;
+        ui.urgentDelay = 0;
+        ui.importantCheckAccum = 0;
+        ui.pendingImportantKind = null;
+        ui.pendingImportantUrgent = false;
+        const focus = sim.getActionFocus(eventKind || "director", eventKind ? null : ui.lastDirectorKind, ui.directorBeat);
+        ui.lastDirectorKind = focus.kind;
+        ui.directorBeat++;
+        renderer.flyTo({
+          targetX: focus.x,
+          targetZ: focus.z,
+          yaw: renderer.yaw + (focus.yawOffset || 0.28),
+          pitch: focus.pitch || 0.35,
+          distance: focus.distance || 340,
+          duration: eventKind ? 4.6 : 5.4
+        });
+        setCamNote(eventKind ? `Alert · ${focus.label}` : `Live · ${focus.label}`);
+      }
+    }
+
+    renderer.updateCameraMotion(rawDt);
+
+    renderer.render({
+      lens: ui.lens,
+      showHeatmap: ui.showHeatmap,
+      showTrails: ui.showTrails,
+      showBonds: ui.showBonds,
+      selectedId: ui.selectedId,
+      nowSec: now * 0.001
+    });
+
+    tickCitizenVoices(now);
+    updateFollowTooltip(now);
+
+    uiAccum += rawDt;
+    if (uiAccum >= 0.35) {
+      uiAccum = 0;
+      updateSidebar(false);
+      refreshAppTooltip();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  let refreshAppTooltip = () => {};
+  function initAppTooltips() {
+    const tipEl = document.getElementById("app-tooltip");
+    if (!tipEl) return;
+    const headEl = tipEl.querySelector(".app-tip-head");
+    const dotEl = tipEl.querySelector(".app-tip-dot");
+    const titleEl = tipEl.querySelector(".app-tip-title");
+    const bodyEl = tipEl.querySelector(".app-tip-body");
+
+    let activeTarget = null;
+    let showTimer = 0;
+    let lastHideAt = 0;
+    let pointerType = "mouse";
+
+    const findTipTarget = (startNode) => {
+      let node = startNode && startNode.nodeType === 1 ? startNode : (startNode && startNode.parentElement);
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node.hasAttribute("title")) {
+          const nativeTitle = node.getAttribute("title");
+          if (nativeTitle && !node.hasAttribute("data-tip")) {
+            node.setAttribute("data-tip", nativeTitle);
+          }
+          node.removeAttribute("title");
+        }
+        if (node.hasAttribute("data-tip") || node.hasAttribute("data-tip-title")) {
+          return node;
+        }
+        node = node.parentElement;
+      }
+      return null;
+    };
+
+    const renderAndPosition = (el) => {
+      if (!el || !el.isConnected) {
+        hideTooltip();
+        return;
+      }
+      const tipTitle = el.getAttribute("data-tip-title") || "";
+      const tipBody = el.getAttribute("data-tip") || "";
+      const tipAccent = el.getAttribute("data-tip-accent") || "";
+      if (!tipTitle && !tipBody) {
+        hideTooltip();
+        return;
+      }
+      if (tipTitle) {
+        headEl.classList.remove("hidden");
+        titleEl.textContent = tipTitle;
+        if (tipAccent) {
+          dotEl.classList.remove("hidden");
+          dotEl.style.background = tipAccent;
+          dotEl.style.color = tipAccent;
+        } else {
+          dotEl.classList.add("hidden");
+        }
+      } else {
+        headEl.classList.add("hidden");
+      }
+      if (tipBody) {
+        bodyEl.classList.remove("hidden");
+        bodyEl.textContent = tipBody;
+      } else {
+        bodyEl.classList.add("hidden");
+      }
+
+      tipEl.classList.remove("hidden");
+      tipEl.setAttribute("aria-hidden", "false");
+
+      const rect = el.getBoundingClientRect();
+      const tw = tipEl.offsetWidth || 160;
+      const th = tipEl.offsetHeight || 32;
+      let left = rect.left + rect.width * 0.5 - tw * 0.5;
+      left = Math.max(10, Math.min(window.innerWidth - tw - 10, left));
+      let top = rect.top - th - 8;
+      if (top < 10) {
+        top = rect.bottom + 8;
+      }
+      top = Math.max(10, Math.min(window.innerHeight - th - 10, top));
+      tipEl.style.left = `${Math.round(left)}px`;
+      tipEl.style.top = `${Math.round(top)}px`;
+    };
+
+    const hideTooltip = () => {
+      clearTimeout(showTimer);
+      showTimer = 0;
+      if (activeTarget) {
+        lastHideAt = performance.now();
+        activeTarget = null;
+      }
+      tipEl.classList.add("hidden");
+      tipEl.setAttribute("aria-hidden", "true");
+    };
+
+    const scheduleShow = (el) => {
+      clearTimeout(showTimer);
+      activeTarget = el;
+      const recentSwitch = performance.now() - lastHideAt < 260;
+      if (recentSwitch || !tipEl.classList.contains("hidden")) {
+        renderAndPosition(el);
+      } else {
+        showTimer = window.setTimeout(() => {
+          if (activeTarget === el) renderAndPosition(el);
+        }, 170);
+      }
+    };
+
+    refreshAppTooltip = () => {
+      if (activeTarget && !tipEl.classList.contains("hidden")) {
+        renderAndPosition(activeTarget);
+      }
+    };
+
+    document.addEventListener("pointerover", (e) => {
+      pointerType = e.pointerType || "mouse";
+      if (pointerType === "touch") return;
+      const target = findTipTarget(e.target);
+      if (!target) {
+        hideTooltip();
+        return;
+      }
+      if (target !== activeTarget) {
+        scheduleShow(target);
+      }
+    });
+
+    document.addEventListener("pointerout", (e) => {
+      if (!activeTarget) return;
+      const rel = findTipTarget(e.relatedTarget);
+      if (rel === activeTarget) return;
+      if (!e.relatedTarget || !activeTarget.contains(e.relatedTarget)) {
+        hideTooltip();
+      }
+    });
+
+    document.addEventListener("pointerdown", hideTooltip);
+    document.addEventListener("focusin", (e) => {
+      if (pointerType === "touch") return;
+      const target = findTipTarget(e.target);
+      if (target) scheduleShow(target);
+    });
+    document.addEventListener("focusout", hideTooltip);
+    document.addEventListener("scroll", hideTooltip, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hideTooltip();
+    });
+  }
+
+  initAppTooltips();
+  renderLensLegend(ui.lens);
+  applyCameraPreset("director");
+  updateSidebar(true);
+  requestAnimationFrame(frame);
+})();

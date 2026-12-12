@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bonding Connector Options — 3D Visual Mockup</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23d4a259' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%236ea4b8'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #050a16;
+      --panel: rgba(11, 18, 34, 0.86);
+      --border: rgba(148, 163, 184, 0.16);
+      --fg: #e2e8f0;
+      --muted: #94a3b8;
+      --gold: #eab354;
+      --cyan: #6ea4b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(56, 189, 248, 0.08), transparent 45%),
+        radial-gradient(circle at 80% 90%, rgba(234, 179, 84, 0.07), transparent 45%),
+        var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow-x: hidden;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: rgba(6, 11, 24, 0.86);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: #f8fafc;
+    }
+
+    .brand p {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn, .link-btn {
+      appearance: none;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(15, 23, 42, 0.82);
+      color: var(--fg);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
+    }
+
+    .btn:hover, .link-btn:hover {
+      border-color: rgba(234, 179, 84, 0.65);
+      color: #ffffff;
+    }
+
+    .btn.active {
+      background: rgba(234, 179, 84, 0.16);
+      border-color: rgba(234, 179, 84, 0.62);
+      color: #fde68a;
+    }
+
+    .gallery {
+      position: relative;
+      z-index: 3;
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 18px;
+    }
+
+    .card {
+      flex: 1 1 420px;
+      max-width: 485px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 18px 42px rgba(2, 6, 23, 0.55);
+      transition: border-color 0.22s;
+    }
+
+    .card:hover {
+      border-color: rgba(234, 179, 84, 0.45);
+    }
+
+    .stage-slot {
+      position: relative;
+      height: 295px;
+      cursor: grab;
+      touch-action: none;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .stage-slot:active { cursor: grabbing; }
+
+    .stage-badge {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #fde68a;
+      background: rgba(8, 13, 26, 0.72);
+      border: 1px solid rgba(234, 179, 84, 0.35);
+      border-radius: 999px;
+      padding: 3px 9px;
+      pointer-events: none;
+    }
+
+    .stage-hint {
+      position: absolute;
+      bottom: 8px;
+      right: 11px;
+      font-size: 10px;
+      color: rgba(148, 163, 184, 0.75);
+      pointer-events: none;
+    }
+
+    .card-body {
+      padding: 13px 15px 15px;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .tag {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(110, 164, 184, 0.16);
+      color: #bae6fd;
+      border: 1px solid rgba(110, 164, 184, 0.28);
+      white-space: nowrap;
+    }
+
+    .tag.rec {
+      background: rgba(234, 179, 84, 0.18);
+      color: #fde68a;
+      border-color: rgba(234, 179, 84, 0.42);
+    }
+
+    .card-desc {
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+
+  <header class="topbar">
+    <div class="brand">
+      <div>
+        <h1>Bonding &amp; Family Connector Study — 5 Visual Options</h1>
+        <p>Live 3D comparison using the exact simulation figurines. Watch couples stroll, separate, reunite &amp; walk past background pairs.</p>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="btn-play" type="button" class="btn active">Pause Motion</button>
+      <button id="btn-crowd" type="button" class="btn active">Show Background Crowd</button>
+      <button id="btn-sync" type="button" class="btn">Reset All Cameras</button>
+      <a class="link-btn" href="index.html">&larr; Live 5K Sim</a>
+    </div>
+  </header>
+
+  <main class="gallery" id="gallery"></main>
+
+  <script src="renderer.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      const OPTIONS = [
+        {
+          id: "arcs",
+          num: "01",
+          title: "Graceful Parabolic Arcs",
+          tag: "Recommended",
+          rec: true,
+          desc: "Smooth 16-segment golden arches link partners and softer cyan arches link children. Crowd arcs stay dim and fade cleanly with distance."
+        },
+        {
+          id: "ground",
+          num: "02",
+          title: "Ground-Level Base-Plate Links",
+          tag: "Zero Head Clutter",
+          rec: false,
+          desc: "Glowing tracks printed directly onto the base plate between partners' feet alongside crisp matching floor rings. 3D bodies remain 100% unobstructed."
+        },
+        {
+          id: "halo",
+          num: "03",
+          title: "Shared Couple Halo",
+          tag: "Warm Household Aura",
+          rec: false,
+          desc: "Nearby partners share a single glowing warm stadium footprint on the floor; as they drift apart it smoothly splits into twin rings plus a faint dashed floor tether."
+        },
+        {
+          id: "catenary",
+          num: "04",
+          title: "Soft Catenary Silk Thread",
+          tag: "Mid-Torso Height",
+          rec: false,
+          desc: "A delicate warm-gold thread drapes naturally at waist/chest level between bonded figurines, avoiding high overhead antenna lines above heads."
+        },
+        {
+          id: "selected-only",
+          num: "05",
+          title: "Selected-Family Only (Clean Crowd)",
+          tag: "Minimal Noise",
+          rec: false,
+          desc: "Zero bond lines drawn across the 5,000-person crowd by default; reveals a crisp golden arch and floor link exclusively for the selected citizen's partner and child."
+        }
+      ];
+
+      const galleryEl = document.getElementById("gallery");
+      const btnPlay = document.getElementById("btn-play");
+      const btnCrowd = document.getElementById("btn-crowd");
+      const btnSync = document.getElementById("btn-sync");
+      const canvas = document.getElementById("gl-canvas");
+
+      let playing = true;
+      let showCrowd = true;
+      let simTime = 0;
+
+      const viewports = OPTIONS.map((opt) => {
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="stage-slot">
+            <span class="stage-badge">Option ${opt.num}</span>
+            <span class="stage-hint">Drag orbit &middot; Scroll zoom</span>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h2 class="card-title">${opt.title}</h2>
+              <span class="tag${opt.rec ? " rec" : ""}">${opt.tag}</span>
+            </div>
+            <p class="card-desc">${opt.desc}</p>
+          </div>
+        `;
+        galleryEl.appendChild(card);
+        const slot = card.querySelector(".stage-slot");
+        const vp = {
+          opt,
+          slot,
+          yaw: 0.42,
+          pitch: 0.44,
+          dist: 175
+        };
+
+        let dragging = false;
+        let lx = 0;
+        let ly = 0;
+        slot.addEventListener("pointerdown", (e) => {
+          dragging = true;
+          lx = e.clientX;
+          ly = e.clientY;
+          slot.setPointerCapture(e.pointerId);
+        });
+        slot.addEventListener("pointermove", (e) => {
+          if (!dragging) return;
+          const dx = e.clientX - lx;
+          const dy = e.clientY - ly;
+          lx = e.clientX;
+          ly = e.clientY;
+          vp.yaw -= dx * 0.008;
+          vp.pitch = Math.max(0.14, Math.min(1.42, vp.pitch + dy * 0.007));
+        });
+        const stopDrag = (e) => {
+          if (!dragging) return;
+          dragging = false;
+          if (slot.hasPointerCapture(e.pointerId)) slot.releasePointerCapture(e.pointerId);
+        };
+        slot.addEventListener("pointerup", stopDrag);
+        slot.addEventListener("pointercancel", stopDrag);
+        slot.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          vp.dist = Math.max(85, Math.min(310, vp.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+        }, { passive: false });
+
+        return vp;
+      });
+
+      btnPlay.addEventListener("click", () => {
+        playing = !playing;
+        btnPlay.textContent = playing ? "Pause Motion" : "Play Motion";
+        btnPlay.classList.toggle("active", playing);
+      });
+
+      btnCrowd.addEventListener("click", () => {
+        showCrowd = !showCrowd;
+        btnCrowd.textContent = showCrowd ? "Show Background Crowd" : "Selected Family Only";
+        btnCrowd.classList.toggle("active", showCrowd);
+      });
+
+      btnSync.addEventListener("click", () => {
+        for (const vp of viewports) {
+          vp.yaw = 0.42;
+          vp.pitch = 0.44;
+          vp.dist = 175;
+        }
+      });
+
+      // ---- WebGL2 Initialization ----
+      const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "high-performance" });
+      if (!gl) {
+        alert("WebGL2 is required for this 3D mockup.");
+        return;
+      }
+
+      function compile(type, src) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(sh));
+        }
+        return sh;
+      }
+
+      function makeProg(vs, fs) {
+        const p = gl.createProgram();
+        gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+        gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+          throw new Error(gl.getProgramInfoLog(p));
+        }
+        return p;
+      }
+
+      // Base plate disc
+      const PLATE_VS = `#version 300 es
+        in vec3 a_pos;
+        in vec3 a_nrm;
+        uniform mat4 u_vp;
+        out vec3 v_pos;
+        out vec3 v_nrm;
+        void main() {
+          gl_Position = u_vp * vec4(a_pos, 1.0);
+          v_pos = a_pos;
+          v_nrm = a_nrm;
+        }
+      `;
+      const PLATE_FS = `#version 300 es
+        precision highp float;
+        in vec3 v_pos;
+        in vec3 v_nrm;
+        out vec4 fragColor;
+        void main() {
+          vec3 n = normalize(v_nrm);
+          if (n.y > 0.5) {
+            float rad = length(v_pos.xz) / 108.0;
+            vec3 base = mix(vec3(0.068, 0.105, 0.185), vec3(0.032, 0.052, 0.098), clamp(rad, 0.0, 1.0));
+            float gx = abs(fract(v_pos.x / 24.0 + 0.5) - 0.5);
+            float gz = abs(fract(v_pos.z / 24.0 + 0.5) - 0.5);
+            float grid = smoothstep(0.03, 0.0, min(gx, gz)) * 0.06;
+            float rim = smoothstep(0.95, 1.0, rad) * 0.18;
+            fragColor = vec4(base + vec3(0.45, 0.68, 0.80) * (grid + rim), 1.0);
+          } else {
+            fragColor = vec4(0.025, 0.040, 0.080, 1.0);
+          }
+        }
+      `;
+
+      // Ground decals & SDF stadium links
+      // a_instA = (cx, y, cz, radiusOrHalfWidth), a_instB = (dx, dz, halfLen, kind), a_color = (r, g, b, a)
+      const DECAL_VS = `#version 300 es
+        in vec2 a_quad;
+        in vec4 a_instA;
+        in vec4 a_instB;
+        in vec4 a_color;
+        uniform mat4 u_vp;
+        out vec2 v_uv;
+        out vec2 v_halfSpan;
+        out float v_halfLen;
+        out float v_kind;
+        out vec4 v_color;
+        void main() {
+          float rad = a_instA.w;
+          float kind = a_instB.w;
+          vec3 wp;
+          if (kind > 1.5) {
+            // Oriented stadium/track quad aligned along (dx, dz)
+            vec2 dir = normalize(a_instB.xy);
+            vec2 perp = vec2(-dir.y, dir.x);
+            float halfLen = a_instB.z + rad;
+            float halfW = rad;
+            vec2 off = dir * (a_quad.x * halfLen) + perp * (a_quad.y * halfW);
+            wp = vec3(a_instA.x + off.x, a_instA.y, a_instA.z + off.y);
+            v_uv = vec2(a_quad.x * halfLen, a_quad.y * halfW);
+            v_halfLen = a_instB.z;
+            v_halfSpan = vec2(rad, 0.0);
+          } else {
+            wp = vec3(a_instA.x + a_quad.x * rad, a_instA.y, a_instA.z + a_quad.y * rad);
+            v_uv = a_quad;
+            v_halfLen = 0.0;
+            v_halfSpan = vec2(rad, 0.0);
+          }
+          gl_Position = u_vp * vec4(wp, 1.0);
+          v_kind = kind;
+          v_color = a_color;
+        }
+      `;
+      const DECAL_FS = `#version 300 es
+        precision highp float;
+        in vec2 v_uv;
+        in vec2 v_halfSpan;
+        in float v_halfLen;
+        in float v_kind;
+        in vec4 v_color;
+        out vec4 fragColor;
+        void main() {
+          float a = 0.0;
+          if (v_kind < 0.5) {
+            float d = length(v_uv);
+            a = exp(-d * d * 4.2) * (1.0 - smoothstep(0.75, 1.0, d));
+          } else if (v_kind < 1.5) {
+            float d = length(v_uv);
+            a = smoothstep(0.14, 0.02, abs(d - 0.78));
+          } else if (v_kind < 2.5) {
+            // Flat ground track line segment with glowing core + soft rim
+            float px = clamp(v_uv.x, -v_halfLen, v_halfLen);
+            float dist = length(v_uv - vec2(px, 0.0)) / max(0.01, v_halfSpan.x);
+            a = exp(-dist * dist * 5.0) * (1.0 - smoothstep(0.78, 1.0, dist));
+          } else {
+            // Shared Couple Halo (unified stadium aura with crisp warm rim)
+            float px = clamp(v_uv.x, -v_halfLen, v_halfLen);
+            float dist = length(v_uv - vec2(px, 0.0)) / max(0.01, v_halfSpan.x);
+            float fill = (1.0 - smoothstep(0.35, 0.98, dist)) * 0.34;
+            float rim = smoothstep(0.14, 0.02, abs(dist - 0.84)) * 0.92;
+            a = fill + rim;
+          }
+          if (a * v_color.a < 0.004) discard;
+          fragColor = vec4(v_color.rgb, v_color.a * a);
+        }
+      `;
+
+      // Figurine instanced shader matching renderer.js
+      const FIG_VS = `#version 300 es
+        in vec3 a_pos;
+        in vec3 a_nrm;
+        in float a_part;
+        in vec4 a_iPos;
+        in vec4 a_iColor;
+        in vec4 a_iMeta;
+        uniform mat4 u_vp;
+        out vec3 v_worldPos;
+        out vec3 v_nrm;
+        out vec3 v_color;
+        out float v_sel;
+        out float v_partY;
+        out float v_part;
+        void main() {
+          float ang = a_iMeta.z;
+          float ca = cos(ang);
+          float sa = sin(ang);
+          vec3 rotPos = vec3(a_pos.x * ca + a_pos.z * sa, a_pos.y, -a_pos.x * sa + a_pos.z * ca);
+          vec3 rotNrm = normalize(vec3(a_nrm.x * ca + a_nrm.z * sa, a_nrm.y, -a_nrm.x * sa + a_nrm.z * ca));
+          float r = a_iPos.z;
+          float h = a_iPos.w;
+          vec3 wp = vec3(a_iPos.x + rotPos.x * r, rotPos.y * h, a_iPos.y + rotPos.z * r);
+          gl_Position = u_vp * vec4(wp, 1.0);
+          v_worldPos = wp;
+          v_nrm = normalize(vec3(rotNrm.x / r, rotNrm.y / h, rotNrm.z / r));
+          v_color = a_iColor.rgb;
+          v_sel = a_iMeta.y;
+          v_partY = a_pos.y;
+          v_part = a_part;
+        }
+      `;
+      const FIG_FS = `#version 300 es
+        precision highp float;
+        uniform vec3 u_camPos;
+        in vec3 v_worldPos;
+        in vec3 v_nrm;
+        in vec3 v_color;
+        in float v_sel;
+        in float v_partY;
+        in float v_part;
+        out vec4 fragColor;
+        void main() {
+          vec3 N = normalize(v_nrm);
+          vec3 V = normalize(u_camPos - v_worldPos);
+          vec3 baseCol = v_color;
+          if (v_part > 1.5) baseCol = mix(v_color * 0.42, vec3(0.13, 0.16, 0.23), 0.52);
+          else if (v_part > 0.5) baseCol = mix(v_color, vec3(0.95, 0.89, 0.82), 0.52);
+
+          vec3 L1 = normalize(vec3(0.45, 0.82, 0.35));
+          vec3 L2 = normalize(vec3(-0.65, 0.38, -0.55));
+          float diff1 = max(dot(N, L1), 0.0);
+          float diff2 = max(dot(N, L2), 0.0);
+          vec3 H = normalize(L1 + V);
+          float spec = pow(max(dot(N, H), 0.0), 28.0);
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+          float ao = mix(0.66, 1.0, smoothstep(0.0, 0.25, v_partY));
+
+          vec3 col = baseCol * ao * (0.38 + 0.64 * diff1 + 0.22 * diff2);
+          col += vec3(0.92, 0.96, 1.0) * spec * 0.34;
+          col += mix(baseCol, vec3(0.85, 0.94, 1.0), 0.35) * fresnel * 0.38;
+          if (v_sel > 0.5) col += vec3(0.12, 0.14, 0.18) + vec3(1.0, 0.96, 0.85) * fresnel * 0.55;
+          fragColor = vec4(col, 1.0);
+        }
+      `;
+
+      const LINE_VS = `#version 300 es
+        in vec3 a_pos;
+        in vec4 a_col;
+        uniform mat4 u_vp;
+        out vec4 v_col;
+        void main() {
+          gl_Position = u_vp * vec4(a_pos, 1.0);
+          v_col = a_col;
+        }
+      `;
+      const LINE_FS = `#version 300 es
+        precision highp float;
+        in vec4 v_col;
+        out vec4 fragColor;
+        void main() { fragColor = v_col; }
+      `;
+
+      const plateProg = makeProg(PLATE_VS, PLATE_FS);
+      const decalProg = makeProg(DECAL_VS, DECAL_FS);
+      const figProg = makeProg(FIG_VS, FIG_FS);
+      const lineProg = makeProg(LINE_VS, LINE_FS);
+
+      // Build circular plate cylinder
+      function buildDiscPlate(rad, h) {
+        const seg = 56;
+        const verts = [];
+        const indices = [];
+        // Top center + rim
+        verts.push(0, 0, 0, 0, 1, 0);
+        for (let s = 0; s <= seg; s++) {
+          const a = (s / seg) * Math.PI * 2;
+          verts.push(Math.cos(a) * rad, 0, Math.sin(a) * rad, 0, 1, 0);
+        }
+        for (let s = 1; s <= seg; s++) indices.push(0, s, s + 1);
+        const sideBase = verts.length / 6;
+        for (let s = 0; s <= seg; s++) {
+          const a = (s / seg) * Math.PI * 2;
+          const cx = Math.cos(a), cz = Math.sin(a);
+          verts.push(cx * rad, 0, cz * rad, cx, 0, cz);
+          verts.push(cx * rad, h, cz * rad, cx, 0, cz);
+        }
+        for (let s = 0; s < seg; s++) {
+          const i0 = sideBase + s * 2;
+          indices.push(i0, i0 + 1, i0 + 3, i0, i0 + 3, i0 + 2);
+        }
+        return { vertices: new Float32Array(verts), indices: new Uint16Array(indices), indexCount: indices.length };
+      }
+
+      const plateGeo = buildDiscPlate(108, -7);
+      const plateVao = gl.createVertexArray();
+      gl.bindVertexArray(plateVao);
+      const pVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, pVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, plateGeo.vertices, gl.STATIC_DRAW);
+      const pIbo = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pIbo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, plateGeo.indices, gl.STATIC_DRAW);
+      const pPosL = gl.getAttribLocation(plateProg, "a_pos");
+      const pNrmL = gl.getAttribLocation(plateProg, "a_nrm");
+      gl.enableVertexAttribArray(pPosL);
+      gl.vertexAttribPointer(pPosL, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(pNrmL);
+      gl.vertexAttribPointer(pNrmL, 3, gl.FLOAT, false, 24, 12);
+
+      // Decal instanced quad VAO
+      const maxDecals = 256;
+      const decalStride = 12;
+      const decalData = new Float32Array(maxDecals * decalStride);
+      const decalVao = gl.createVertexArray();
+      gl.bindVertexArray(decalVao);
+      const quadVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+      const dQL = gl.getAttribLocation(decalProg, "a_quad");
+      gl.enableVertexAttribArray(dQL);
+      gl.vertexAttribPointer(dQL, 2, gl.FLOAT, false, 8, 0);
+      const decalInstVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, decalInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, decalData.byteLength, gl.DYNAMIC_DRAW);
+      const dAL = gl.getAttribLocation(decalProg, "a_instA");
+      const dBL = gl.getAttribLocation(decalProg, "a_instB");
+      const dCL = gl.getAttribLocation(decalProg, "a_color");
+      gl.enableVertexAttribArray(dAL);
+      gl.vertexAttribPointer(dAL, 4, gl.FLOAT, false, 48, 0);
+      gl.vertexAttribDivisor(dAL, 1);
+      gl.enableVertexAttribArray(dBL);
+      gl.vertexAttribPointer(dBL, 4, gl.FLOAT, false, 48, 16);
+      gl.vertexAttribDivisor(dBL, 1);
+      gl.enableVertexAttribArray(dCL);
+      gl.vertexAttribPointer(dCL, 4, gl.FLOAT, false, 48, 32);
+      gl.vertexAttribDivisor(dCL, 1);
+
+      // Reuse exact Male & Female meshes from renderer.js
+      const maleGeo = window.SocietyRenderer._buildMaleFigurineGeometry();
+      const femaleGeo = window.SocietyRenderer._buildFemaleFigurineGeometry();
+      const maxFigs = 32;
+      const figStride = 12;
+      const instF = new Float32Array(maxFigs * figStride);
+      const instM = new Float32Array(maxFigs * figStride);
+      const instVboF = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVboF);
+      gl.bufferData(gl.ARRAY_BUFFER, instF.byteLength, gl.DYNAMIC_DRAW);
+      const instVboM = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVboM);
+      gl.bufferData(gl.ARRAY_BUFFER, instM.byteLength, gl.DYNAMIC_DRAW);
+
+      function makeFigVao(geo, iVbo) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        const vbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, geo.vertices, gl.STATIC_DRAW);
+        const ibo = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.STATIC_DRAW);
+        const l0 = gl.getAttribLocation(figProg, "a_pos");
+        const l1 = gl.getAttribLocation(figProg, "a_nrm");
+        const l2 = gl.getAttribLocation(figProg, "a_part");
+        gl.enableVertexAttribArray(l0); gl.vertexAttribPointer(l0, 3, gl.FLOAT, false, 28, 0);
+        gl.enableVertexAttribArray(l1); gl.vertexAttribPointer(l1, 3, gl.FLOAT, false, 28, 12);
+        gl.enableVertexAttribArray(l2); gl.vertexAttribPointer(l2, 1, gl.FLOAT, false, 28, 24);
+        gl.bindBuffer(gl.ARRAY_BUFFER, iVbo);
+        const i0 = gl.getAttribLocation(figProg, "a_iPos");
+        const i1 = gl.getAttribLocation(figProg, "a_iColor");
+        const i2 = gl.getAttribLocation(figProg, "a_iMeta");
+        gl.enableVertexAttribArray(i0); gl.vertexAttribPointer(i0, 4, gl.FLOAT, false, 48, 0); gl.vertexAttribDivisor(i0, 1);
+        gl.enableVertexAttribArray(i1); gl.vertexAttribPointer(i1, 4, gl.FLOAT, false, 48, 16); gl.vertexAttribDivisor(i1, 1);
+        gl.enableVertexAttribArray(i2); gl.vertexAttribPointer(i2, 4, gl.FLOAT, false, 48, 32); gl.vertexAttribDivisor(i2, 1);
+        return vao;
+      }
+
+      const figVaoM = makeFigVao(maleGeo, instVboM);
+      const figVaoF = makeFigVao(femaleGeo, instVboF);
+
+      // Line VAO
+      const maxLineVerts = 2048;
+      const lineStride = 7;
+      const lineData = new Float32Array(maxLineVerts * lineStride);
+      const lineVao = gl.createVertexArray();
+      gl.bindVertexArray(lineVao);
+      const lineVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, lineVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, lineData.byteLength, gl.DYNAMIC_DRAW);
+      const lpL = gl.getAttribLocation(lineProg, "a_pos");
+      const lcL = gl.getAttribLocation(lineProg, "a_col");
+      gl.enableVertexAttribArray(lpL); gl.vertexAttribPointer(lpL, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lcL); gl.vertexAttribPointer(lcL, 4, gl.FLOAT, false, 28, 12);
+      gl.bindVertexArray(null);
+
+      // Matrix math helpers
+      function buildVp(aspect, yaw, pitch, dist) {
+        const cy = Math.cos(yaw), sy = Math.sin(yaw);
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const ex = dist * cp * sy;
+        const ey = 12 + dist * sp;
+        const ez = dist * cp * cy;
+        const fx = -ex, fy = 12 - ey, fz = -ez;
+        const fl = Math.hypot(fx, fy, fz) || 1;
+        const zx = fx / fl, zy = fy / fl, zz = fz / fl;
+        let rx = -zz, rz = zx;
+        const rl = Math.hypot(rx, rz) || 1;
+        rx /= rl; rz /= rl;
+        const ux = 0 * zz - rz * zy;
+        const uy = rz * zx - rx * zz;
+        const uz = rx * zy - 0 * zx;
+
+        const fov = (40 * Math.PI) / 180;
+        const f = 1 / Math.tan(fov * 0.5);
+        const near = 10, far = 1200;
+        const nf = 1 / (near - far);
+
+        // View * Proj combined (column-major)
+        const v0 = rx, v4 = 0, v8 = rz, v12 = -(rx * ex + rz * ez);
+        const v1 = ux, v5 = uy, v9 = uz, v13 = -(ux * ex + uy * ey + uz * ez);
+        const v2 = -zx, v6 = -zy, v10 = -zz, v14 = (zx * ex + zy * ey + zz * ez);
+
+        const p0 = f / aspect, p5 = f, p10 = (far + near) * nf, p14 = 2 * far * near * nf;
+        const vp = new Float32Array(16);
+        vp[0] = p0 * v0; vp[1] = p5 * v1; vp[2] = p10 * v2; vp[3] = -v2;
+        vp[4] = p0 * v4; vp[5] = p5 * v5; vp[6] = p10 * v6; vp[7] = -v6;
+        vp[8] = p0 * v8; vp[9] = p5 * v9; vp[10] = p10 * v10; vp[11] = -v10;
+        vp[12] = p0 * v12; vp[13] = p5 * v13; vp[14] = p10 * v14 + p14; vp[15] = -v14;
+        return { vp, camPos: [ex, ey, ez] };
+      }
+
+      // Build animated couple + background crowd scene
+      function buildScene(t) {
+        const agents = [];
+        const links = [];
+
+        // Hero family: Male & Female gently separate and reunite + child nearby
+        const sep = 14 + Math.sin(t * 0.9) * 10; // spans ~4 -> ~24 -> separated -> close
+        const walkPhase = t * 0.45;
+        const hCx = Math.sin(walkPhase) * 10;
+        const hCz = Math.cos(walkPhase * 0.7) * 8;
+        const dx = Math.cos(t * 0.25);
+        const dz = Math.sin(t * 0.25);
+        const heroM = { id: 0, sex: "M", x: hCx - dx * sep, z: hCz - dz * sep, r: 6.5, h: 24, col: [0.90, 0.66, 0.24], facing: Math.atan2(dx, dz), hi: true };
+        const heroF = { id: 1, sex: "F", x: hCx + dx * sep, z: hCz + dz * sep, r: 6.2, h: 22, col: [0.85, 0.31, 0.31], facing: Math.atan2(-dx, -dz), hi: true };
+        const child = { id: 2, sex: "F", x: hCx - dz * 16, z: hCz + dx * 16, r: 4.8, h: 15.5, col: [0.23, 0.51, 0.77], facing: Math.atan2(dz, -dx), hi: false, kinChild: true };
+        agents.push(heroM, heroF, child);
+        links.push({ type: "partner", a: heroM, b: heroF, hi: true });
+        links.push({ type: "child", a: heroF, b: child, hi: true });
+
+        if (showCrowd) {
+          const centers = [
+            [-54, -44, 0.2, [0.28, 0.67, 0.42], [0.64, 0.36, 0.71]],
+            [56, -42, 1.4, [0.26, 0.60, 0.79], [0.92, 0.91, 0.87]],
+            [-56, 46, 2.5, [0.77, 0.36, 0.54], [0.23, 0.51, 0.77]],
+            [54, 48, 3.8, [0.90, 0.66, 0.24], [0.28, 0.67, 0.42]]
+          ];
+          for (let k = 0; k < centers.length; k++) {
+            const [bx, bz, ph, c1, c2] = centers[k];
+            const ang = ph + t * 0.32;
+            const cSep = 11 + Math.sin(t * 1.1 + ph) * 5;
+            const cx = bx + Math.sin(t * 0.4 + ph) * 9;
+            const cz = bz + Math.cos(t * 0.35 + ph) * 9;
+            const ax = Math.cos(ang), az = Math.sin(ang);
+            const pA = { id: 10 + k * 2, sex: "M", x: cx - ax * cSep, z: cz - az * cSep, r: 6.2, h: 23, col: c1, facing: ang, hi: false };
+            const pB = { id: 11 + k * 2, sex: "F", x: cx + ax * cSep, z: cz + az * cSep, r: 6.0, h: 21, col: c2, facing: ang, hi: false };
+            agents.push(pA, pB);
+            links.push({ type: "partner", a: pA, b: pB, hi: false });
+          }
+        }
+        return { agents, links };
+      }
+
+      function pushDecal(idx, cx, y, cz, rad, dx, dz, halfLen, kind, r, g, b, a) {
+        const o = idx * decalStride;
+        decalData[o] = cx; decalData[o + 1] = y; decalData[o + 2] = cz; decalData[o + 3] = rad;
+        decalData[o + 4] = dx; decalData[o + 5] = dz; decalData[o + 6] = halfLen; decalData[o + 7] = kind;
+        decalData[o + 8] = r; decalData[o + 9] = g; decalData[o + 10] = b; decalData[o + 11] = a;
+        return idx + 1;
+      }
+
+      function pushLine(vIdx, x0, y0, z0, x1, y1, z1, r, g, b, a) {
+        if (vIdx + 2 >= maxLineVerts) return vIdx;
+        const o = vIdx * lineStride;
+        lineData[o] = x0; lineData[o + 1] = y0; lineData[o + 2] = z0;
+        lineData[o + 3] = r; lineData[o + 4] = g; lineData[o + 5] = b; lineData[o + 6] = a;
+        lineData[o + 7] = x1; lineData[o + 8] = y1; lineData[o + 9] = z1;
+        lineData[o + 10] = r; lineData[o + 11] = g; lineData[o + 12] = b; lineData[o + 13] = a;
+        return vIdx + 2;
+      }
+
+      function pushCurve(vIdx, x0, y0, z0, x1, y1, z1, bowY, segs, r, g, b, a) {
+        let px = x0, py = y0, pz = z0;
+        for (let s = 1; s <= segs; s++) {
+          const u = s / segs;
+          const nx = x0 + (x1 - x0) * u;
+          const nz = z0 + (z1 - z0) * u;
+          const ny = y0 + (y1 - y0) * u + bowY * Math.sin(u * Math.PI);
+          vIdx = pushLine(vIdx, px, py, pz, nx, ny, nz, r, g, b, a);
+          px = nx; py = ny; pz = nz;
+        }
+        return vIdx;
+      }
+
+      function drawViewport(vp, scene) {
+        const rect = vp.slot.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (rect.width < 10 || rect.height < 10) return;
+        const vx = Math.round(rect.left * dpr);
+        const vy = Math.round((window.innerHeight - rect.bottom) * dpr);
+        const vw = Math.round(rect.width * dpr);
+        const vh = Math.round(rect.height * dpr);
+
+        gl.viewport(vx, vy, vw, vh);
+        gl.scissor(vx, vy, vw, vh);
+
+        const { vp: vpMat, camPos } = buildVp(rect.width / rect.height, vp.yaw, vp.pitch, vp.dist);
+
+        // 1. Base Plate
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.useProgram(plateProg);
+        gl.bindVertexArray(plateVao);
+        gl.uniformMatrix4fv(gl.getUniformLocation(plateProg, "u_vp"), false, vpMat);
+        gl.drawElements(gl.TRIANGLES, plateGeo.indexCount, gl.UNSIGNED_SHORT, 0);
+
+        // 2. Ground Decals + Connectors
+        let dIdx = 0;
+        for (const ag of scene.agents) {
+          dIdx = pushDecal(dIdx, ag.x, 0.25, ag.z, ag.r * 1.45, 1, 0, 0, 0, 0.01, 0.02, 0.05, 0.45);
+          if (ag.hi) {
+            dIdx = pushDecal(dIdx, ag.x, 0.45, ag.z, ag.r * 2.1, 1, 0, 0, 1, 0.96, 0.80, 0.42, 0.90);
+          } else if (ag.kinChild) {
+            dIdx = pushDecal(dIdx, ag.x, 0.40, ag.z, ag.r * 1.9, 1, 0, 0, 1, 0.46, 0.74, 0.86, 0.78);
+          }
+        }
+
+        const mode = vp.opt.id;
+        let lIdx = 0;
+
+        for (const lk of scene.links) {
+          const { a, b, type, hi } = lk;
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          const ux = dx / dist;
+          const uz = dz / dist;
+          const col = type === "partner" ? [0.92, 0.72, 0.36] : [0.46, 0.74, 0.86];
+
+          if (mode === "arcs") {
+            const topY = Math.max(a.h, b.h) + (type === "child" ? 5 : 4);
+            const bow = Math.min(18, 6 + dist * 0.24);
+            const alpha = hi ? 0.92 : 0.28;
+            lIdx = pushCurve(lIdx, a.x, a.h + 2, a.z, b.x, b.h + 2, b.z, bow, 16, col[0], col[1], col[2], alpha);
+            lIdx = pushLine(lIdx, a.x, a.h * 0.85, a.z, a.x, a.h + 2, a.z, col[0], col[1], col[2], alpha * 0.7);
+            lIdx = pushLine(lIdx, b.x, b.h * 0.85, b.z, b.x, b.h + 2, b.z, col[0], col[1], col[2], alpha * 0.7);
+          } else if (mode === "ground") {
+            const alpha = hi ? 0.86 : 0.34;
+            dIdx = pushDecal(dIdx, (a.x + b.x) * 0.5, 0.35, (a.z + b.z) * 0.5, hi ? 4.4 : 3.0, ux, uz, Math.max(0, dist * 0.5 - 2), 2, col[0], col[1], col[2], alpha);
+            if (!hi) {
+              dIdx = pushDecal(dIdx, a.x, 0.32, a.z, a.r * 1.65, 1, 0, 0, 1, col[0], col[1], col[2], 0.36);
+              dIdx = pushDecal(dIdx, b.x, 0.32, b.z, b.r * 1.65, 1, 0, 0, 1, col[0], col[1], col[2], 0.36);
+            }
+          } else if (mode === "halo") {
+            if (type === "partner") {
+              if (dist < 32) {
+                const mergeAlpha = (hi ? 0.78 : 0.42) * Math.min(1, (32 - dist) / 10);
+                dIdx = pushDecal(dIdx, (a.x + b.x) * 0.5, 0.34, (a.z + b.z) * 0.5, Math.max(a.r, b.r) * 2.25, ux, uz, dist * 0.5, 3, 0.94, 0.76, 0.40, mergeAlpha);
+              } else {
+                const sepAlpha = hi ? 0.65 : 0.28;
+                dIdx = pushDecal(dIdx, a.x, 0.34, a.z, a.r * 1.75, 1, 0, 0, 1, 0.94, 0.76, 0.40, sepAlpha);
+                dIdx = pushDecal(dIdx, b.x, 0.34, b.z, b.r * 1.75, 1, 0, 0, 1, 0.94, 0.76, 0.40, sepAlpha);
+                const dashes = 4;
+                for (let k = 0; k < dashes; k++) {
+                  const u0 = (k + 0.2) / dashes;
+                  const u1 = (k + 0.65) / dashes;
+                  const mx = a.x + dx * ((u0 + u1) * 0.5);
+                  const mz = a.z + dz * ((u0 + u1) * 0.5);
+                  dIdx = pushDecal(dIdx, mx, 0.32, mz, 2.2, ux, uz, (u1 - u0) * dist * 0.5, 2, 0.94, 0.76, 0.40, sepAlpha * 0.6);
+                }
+              }
+            } else {
+              dIdx = pushDecal(dIdx, (a.x + b.x) * 0.5, 0.32, (a.z + b.z) * 0.5, 2.8, ux, uz, dist * 0.5, 2, col[0], col[1], col[2], 0.55);
+            }
+          } else if (mode === "catenary") {
+            const ya = a.h * 0.54;
+            const yb = b.h * 0.54;
+            const sag = -Math.min(5.5, 1.8 + dist * 0.12);
+            const alpha = hi ? 0.92 : 0.34;
+            lIdx = pushCurve(lIdx, a.x, ya, a.z, b.x, yb, b.z, sag, 16, col[0], col[1], col[2], alpha);
+          } else if (mode === "selected-only") {
+            if (!hi) continue;
+            const bow = Math.min(16, 5 + dist * 0.22);
+            lIdx = pushCurve(lIdx, a.x, a.h + 2, a.z, b.x, b.h + 2, b.z, bow, 16, col[0], col[1], col[2], 0.95);
+            dIdx = pushDecal(dIdx, (a.x + b.x) * 0.5, 0.35, (a.z + b.z) * 0.5, 3.6, ux, uz, Math.max(0, dist * 0.5 - 2), 2, col[0], col[1], col[2], 0.60);
+          }
+        }
+
+        if (dIdx > 0) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(false);
+          gl.useProgram(decalProg);
+          gl.bindVertexArray(decalVao);
+          gl.uniformMatrix4fv(gl.getUniformLocation(decalProg, "u_vp"), false, vpMat);
+          gl.bindBuffer(gl.ARRAY_BUFFER, decalInstVbo);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, decalData.subarray(0, dIdx * decalStride));
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, dIdx);
+        }
+
+        // 3. Lines (Arcs / Catenary Threads)
+        if (lIdx > 0) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(false);
+          gl.useProgram(lineProg);
+          gl.bindVertexArray(lineVao);
+          gl.uniformMatrix4fv(gl.getUniformLocation(lineProg, "u_vp"), false, vpMat);
+          gl.bindBuffer(gl.ARRAY_BUFFER, lineVbo);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, lineData.subarray(0, lIdx * lineStride));
+          gl.drawArrays(gl.LINES, 0, lIdx);
+        }
+
+        // 4. 3D Figurines
+        let cF = 0, cM = 0;
+        for (const ag of scene.agents) {
+          const isF = ag.sex === "F";
+          const buf = isF ? instF : instM;
+          const o = (isF ? cF++ : cM++) * figStride;
+          buf[o] = ag.x; buf[o + 1] = ag.z; buf[o + 2] = ag.r; buf[o + 3] = ag.h;
+          buf[o + 4] = ag.col[0]; buf[o + 5] = ag.col[1]; buf[o + 6] = ag.col[2]; buf[o + 7] = 1.0;
+          buf[o + 8] = 0.0; buf[o + 9] = ag.hi ? 1.0 : 0.0; buf[o + 10] = ag.facing; buf[o + 11] = 0.0;
+        }
+
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.useProgram(figProg);
+        gl.uniformMatrix4fv(gl.getUniformLocation(figProg, "u_vp"), false, vpMat);
+        gl.uniform3fv(gl.getUniformLocation(figProg, "u_camPos"), camPos);
+        if (cF > 0) {
+          gl.bindVertexArray(figVaoF);
+          gl.bindBuffer(gl.ARRAY_BUFFER, instVboF);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instF.subarray(0, cF * figStride));
+          gl.drawElementsInstanced(gl.TRIANGLES, femaleGeo.indexCount, gl.UNSIGNED_SHORT, 0, cF);
+        }
+        if (cM > 0) {
+          gl.bindVertexArray(figVaoM);
+          gl.bindBuffer(gl.ARRAY_BUFFER, instVboM);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instM.subarray(0, cM * figStride));
+          gl.drawElementsInstanced(gl.TRIANGLES, maleGeo.indexCount, gl.UNSIGNED_SHORT, 0, cM);
+        }
+        gl.bindVertexArray(null);
+      }
+
+      let lastT = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+        lastT = now;
+        if (playing) simTime += dt;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.floor(window.innerWidth * dpr);
+        const h = Math.floor(window.innerHeight * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+
+        const scene = buildScene(simTime);
+        for (const vp of viewports) {
+          drawViewport(vp, scene);
+        }
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

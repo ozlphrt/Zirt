@@ -1,0 +1,5936 @@
+(function (globalScope) {
+  "use strict";
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  const _rgbTmp = [0, 0, 0];
+
+  function lerpRgb(c1, c2, t) {
+    _rgbTmp[0] = Math.round(lerp(c1[0], c2[0], t));
+    _rgbTmp[1] = Math.round(lerp(c1[1], c2[1], t));
+    _rgbTmp[2] = Math.round(lerp(c1[2], c2[2], t));
+    return _rgbTmp;
+  }
+
+  function sampleRamp5(stops, t) {
+    const u = clamp(t, 0, 1) * 4;
+    const idx = Math.min(3, Math.floor(u));
+    return lerpRgb(stops[idx], stops[idx + 1], u - idx);
+  }
+
+  let _wealthLogLo = 1.6;
+  let _wealthLogHi = 5.4;
+  const _wealthSortTmp = [];
+
+  function updateWealthRange(sim) {
+    const people = sim && sim.people;
+    if (!people || people.length === 0) return;
+    _wealthSortTmp.length = 0;
+    const n = people.length;
+    const step = Math.max(1, Math.floor(n / 256));
+    for (let i = 0; i < n; i += step) {
+      const p = people[i];
+      if (p && p.alive) {
+        _wealthSortTmp.push(Math.log1p(Math.max(0, p.wealth)));
+      }
+    }
+    if (_wealthSortTmp.length < 4) return;
+    _wealthSortTmp.sort((a, b) => a - b);
+    const lo = _wealthSortTmp[Math.floor((_wealthSortTmp.length - 1) * 0.05)];
+    const hi = _wealthSortTmp[Math.floor((_wealthSortTmp.length - 1) * 0.95)];
+    _wealthLogLo = lo;
+    _wealthLogHi = Math.max(lo + 1.4, hi);
+  }
+
+  const RELIGION_RGB = [
+    [229, 178, 68],  // Solari
+    [66, 152, 201],  // Aetheri
+    [71, 171, 108],  // Verdant
+    [196, 92, 138],  // Vesper
+    [141, 153, 166]  // Secular
+  ];
+
+  const POLITICS_RGB = [
+    [217, 78, 78],   // Egalitarian
+    [230, 167, 60],  // Liberal
+    [236, 233, 223], // Centrist
+    [59, 130, 196],  // Conservative
+    [163, 91, 181]   // Traditionalist
+  ];
+
+  // Deep Royal Violet -> Electric Cerulean -> Vivid Emerald -> Warm Tangerine -> Radiant Gold
+  const WEALTH_STOPS = [
+    [114, 62, 232],
+    [28, 154, 245],
+    [32, 212, 134],
+    [252, 136, 30],
+    [255, 236, 78]
+  ];
+
+  // Bright Spring Green -> Electric Cyan -> Sunburst Gold -> Vivid Rose-Crimson -> Bright Orchid-Violet
+  const AGE_STOPS = [
+    [68, 242, 114],
+    [28, 198, 252],
+    [252, 192, 36],
+    [242, 74, 112],
+    [184, 88, 250]
+  ];
+
+  // Alarm Crimson -> Bright Orange -> Luminous Yellow -> Vibrant Emerald -> Bright Mint-Cyan
+  const HEALTH_STOPS = [
+    [248, 48, 62],
+    [252, 128, 30],
+    [250, 214, 42],
+    [44, 224, 112],
+    [36, 232, 224]
+  ];
+
+  function getAgentRgb(agent, lens) {
+    if (lens === "religion") {
+      return RELIGION_RGB[agent.religion] || RELIGION_RGB[4];
+    }
+    if (lens === "wealth") {
+      const t = clamp((Math.log1p(Math.max(0, agent.wealth)) - _wealthLogLo) / Math.max(0.8, _wealthLogHi - _wealthLogLo), 0, 1);
+      return sampleRamp5(WEALTH_STOPS, t);
+    }
+    if (lens === "age") {
+      const t = clamp(agent.age / 82, 0, 1);
+      return sampleRamp5(AGE_STOPS, t);
+    }
+    if (lens === "health") {
+      if (agent.infected > 0) {
+        return lerpRgb([250, 44, 58], [255, 108, 34], clamp((agent.health - 0.55) / 0.45, 0, 1));
+      }
+      if (agent.immune > 0) {
+        return lerpRgb([44, 224, 148], [38, 228, 252], clamp(agent.health, 0, 1));
+      }
+      const lifeFrac = clamp(agent.age / Math.max(1, agent.lifespan || 85), 0, 1);
+      const bioWear = Math.max(0, lifeFrac - 0.42) * 0.42;
+      const wAdj = agent.wealth < 12 ? -0.10 : (agent.wealth > 90 ? 0.04 : 0);
+      const effH = clamp(agent.health - bioWear + wAdj, 0, 1);
+      const u = clamp((effH - 0.35) / 0.65, 0, 1);
+      return sampleRamp5(HEALTH_STOPS, u);
+    }
+    return POLITICS_RGB[agent.politics] || POLITICS_RGB[2];
+  }
+
+  function hexToRgb01(hex) {
+    const clean = hex.replace("#", "");
+    const num = parseInt(clean, 16);
+    return [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255];
+  }
+
+  // ---- Shared Golden Hour Atmospheric Sky Color Evaluation ----
+  const SKY_COLOR_GLSL = `
+    float skyHash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float skyNoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      float a = skyHash(i);
+      float b = skyHash(i + vec2(1.0, 0.0));
+      float c = skyHash(i + vec2(0.0, 1.0));
+      float d = skyHash(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
+    float cloudFbm(vec2 p) {
+      float v = 0.0;
+      float amp = 0.5;
+      mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+      for (int i = 0; i < 4; i++) {
+        v += amp * skyNoise(p);
+        p = rot * p * 2.06 + vec2(13.1, 7.7);
+        amp *= 0.5;
+      }
+      return v;
+    }
+
+    vec3 evalGoldenSky(vec3 ray, float time, bool withClouds) {
+      vec3 sunDir = normalize(vec3(0.65, 0.24, 0.52));
+      float elev = ray.y;
+      float sunCos = max(dot(ray, sunDir), 0.0);
+
+      vec2 rayXZ = ray.xz;
+      float xzLen = length(rayXZ);
+      vec2 rayDir2 = xzLen > 1e-4 ? (rayXZ / xzLen) : vec2(0.0, 1.0);
+      vec2 sunDir2 = normalize(sunDir.xz);
+      float sunAz = max(dot(rayDir2, sunDir2), 0.0);
+
+      // Golden hour zenith-to-horizon color ramp
+      vec3 zenithCol = vec3(0.068, 0.132, 0.275);
+      vec3 midSkyCol = vec3(0.185, 0.305, 0.468);
+      vec3 coolHorizon = vec3(0.305, 0.325, 0.435);
+      vec3 warmHorizon = vec3(0.955, 0.555, 0.255);
+      vec3 horizonCol = mix(coolHorizon, warmHorizon, pow(sunAz, 1.65) * 0.86 + 0.12);
+
+      float upT = clamp(max(elev, 0.0), 0.0, 1.0);
+      vec3 skyCol = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.26, upT));
+      skyCol = mix(skyCol, zenithCol, smoothstep(0.22, 0.88, upT));
+
+      // Mie atmospheric sun halo & warm horizon glow band
+      skyCol += vec3(1.00, 0.62, 0.28) * pow(sunCos, 5.0) * 0.36;
+      skyCol += vec3(1.00, 0.80, 0.46) * pow(sunCos, 42.0) * 0.52;
+      float sunDisc = smoothstep(0.9984, 0.9995, sunCos) * smoothstep(-0.025, 0.04, elev);
+      skyCol += vec3(1.00, 0.94, 0.80) * sunDisc * 1.45;
+
+      // Drifting backlit golden-hour clouds above horizon
+      if (withClouds && elev > 0.008) {
+        float cloudT = 1.0 / max(elev, 0.042);
+        vec2 cuv = ray.xz * cloudT * 0.42 + vec2(time * 0.007, time * 0.003);
+        float cDensity = cloudFbm(cuv);
+        float cBand = smoothstep(0.01, 0.14, elev) * (1.0 - smoothstep(0.50, 0.94, elev));
+        float cloudMask = smoothstep(0.45, 0.78, cDensity) * cBand * 0.56;
+        vec3 cloudShadow = vec3(0.24, 0.26, 0.38);
+        vec3 cloudLit = vec3(1.00, 0.71, 0.40);
+        vec3 cloudCol = mix(cloudShadow, cloudLit, 0.25 + 0.75 * pow(sunCos, 1.8));
+        skyCol = mix(skyCol, cloudCol, cloudMask);
+      }
+
+      // Luminous misty lower atmosphere when camera looks downward around the diorama
+      if (elev < 0.0) {
+        vec3 deepMist = mix(vec3(0.115, 0.148, 0.245), vec3(0.235, 0.215, 0.285), pow(sunAz, 1.8) * 0.65);
+        float downT = smoothstep(0.0, -0.58, elev);
+        skyCol = mix(horizonCol, deepMist, downT);
+        skyCol += vec3(0.95, 0.58, 0.28) * pow(sunAz, 2.2) * exp(elev * 3.8) * 0.24;
+      }
+
+      // Soft horizon atmospheric scattering belt
+      float horizonGlow = exp(-abs(elev) * 14.0);
+      skyCol += mix(vec3(0.28, 0.36, 0.52), vec3(1.0, 0.68, 0.36), sunAz) * horizonGlow * 0.18;
+
+      return skyCol;
+    }
+  `;
+
+  // ---- Pass 0: Procedural Golden Hour Atmospheric Sky Dome ----
+  const SKY_VS = `#version 300 es
+    out vec2 v_ndc;
+    void main() {
+      vec2 pts[3] = vec2[3](
+        vec2(-1.0, -1.0),
+        vec2( 3.0, -1.0),
+        vec2(-1.0,  3.0)
+      );
+      v_ndc = pts[gl_VertexID];
+      gl_Position = vec4(v_ndc, 0.9999, 1.0);
+    }
+  `;
+
+  const SKY_FS = `#version 300 es
+    precision highp float;
+
+    uniform vec3 u_camForward;
+    uniform vec3 u_camRight;
+    uniform vec3 u_camUp;
+    uniform float u_aspect;
+    uniform float u_tanHalfFov;
+    uniform float u_time;
+
+    in vec2 v_ndc;
+    out vec4 fragColor;
+
+    ${SKY_COLOR_GLSL}
+
+    void main() {
+      vec3 ray = normalize(
+        u_camForward +
+        u_camRight * (v_ndc.x * u_aspect * u_tanHalfFov) +
+        u_camUp * (v_ndc.y * u_tanHalfFov)
+      );
+      fragColor = vec4(clamp(evalGoldenSky(ray, u_time, true), 0.0, 1.0), 1.0);
+    }
+  `;
+
+  // ---- Pass 1: Physical 3D Architectural Base Plate ----
+  const PLATE_VS = `#version 300 es
+    in vec3 a_pos;
+    in vec3 a_nrm;
+
+    uniform mat4 u_vp;
+
+    out vec3 v_pos;
+    out vec3 v_nrm;
+
+    void main() {
+      gl_Position = u_vp * vec4(a_pos, 1.0);
+      v_pos = a_pos;
+      v_nrm = a_nrm;
+    }
+  `;
+
+  const PLATE_FS = `#version 300 es
+    precision highp float;
+
+    uniform vec2 u_dims;
+    uniform vec3 u_camPos;
+    uniform sampler2D u_heatmapTex;
+    uniform float u_showHeatmap;
+    uniform int u_spotCount;
+    uniform vec4 u_spots[6]; // x, z, radius, pulseAlpha
+    uniform vec3 u_basinCol;
+    uniform vec3 u_borderCol;
+
+    in vec3 v_pos;
+    in vec3 v_nrm;
+
+    out vec4 fragColor;
+
+    ${SKY_COLOR_GLSL}
+
+    float gridLine(vec2 p, float stepSize) {
+      vec2 coord = p / stepSize;
+      vec2 deriv = max(fwidth(coord), vec2(1e-5));
+      vec2 grid = abs(fract(coord - 0.5) - 0.5) / (deriv * 0.68);
+      float line = min(grid.x, grid.y);
+      float raw = 1.0 - min(line, 1.0);
+      float pxPerCell = 1.0 / max(deriv.x, deriv.y);
+      float fade = smoothstep(2.0, 6.2, pxPerCell);
+      return raw * fade;
+    }
+
+    void main() {
+      vec3 n = normalize(v_nrm);
+      vec3 lightDir = normalize(vec3(0.58, 0.66, 0.46));
+      float diff = max(dot(n, lightDir), 0.0);
+      vec3 lightTerm = vec3(0.52, 0.56, 0.66) + vec3(1.06, 0.88, 0.68) * (0.64 * diff);
+      float camDist = length(u_camPos - v_pos);
+      vec2 outVec = max(max(-v_pos.xz, v_pos.xz - u_dims), vec2(0.0));
+      float outDist = length(outVec);
+      float insideMask = smoothstep(28.0, 0.0, outDist);
+      vec3 fogSkyCol = clamp(evalGoldenSky(normalize(v_pos - u_camPos), 0.0, false), 0.0, 1.0);
+      float edgeFog = pow(smoothstep(40.0, 1750.0, outDist), 0.85);
+      float distFog = smoothstep(1650.0, 5200.0, camDist) * 0.62
+                    + smoothstep(1300.0, 3800.0, camDist) * (1.0 - insideMask) * 0.35;
+      float fogAmt = clamp(max(edgeFog, distFog), 0.0, 1.0);
+
+      // Top terrain surface vs extruded architectural skirt walls
+      if (n.y > 0.35) {
+        vec2 center = u_dims * 0.5;
+        float radial = length((v_pos.xz - center) / center);
+        float hNorm = clamp((v_pos.y + 24.0) / 86.0, 0.0, 1.0);
+        vec3 valleySlate = vec3(0.036, 0.052, 0.098);
+        vec3 midSlate = vec3(0.062, 0.088, 0.148);
+        vec3 hillSlate = vec3(0.096, 0.132, 0.204);
+        vec3 elevCol = hNorm < 0.5
+          ? mix(valleySlate, midSlate, hNorm * 2.0)
+          : mix(midSlate, hillSlate, (hNorm - 0.5) * 2.0);
+        vec3 baseSlate = mix(elevCol, vec3(0.030, 0.044, 0.086), clamp(radial * 0.55, 0.0, 0.45));
+
+        float edgeDist = min(min(v_pos.x, u_dims.x - v_pos.x), min(v_pos.z, u_dims.y - v_pos.z));
+        float rimGlow = exp(-abs(edgeDist) / 26.0) * 0.06;
+        float gMicro = gridLine(v_pos.xz, 5.0) * insideMask;
+        float gMid = gridLine(v_pos.xz, 20.0) * mix(0.22 * exp(-outDist / 180.0), 1.0, insideMask);
+        float gMajor = gridLine(v_pos.xz, 80.0) * mix(exp(-outDist / 380.0), 1.0, insideMask);
+        float gridEdgeFade = outDist < 1.0 ? smoothstep(0.0, 3.0, edgeDist) : 1.0;
+        float g = max(gMicro * 0.065, max(gMid * 0.105, gMajor * 0.175)) * gridEdgeFade;
+
+        vec3 col = baseSlate * lightTerm
+                 + vec3(0.56, 0.68, 0.74) * rimGlow
+                 + vec3(0.52, 0.72, 0.82) * g;
+
+        // Terrain-wrapped Population Heatmap (gated cleanly to inner diorama bounds)
+        if (u_showHeatmap > 0.5 && outDist < 28.0) {
+          vec4 hm = texture(u_heatmapTex, clamp(v_pos.xz / u_dims, 0.0, 1.0));
+          hm.a *= insideMask;
+          vec3 hmLit = hm.rgb * (vec3(0.62, 0.64, 0.72) + vec3(1.04, 0.90, 0.74) * (0.48 * diff));
+          col = mix(col, hmLit, hm.a * 0.56) + hm.rgb * hm.a * 0.08;
+          col += vec3(0.52, 0.72, 0.82) * g * 0.45;
+        }
+
+        // Terrain-wrapped Hotspot Basin Glows & Soft City Territory Borders (gated inside diorama bounds)
+        if (outDist < 28.0) {
+          float basinScale = mix(1.0, 0.22, u_showHeatmap) * insideMask;
+          for (int i = 0; i < 6; i++) {
+            if (i >= u_spotCount) break;
+            float dist = length(v_pos.xz - u_spots[i].xy);
+            float dBasin = dist / max(1.0, u_spots[i].z);
+            if (dBasin < 1.0) {
+              col += u_basinCol * pow(1.0 - dBasin, 2.2) * u_spots[i].w * basinScale;
+            }
+            float dBord = dist / max(1.0, u_spots[i].z * 1.14);
+            if (dBord < 1.0 && dBord > 0.55) {
+              float r0 = 0.877;
+              float edgeFade = 1.0 - smoothstep(0.93, 1.0, dBord);
+              float softCore = exp(-pow((dBord - r0) / 0.018, 2.0)) * 0.09;
+              float mainBand = exp(-pow((dBord - r0) / 0.042, 2.0)) * 0.17;
+              float mistHalo = exp(-pow((dBord - r0) / 0.095, 2.0)) * 0.08;
+              float innerWash = smoothstep(0.60, r0, dBord) * (1.0 - smoothstep(r0, r0 + 0.06, dBord)) * 0.035;
+              float bAlpha = clamp((softCore + mainBand + mistHalo + innerWash) * edgeFade, 0.0, 1.0) * 0.55 * insideMask;
+              vec3 bCol = mix(u_borderCol, vec3(1.0), softCore * 0.15);
+              col = mix(col, bCol, bAlpha);
+            }
+          }
+        }
+
+        col = mix(col, fogSkyCol, fogAmt);
+        fragColor = vec4(col, 1.0);
+      } else {
+        float depthGrad = clamp((v_pos.y + 68.0) / 130.0, 0.0, 1.0);
+        vec3 wallCol = mix(vec3(0.024, 0.034, 0.072), vec3(0.082, 0.114, 0.186), depthGrad * 0.82);
+        wallCol *= (vec3(0.42, 0.46, 0.56) + vec3(1.04, 0.86, 0.66) * (0.64 * diff));
+        wallCol = mix(wallCol, fogSkyCol, fogAmt);
+        fragColor = vec4(wallCol, 1.0);
+      }
+    }
+  `;
+
+  const TERRAIN_SAMPLE_GLSL = `
+    uniform sampler2D u_heightTex;
+    uniform vec2 u_dims;
+    uniform vec2 u_hGrid;
+    uniform vec2 u_hRange;
+
+    float fetchH(ivec2 ij) {
+      ivec2 c = clamp(ij, ivec2(0), ivec2(u_hGrid) - 1);
+      vec4 t = texelFetch(u_heightTex, c, 0);
+      float hi = floor(t.r * 255.0 + 0.5);
+      float lo = floor(t.g * 255.0 + 0.5);
+      float norm = (hi * 256.0 + lo) / 65535.0;
+      return mix(u_hRange.x, u_hRange.y, norm);
+    }
+
+    float sampleTerrainY(vec2 xz) {
+      vec2 uv = clamp(xz / u_dims, vec2(0.0), vec2(1.0)) * (u_hGrid - vec2(1.0));
+      ivec2 i0 = ivec2(floor(uv));
+      vec2 f = uv - vec2(i0);
+      float h00 = fetchH(i0);
+      float h10 = fetchH(i0 + ivec2(1, 0));
+      float h01 = fetchH(i0 + ivec2(0, 1));
+      float h11 = fetchH(i0 + ivec2(1, 1));
+      return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+    }
+  `;
+
+  // ---- Pass 2: Ground Decals (Basin Pools, Shadows, Pedestal Rings, FX Shockwaves) ----
+  const GROUND_VS = `#version 300 es
+    in vec3 a_pos;
+    in vec2 a_local;
+    in vec3 a_color;
+    in float a_alpha;
+    in float a_kind;
+
+    uniform mat4 u_vp;
+    ${TERRAIN_SAMPLE_GLSL}
+
+    out vec2 v_local;
+    out vec3 v_color;
+    out float v_alpha;
+    out float v_kind;
+
+    void main() {
+      float gy = sampleTerrainY(a_pos.xz);
+      gl_Position = u_vp * vec4(a_pos.x, gy + a_pos.y, a_pos.z, 1.0);
+      v_local = a_local;
+      v_color = a_color;
+      v_alpha = a_alpha;
+      v_kind = a_kind;
+    }
+  `;
+
+  const GROUND_FS = `#version 300 es
+    precision highp float;
+
+    in vec2 v_local;
+    in vec3 v_color;
+    in float v_alpha;
+    in float v_kind;
+
+    out vec4 fragColor;
+
+    void main() {
+      if (v_kind >= 100.0) {
+        float ratio = v_kind - 100.0;
+        float d = length(vec2(max(0.0, abs(v_local.x) - ratio), v_local.y));
+        if (d > 1.0) discard;
+        float fw = max(fwidth(d), 0.02);
+        float pill = 1.0 - smoothstep(0.86 - fw, 0.86 + fw, d);
+        float softGlow = exp(-pow(max(0.0, d - 0.84) / 0.14, 2.0)) * 0.10 * (1.0 - smoothstep(0.92, 1.0, d));
+        float a = (pill * 0.44 + softGlow) * v_alpha;
+        if (a < 0.004) discard;
+        vec3 col = mix(v_color, vec3(1.0), pill * (1.0 - d * 0.65) * 0.14);
+        fragColor = vec4(col, a);
+        return;
+      }
+      if (v_kind >= 10.0) {
+        float ratio = v_kind - 10.0;
+        float d = length(vec2(max(0.0, abs(v_local.x) - ratio), v_local.y));
+        if (d > 1.0) discard;
+        float a = exp(-d * d * 5.0) * (1.0 - smoothstep(0.78, 1.0, d)) * v_alpha;
+        if (a < 0.004) discard;
+        fragColor = vec4(v_color, a);
+        return;
+      }
+      if (v_kind >= 3.5) {
+        float d = length(v_local);
+        if (d > 1.0) discard;
+        float r0 = 0.877;
+        float edgeFade = 1.0 - smoothstep(0.93, 1.0, d);
+        float softCore = exp(-pow((d - r0) / 0.018, 2.0)) * 0.09;
+        float mainBand = exp(-pow((d - r0) / 0.042, 2.0)) * 0.17;
+        float mistHalo = exp(-pow((d - r0) / 0.095, 2.0)) * 0.08;
+        float innerWash = smoothstep(0.60, r0, d) * (1.0 - smoothstep(r0, r0 + 0.06, d)) * 0.035;
+        float alpha = clamp((softCore + mainBand + mistHalo + innerWash) * edgeFade, 0.0, 1.0) * v_alpha;
+        if (alpha < 0.004) discard;
+        vec3 col = mix(v_color, vec3(1.0), softCore * 0.15);
+        fragColor = vec4(col, alpha);
+        return;
+      }
+
+      float d = length(v_local);
+      if (d > 1.0) discard;
+
+      if (v_kind < 0.5) {
+        // Soft radial splat (basin glow / heatmap)
+        float falloff = pow(1.0 - d, 2.2);
+        fragColor = vec4(v_color, falloff * v_alpha);
+        return;
+      }
+      if (v_kind < 1.5) {
+        // Ground contact shadow beneath figurine feet
+        float sh = smoothstep(1.0, 0.15, d);
+        fragColor = vec4(v_color, sh * sh * v_alpha);
+        return;
+      }
+      if (v_kind < 2.5) {
+        // Pedestal ring on base plate (wealth / plague / hero beacon)
+        float ring = exp(-pow((d - 0.80) / 0.09, 2.0));
+        fragColor = vec4(v_color, ring * v_alpha);
+        return;
+      }
+      // Expanding FX shockwave ring on plate
+      float wave = exp(-pow((d - 0.85) / 0.08, 2.0));
+      fragColor = vec4(v_color, wave * v_alpha);
+    }
+  `;
+
+  // ---- Pass 2b: Terrain-Conforming Floor-Painted City Name & Flag Plaques ----
+  const SIGN_VS = `#version 300 es
+    layout(location = 0) in vec2 a_uv;
+
+    uniform mat4 u_vp;
+    uniform vec2 u_center;
+    uniform vec2 u_halfSize;
+    uniform vec2 u_rot; // cos(facing), sin(facing)
+    ${TERRAIN_SAMPLE_GLSL}
+
+    out vec2 v_uv;
+
+    void main() {
+      float lx = (a_uv.x - 0.5) * 2.0 * u_halfSize.x;
+      float lz = (a_uv.y - 0.5) * 2.0 * u_halfSize.y;
+      float wx = u_center.x + lx * u_rot.x + lz * u_rot.y;
+      float wz = u_center.y - lx * u_rot.y + lz * u_rot.x;
+      float gy = sampleTerrainY(vec2(wx, wz));
+      gl_Position = u_vp * vec4(wx, gy + 0.95, wz, 1.0);
+      v_uv = a_uv;
+    }
+  `;
+
+  const SIGN_FS = `#version 300 es
+    precision highp float;
+
+    uniform sampler2D u_signTex;
+
+    in vec2 v_uv;
+
+    out vec4 fragColor;
+
+    void main() {
+      vec4 tex = texture(u_signTex, v_uv);
+      if (tex.a < 0.01) discard;
+      fragColor = tex;
+    }
+  `;
+
+  // ---- Pass 3: 3D Lines (Surface Grid, Trails, Parabolic Family Arcs) ----
+  const LINE_VS = `#version 300 es
+    in vec3 a_pos;
+    in vec4 a_col;
+
+    uniform mat4 u_vp;
+
+    out vec4 v_col;
+
+    void main() {
+      gl_Position = u_vp * vec4(a_pos, 1.0);
+      v_col = a_col;
+    }
+  `;
+
+  const LINE_FS = `#version 300 es
+    precision mediump float;
+    in vec4 v_col;
+    out vec4 fragColor;
+    void main() {
+      fragColor = v_col;
+    }
+  `;
+
+  const WALK_ANIM_GLSL = `
+    void rotYZ(inout vec3 p, inout vec3 n, float pivY, float pivZ, float theta) {
+      if (abs(theta) <= 0.0001) return;
+      float ct = cos(theta);
+      float st = sin(theta);
+      float dy = p.y - pivY;
+      float dz = p.z - pivZ;
+      p.y = pivY + dy * ct + dz * st;
+      p.z = pivZ + dz * ct - dy * st;
+      float ny = n.y;
+      float nz = n.z;
+      n.y = ny * ct + nz * st;
+      n.z = nz * ct - ny * st;
+    }
+
+    void applyWalkPoseIso(inout vec3 pIso, inout vec3 nIso, float rawPart, vec2 walk, float r, float h, out float matPart) {
+      float limbId = floor((rawPart + 0.5) / 10.0);
+      matPart = rawPart - limbId * 10.0;
+      float amp = walk.y;
+      if (amp <= 0.001) return;
+
+      float phase = walk.x;
+      float s = sin(phase);
+      float c = cos(phase);
+
+      // True 2-joint isotropic human locomotion (zero non-uniform aspect shear)
+      if (limbId > 0.5 && limbId < 2.5) {
+        // 1 = Left leg, 2 = Right leg: straight weight-bearing stance, backward knee flexion during swing
+        float legPhase = (limbId < 1.5) ? phase : (phase + 3.14159265);
+        float hipY = 0.41 * h;
+        float kneeY = 0.215 * h;
+        float ankleY = 0.055 * h;
+        float hipTheta = sin(legPhase) * 0.42 * amp;
+        // Swing phase is cos(legPhase) > 0; knee flexes smoothly right after toe-off, peaks before mid-swing, extends before heel strike
+        float swingKnee = max(0.0, cos(legPhase + 0.35));
+        float kneeBend = -pow(swingKnee, 1.35) * 0.60 * amp;
+        // Subtle ankle compensation keeps boot sole level at contact and prevents toe-stubbing during swing/toe-off
+        float ankleBend = -hipTheta * 0.32 - kneeBend * 0.28;
+        float wAnkle = smoothstep(ankleY + 0.025 * h, ankleY - 0.015 * h, pIso.y);
+        rotYZ(pIso, nIso, ankleY, 0.0, ankleBend * wAnkle);
+
+        float wKnee = smoothstep(kneeY + 0.025 * h, kneeY - 0.035 * h, pIso.y);
+        rotYZ(pIso, nIso, kneeY, 0.0, kneeBend * wKnee);
+
+        float wHip = smoothstep(hipY + 0.03 * h, hipY - 0.03 * h, pIso.y);
+        rotYZ(pIso, nIso, hipY, 0.0, hipTheta * wHip);
+      } else if (limbId > 2.5 && limbId < 4.5) {
+        // 3 = Left arm, 4 = Right arm (contraphasic to same-side leg)
+        float armPhase = (limbId < 3.5) ? (phase + 3.14159265) : phase;
+        float shY = 0.625 * h;
+        float elbY = 0.495 * h;
+        float elbBend = (0.14 + max(0.0, sin(armPhase)) * 0.30) * amp;
+        float wElb = smoothstep(elbY + 0.025 * h, elbY - 0.025 * h, pIso.y);
+        rotYZ(pIso, nIso, elbY, 0.015 * r, elbBend * wElb);
+
+        float armTheta = sin(armPhase) * 0.32 * amp;
+        float wSh = smoothstep(shY + 0.03 * h, shY - 0.03 * h, pIso.y);
+        rotYZ(pIso, nIso, shY, 0.0, armTheta * wSh);
+      } else if (limbId < 0.5 && matPart < 0.5 && pIso.y < 0.38 * h) {
+        // Flowing female skirt hem stride sway synced to underlying legs
+        float hemW = 1.0 - pIso.y / (0.38 * h);
+        float sideSign = (pIso.x < 0.0) ? 1.0 : -1.0;
+        pIso.z += s * 0.09 * h * amp * hemW * hemW * sideSign;
+      }
+
+      // Upper-torso & shoulder counter-twist around vertical Y
+      float twistMask = (limbId < 0.5)
+        ? smoothstep(0.42 * h, 0.66 * h, pIso.y) * (1.0 - smoothstep(0.70 * h, 0.80 * h, pIso.y))
+        : (limbId > 2.5 ? 0.85 : 0.0);
+      float yawT = s * 0.095 * amp * twistMask;
+      if (abs(yawT) > 0.0001) {
+        float cw = cos(yawT);
+        float sw = sin(yawT);
+        float tx = pIso.x;
+        float tz = pIso.z;
+        pIso.x = tx * cw - tz * sw;
+        pIso.z = tx * sw + tz * cw;
+        float nx = nIso.x;
+        float nz = nIso.z;
+        nIso.x = nx * cw - nz * sw;
+        nIso.z = nx * sw + nz * cw;
+      }
+
+      // Inverted-pendulum vertical bob: grounded at mid-stance (cos=1 -> 0), drops cleanly at double-support contact (cos=-1 -> -0.034*h)
+      pIso.y += (cos(2.0 * phase) - 1.0) * 0.017 * h * amp;
+      if (limbId > 0.5 && limbId < 2.5) {
+        pIso.y = max(0.0, pIso.y);
+      }
+      // Subtle lateral weight transfer OVER the supporting stance leg & gentle forward lean
+      pIso.x += c * 0.011 * h * amp * smoothstep(0.14 * h, 0.56 * h, pIso.y);
+      pIso.z += max(0.0, pIso.y - 0.42 * h) * 0.048 * amp;
+    }
+  `;
+
+  // ---- Pass 4: Hardware-Instanced 3D Multi-Part Sculpted Figurines ----
+  const FIG_VS = `#version 300 es
+    layout(location = 0) in vec3 a_pos;
+    layout(location = 1) in vec3 a_nrm;
+    layout(location = 2) in float a_part;
+
+    layout(location = 3) in vec4 a_iPos;   // x, z, radius, height
+    layout(location = 4) in vec4 a_iColor; // r, g, b, health
+    layout(location = 5) in vec4 a_iMeta;  // yOffset, selectedOrSoulFlag, facing, infectedOrNegGhostAlpha
+    layout(location = 6) in vec2 a_iWalk;  // walkPhase, walkAmp
+
+    uniform mat4 u_vp;
+
+    out vec3 v_worldPos;
+    out vec3 v_nrm;
+    out vec3 v_color;
+    out float v_health;
+    out float v_sel;
+    out float v_inf;
+    out float v_partY;
+    out float v_part;
+
+    ${WALK_ANIM_GLSL}
+
+    void main() {
+      float r = a_iPos.z;
+      float h = a_iPos.w;
+      vec3 pIso = vec3(a_pos.x * r, a_pos.y * h, a_pos.z * r);
+      vec3 nIso = normalize(vec3(a_nrm.x / max(1.0, r), a_nrm.y / max(1.0, h), a_nrm.z / max(1.0, r)));
+      float matPart = a_part;
+      applyWalkPoseIso(pIso, nIso, a_part, a_iWalk, r, h, matPart);
+
+      // Rotate around vertical Y axis by citizen walking direction
+      float ang = a_iMeta.z;
+      float ca = cos(ang);
+      float sa = sin(ang);
+      vec3 rotPos = vec3(
+        pIso.x * ca + pIso.z * sa,
+        pIso.y,
+        -pIso.x * sa + pIso.z * ca
+      );
+      vec3 rotNrm = normalize(vec3(
+        nIso.x * ca + nIso.z * sa,
+        nIso.y,
+        -nIso.x * sa + nIso.z * ca
+      ));
+
+      vec3 worldPos = vec3(a_iPos.x + rotPos.x, a_iMeta.x + rotPos.y, a_iPos.y + rotPos.z);
+
+      gl_Position = u_vp * vec4(worldPos, 1.0);
+      v_worldPos = worldPos;
+      v_nrm = rotNrm;
+      v_color = a_iColor.rgb;
+      v_health = a_iColor.a;
+      v_sel = a_iMeta.y;
+      v_inf = a_iMeta.w;
+      v_partY = pIso.y / max(1.0, h);
+      v_part = matPart;
+    }
+  `;
+
+  const FIG_FS = `#version 300 es
+    precision highp float;
+
+    uniform vec3 u_camPos;
+
+    in vec3 v_worldPos;
+    in vec3 v_nrm;
+    in vec3 v_color;
+    in float v_health;
+    in float v_sel;
+    in float v_inf;
+    in float v_partY;
+    in float v_part;
+
+    out vec4 fragColor;
+
+    void main() {
+      vec3 N = normalize(v_nrm);
+      vec3 V = normalize(u_camPos - v_worldPos);
+
+      // Multi-part material tinting: 0 = garment, 1 = skin/head/arms, 2 = trousers/shoes/hair
+      vec3 baseCol = v_color;
+      if (v_part > 1.5) {
+        baseCol = mix(v_color * 0.42, vec3(0.13, 0.16, 0.23), 0.52);
+      } else if (v_part > 0.5) {
+        baseCol = mix(v_color, vec3(0.95, 0.89, 0.82), 0.52);
+      }
+
+      // Golden Hour 2-point lighting: warm low sun key + cool twilight sky fill
+      vec3 L1 = normalize(vec3(0.58, 0.66, 0.46));
+      vec3 L2 = normalize(vec3(-0.65, 0.42, -0.55));
+      float diff1 = max(dot(N, L1), 0.0);
+      float diff2 = max(dot(N, L2), 0.0);
+
+      vec3 H = normalize(L1 + V);
+      float spec = pow(max(dot(N, H), 0.0), 28.0);
+      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+
+      float ao = mix(0.66, 1.0, smoothstep(0.0, 0.25, v_partY));
+      float vitality = 0.68 + 0.32 * v_health;
+
+      vec3 col = baseCol * vitality * ao * (vec3(0.34, 0.36, 0.44) + vec3(1.06, 0.88, 0.68) * (0.64 * diff1) + vec3(0.62, 0.76, 1.00) * (0.28 * diff2));
+      col += vec3(1.0, 0.90, 0.72) * spec * 0.34;
+      col += mix(baseCol, vec3(1.0, 0.88, 0.72), 0.36) * fresnel * 0.38;
+
+      if (v_inf > 0.01) {
+        col = mix(col, vec3(0.85, 0.32, 0.28), clamp(v_inf * 0.65, 0.0, 0.75) * (0.4 + 0.6 * fresnel));
+      }
+
+      if (v_sel > 0.5 && v_sel < 1.5) {
+        col += vec3(0.22, 0.26, 0.30) + vec3(0.95, 0.98, 1.0) * fresnel * 0.85;
+      }
+
+      if (v_inf < -0.00001 || (v_sel > 1.5 && v_inf <= 0.0)) {
+        float gAlpha = clamp(-v_inf, 0.0, 1.0);
+        if (gAlpha < 0.002 && v_sel < 3.5) discard;
+        if (v_sel > 3.5) {
+          vec3 lum = baseCol * (0.64 + 0.56 * diff1 + 0.24 * diff2)
+                   + mix(baseCol, vec3(1.0), 0.65) * (spec * 0.55 + fresnel * 0.68);
+          fragColor = vec4(lum, 1.0);
+        } else if (v_sel > 2.5) {
+          vec3 joyCol = mix(baseCol, vec3(1.0, 0.92, 0.62), 0.68);
+          vec3 lum = joyCol * (0.72 + 0.45 * diff1) + vec3(1.0, 0.88, 0.44) * (0.50 + 0.95 * fresnel);
+          fragColor = vec4(lum, gAlpha * (0.48 + 0.52 * fresnel));
+        } else if (v_sel > 1.5) {
+          vec3 soulCol = mix(baseCol, vec3(0.84, 0.96, 1.0), 0.72);
+          vec3 lum = soulCol * (0.65 + 0.45 * diff1) + vec3(0.90, 0.98, 1.0) * (0.45 + 0.95 * fresnel);
+          fragColor = vec4(lum, gAlpha * (0.42 + 0.58 * fresnel));
+        } else {
+          vec3 fadeCol = mix(col, vec3(0.72, 0.78, 0.88), 0.38) + vec3(0.75, 0.88, 1.0) * fresnel * 0.30;
+          fragColor = vec4(fadeCol, gAlpha);
+        }
+        return;
+      }
+
+      float figHaze = smoothstep(2800.0, 8600.0, length(u_camPos - v_worldPos)) * 0.28;
+      col = mix(col, vec3(0.24, 0.25, 0.34), figHaze);
+      fragColor = vec4(col, 1.0);
+    }
+  `;
+
+  // ---- Pass 4a: Planar Projected Silhouette Shadows (Stencil-Guarded) ----
+  const SHADOW_VS = `#version 300 es
+    layout(location = 0) in vec3 a_pos;
+    layout(location = 2) in float a_part;
+    layout(location = 3) in vec4 a_iPos;
+    layout(location = 5) in vec4 a_iMeta;
+    layout(location = 6) in vec2 a_iWalk;
+
+    uniform mat4 u_vp;
+    ${TERRAIN_SAMPLE_GLSL}
+    ${WALK_ANIM_GLSL}
+
+    out vec2 v_xz;
+    out float v_h;
+
+    void main() {
+      float r = a_iPos.z;
+      float h = a_iPos.w;
+      vec3 pIso = vec3(a_pos.x * r, a_pos.y * h, a_pos.z * r);
+      vec3 dummyNrm = vec3(0.0, 1.0, 0.0);
+      float dummyMat = 0.0;
+      applyWalkPoseIso(pIso, dummyNrm, a_part, a_iWalk, r, h, dummyMat);
+
+      float ang = a_iMeta.z;
+      float ca = cos(ang);
+      float sa = sin(ang);
+      vec3 rotPos = vec3(
+        pIso.x * ca + pIso.z * sa,
+        pIso.y,
+        -pIso.x * sa + pIso.z * ca
+      );
+      float objGroundY = sampleTerrainY(a_iPos.xy);
+      float sy = max(0.0, (a_iMeta.x + rotPos.y) - objGroundY);
+      vec2 projXZ = vec2(
+        a_iPos.x + rotPos.x - sy * 0.78,
+        a_iPos.y + rotPos.z - sy * 0.60
+      );
+      float shY = sampleTerrainY(projXZ) + 1.05;
+      gl_Position = u_vp * vec4(projXZ.x, shY, projXZ.y, 1.0);
+      v_xz = projXZ;
+      v_h = pIso.y / max(1.0, h);
+    }
+  `;
+
+  const SHADOW_FS = `#version 300 es
+    precision highp float;
+
+    uniform vec2 u_dims;
+
+    in vec2 v_xz;
+    in float v_h;
+
+    out vec4 fragColor;
+
+    void main() {
+      if (v_xz.x < 0.0 || v_xz.x > u_dims.x || v_xz.y < 0.0 || v_xz.y > u_dims.y) discard;
+      float alpha = mix(0.46, 0.20, smoothstep(0.0, 1.0, v_h));
+      fragColor = vec4(0.025, 0.038, 0.085, alpha);
+    }
+  `;
+
+  // ---- Pass 4c: 3D Civic City Halls & Rooftop Sacred Finials ----
+  const HALL_VS = `#version 300 es
+    layout(location = 0) in vec3 a_pos;
+    layout(location = 1) in vec3 a_nrm;
+    layout(location = 2) in float a_part;
+
+    layout(location = 3) in vec4 a_iPos;   // x, z, radius, height
+    layout(location = 4) in vec4 a_iColor; // unused
+    layout(location = 5) in vec4 a_iMeta;  // yOffset, unused, facing, unused
+
+    uniform mat4 u_vp;
+
+    out vec3 v_worldPos;
+    out vec3 v_nrm;
+    out float v_partY;
+    out float v_part;
+
+    void main() {
+      float ang = a_iMeta.z;
+      float ca = cos(ang);
+      float sa = sin(ang);
+      vec3 rotPos = vec3(
+        a_pos.x * ca + a_pos.z * sa,
+        a_pos.y,
+        -a_pos.x * sa + a_pos.z * ca
+      );
+      vec3 rotNrm = normalize(vec3(
+        a_nrm.x * ca + a_nrm.z * sa,
+        a_nrm.y,
+        -a_nrm.x * sa + a_nrm.z * ca
+      ));
+
+      float r = a_iPos.z;
+      float h = a_iPos.w;
+      vec3 worldPos = vec3(a_iPos.x + rotPos.x * r, a_iMeta.x + rotPos.y * h, a_iPos.y + rotPos.z * r);
+
+      gl_Position = u_vp * vec4(worldPos, 1.0);
+      v_worldPos = worldPos;
+      v_nrm = rotNrm;
+      v_partY = a_pos.y;
+      v_part = a_part;
+    }
+  `;
+
+  const HALL_FS = `#version 300 es
+    precision highp float;
+
+    uniform vec3 u_camPos;
+    uniform vec3 u_polCol;
+    uniform vec3 u_faithCol;
+    uniform float u_time;
+
+    in vec3 v_worldPos;
+    in vec3 v_nrm;
+    in float v_partY;
+    in float v_part;
+
+    out vec4 fragColor;
+
+    void main() {
+      vec3 N = normalize(v_nrm);
+      vec3 V = normalize(u_camPos - v_worldPos);
+
+      vec3 L1 = normalize(vec3(0.58, 0.66, 0.46));
+      vec3 L2 = normalize(vec3(-0.65, 0.42, -0.55));
+      float diff1 = max(dot(N, L1), 0.0);
+      float diff2 = max(dot(N, L2), 0.0);
+
+      vec3 H = normalize(L1 + V);
+      float spec = pow(max(dot(N, H), 0.0), 32.0);
+      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4);
+      float ao = mix(0.68, 1.0, smoothstep(0.0, 0.35, v_partY));
+      float hallHaze = smoothstep(2800.0, 8600.0, length(u_camPos - v_worldPos)) * 0.30;
+      vec3 hazeCol = vec3(0.24, 0.25, 0.34);
+
+      if (v_part > 2.5 && v_part < 3.5) {
+        // Sacred luminous leaded stained-glass windows & beacon lanterns driven by major Faith
+        float pulse = 0.90 + 0.10 * sin(u_time * 2.1 + v_worldPos.x * 0.015 + v_worldPos.z * 0.015);
+        float leadY = smoothstep(0.06, 0.18, abs(fract(v_partY * 18.0) - 0.5));
+        float leadXZ = smoothstep(0.05, 0.15, abs(fract((v_worldPos.x + v_worldPos.z) * 0.115) - 0.5));
+        float tracery = 0.62 + 0.38 * leadY * leadXZ;
+        float coreWarm = smoothstep(0.0, 0.45, leadY * leadXZ) * 0.22;
+        vec3 glowCol = mix(u_faithCol, vec3(1.0, 0.96, 0.86), 0.28 + coreWarm);
+        vec3 col = glowCol * (0.90 + 0.24 * diff1) * pulse * tracery + glowCol * fresnel * 0.44;
+        fragColor = vec4(mix(col, hazeCol, hallHaze * 0.6), 1.0);
+        return;
+      }
+
+      if (v_part >= 4.5) {
+        // Gilded Bronze / Brass architectural capitals, cornices, dome ribs & finials
+        vec3 brassCol = mix(vec3(0.88, 0.73, 0.42), u_faithCol, 0.18);
+        float brassSpec = pow(max(dot(N, H), 0.0), 42.0);
+        vec3 col = brassCol * ao * (vec3(0.44, 0.45, 0.52) + vec3(1.08, 0.90, 0.68) * (0.68 * diff1) + vec3(0.62, 0.76, 1.0) * (0.28 * diff2))
+                 + vec3(1.0, 0.92, 0.72) * brassSpec * 0.80
+                 + mix(brassCol, vec3(1.0, 0.92, 0.76), 0.4) * fresnel * 0.44;
+        fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
+        return;
+      }
+
+      if (v_part >= 3.5) {
+        // Sacred sculpted rooftop Crown Finial
+        vec3 finCol = mix(u_faithCol, vec3(1.0, 0.98, 0.90), 0.24);
+        vec3 col = finCol * (vec3(0.58, 0.58, 0.66) + vec3(1.06, 0.88, 0.68) * (0.60 * diff1) + vec3(0.62, 0.76, 1.0) * (0.24 * diff2))
+                 + vec3(1.0, 0.92, 0.76) * spec * 0.65
+                 + mix(finCol, vec3(1.0, 0.94, 0.84), 0.45) * fresnel * 0.62;
+        fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
+        return;
+      }
+
+      vec3 baseCol;
+      float specAmt = 0.26;
+      if (v_part > 1.5) {
+        // Dark structural slate plinth, mullions & trim
+        baseCol = mix(vec3(0.12, 0.16, 0.23), u_polCol, 0.20);
+        specAmt = 0.18;
+      } else if (v_part > 0.5) {
+        // Bold Political civic dome, spire, roof & heraldry with crisp standing-seam ribs
+        float seamWave = sin(v_worldPos.x * 0.42 + v_worldPos.z * 0.42);
+        float seam = 0.91 + 0.09 * pow(max(0.0, seamWave * 0.5 + 0.5), 2.2);
+        baseCol = u_polCol * seam;
+        specAmt = 0.54;
+      } else {
+        // Staggered cut-stone ashlar limestone courses with subtle mortar joints & per-block variation
+        float courseY = v_partY * 22.0;
+        float rowIdx = floor(courseY);
+        float mortarY = smoothstep(0.04, 0.14, fract(courseY));
+        float blockX = (v_worldPos.x + v_worldPos.z) * 0.12 + mod(rowIdx, 2.0) * 0.5;
+        float mortarX = smoothstep(0.03, 0.11, fract(blockX));
+        float blockTint = 0.94 + 0.06 * sin(rowIdx * 3.7 + floor(blockX) * 5.3);
+        float ashlar = (0.88 + 0.12 * mortarY * mortarX) * blockTint;
+        baseCol = mix(vec3(0.79, 0.82, 0.86), u_polCol, 0.17) * ashlar;
+        specAmt = 0.26;
+      }
+
+      vec3 col = baseCol * ao * (vec3(0.36, 0.38, 0.46) + vec3(1.06, 0.88, 0.68) * (0.66 * diff1) + vec3(0.62, 0.76, 1.0) * (0.26 * diff2));
+      col += vec3(1.0, 0.91, 0.74) * spec * specAmt;
+      col += mix(baseCol, vec3(1.0, 0.90, 0.76), 0.30) * fresnel * 0.26;
+      fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
+    }
+  `;
+
+  function createMeshBuilder() {
+    return { verts: [], indices: [] };
+  }
+
+  function pushMeshVert(mb, px, py, pz, nx, ny, nz, part) {
+    const idx = mb.verts.length / 7;
+    mb.verts.push(px, py, pz, nx, ny, nz, part);
+    return idx;
+  }
+
+  function addEllipsoid(mb, cx, cy, cz, rx, ry, rz, segU, segV, part) {
+    const base = mb.verts.length / 7;
+    const cols = segU + 1;
+    for (let v = 0; v <= segV; v++) {
+      const phi = (v / segV) * Math.PI;
+      const sp = Math.sin(phi);
+      const cp = Math.cos(phi);
+      for (let u = 0; u <= segU; u++) {
+        const th = (u / segU) * Math.PI * 2;
+        const ct = Math.cos(th);
+        const st = Math.sin(th);
+        const lx = sp * ct;
+        const ly = -cp;
+        const lz = sp * st;
+        let nx = lx / Math.max(1e-4, rx);
+        let ny = ly / Math.max(1e-4, ry);
+        let nz = lz / Math.max(1e-4, rz);
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        nx /= nLen; ny /= nLen; nz /= nLen;
+        pushMeshVert(mb, cx + lx * rx, cy + ly * ry, cz + lz * rz, nx, ny, nz, part);
+      }
+    }
+    for (let v = 0; v < segV; v++) {
+      for (let u = 0; u < segU; u++) {
+        const a = base + v * cols + u;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        mb.indices.push(a, b, d, a, d, c);
+      }
+    }
+
+  }
+
+  function addLathe(mb, rings, seg, ox, oz, part) {
+    const base = mb.verts.length / 7;
+    const cols = seg + 1;
+    const rCount = rings.length;
+    for (let rIdx = 0; rIdx < rCount; rIdx++) {
+      const prev = rings[Math.max(0, rIdx - 1)];
+      const cur = rings[rIdx];
+      const next = rings[Math.min(rCount - 1, rIdx + 1)];
+      const dy = next[0] - prev[0];
+      const dr = (next[1] + next[2]) * 0.5 - (prev[1] + prev[2]) * 0.5;
+      let ny = -dr;
+      let nr = dy;
+      if (rIdx === 0) { ny = -1; nr = 0; }
+      else if (rIdx === rCount - 1) { ny = 1; nr = 0; }
+      const nLen = Math.hypot(nr, ny) || 1;
+      ny /= nLen;
+      nr /= nLen;
+
+      for (let s = 0; s <= seg; s++) {
+        const th = (s / seg) * Math.PI * 2;
+        const ct = Math.cos(th);
+        const st = Math.sin(th);
+        const nrx = nr * ct * (cur[2] / Math.max(1e-4, cur[1]));
+        const nrz = nr * st;
+        const nl = Math.hypot(nrx, ny, nrz) || 1;
+        pushMeshVert(
+          mb,
+          ox + cur[1] * ct,
+          cur[0],
+          oz + cur[2] * st,
+          nrx / nl,
+          ny / nl,
+          nrz / nl,
+          part
+        );
+      }
+    }
+    for (let rIdx = 0; rIdx < rCount - 1; rIdx++) {
+      for (let s = 0; s < seg; s++) {
+        const a = base + rIdx * cols + s;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        mb.indices.push(a, b, d, a, d, c);
+      }
+    }
+
+  }
+
+  function addCapsule(mb, x0, y0, z0, x1, y1, z1, r0, r1, seg, part) {
+    const Y_SCALE = 3.45;
+    const Y0 = y0 * Y_SCALE;
+    const Y1 = y1 * Y_SCALE;
+    const ax = x1 - x0;
+    const ay = Y1 - Y0;
+    const az = z1 - z0;
+    const len = Math.hypot(ax, ay, az) || 1;
+    const dx = ax / len;
+    const dy = ay / len;
+    const dz = az / len;
+
+    // Build orthonormal tangent frame (u, v, axis) in isotropic space
+    const refX = Math.abs(dy) > 0.9 ? 1 : 0;
+    const refY = Math.abs(dy) > 0.9 ? 0 : 1;
+    let ux = refY * dz - 0 * dy;
+    let uy = 0 * dx - refX * dz;
+    let uz = refX * dy - refY * dx;
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    ux /= uLen; uy /= uLen; uz /= uLen;
+    const vx = dy * uz - dz * uy;
+    const vy = dz * ux - dx * uz;
+    const vz = dx * uy - dy * ux;
+
+    const base = mb.verts.length / 7;
+    const cols = seg + 1;
+    const slope = (r0 - r1) / len;
+
+    let c0x = -dx, c0y = -dy * Y_SCALE, c0z = -dz;
+    const c0l = Math.hypot(c0x, c0y, c0z) || 1;
+    c0x /= c0l; c0y /= c0l; c0z /= c0l;
+
+    let c1x = dx, c1y = dy * Y_SCALE, c1z = dz;
+    const c1l = Math.hypot(c1x, c1y, c1z) || 1;
+    c1x /= c1l; c1y /= c1l; c1z /= c1l;
+
+    // Ring 0: bottom cap center, Ring 1: bottom rim, Ring 2: top rim, Ring 3: top cap center
+    for (let s = 0; s <= seg; s++) {
+      pushMeshVert(mb, x0, y0, z0, c0x, c0y, c0z, part);
+    }
+    for (let s = 0; s <= seg; s++) {
+      const th = (s / seg) * Math.PI * 2;
+      const ct = Math.cos(th);
+      const st = Math.sin(th);
+      const rx = ux * ct + vx * st;
+      const ry = uy * ct + vy * st;
+      const rz = uz * ct + vz * st;
+      const nx = rx + dx * slope;
+      const ny = (ry + dy * slope) * Y_SCALE;
+      const nz = rz + dz * slope;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      pushMeshVert(mb, x0 + rx * r0, (Y0 + ry * r0) / Y_SCALE, z0 + rz * r0, nx / nl, ny / nl, nz / nl, part);
+    }
+    for (let s = 0; s <= seg; s++) {
+      const th = (s / seg) * Math.PI * 2;
+      const ct = Math.cos(th);
+      const st = Math.sin(th);
+      const rx = ux * ct + vx * st;
+      const ry = uy * ct + vy * st;
+      const rz = uz * ct + vz * st;
+      const nx = rx + dx * slope;
+      const ny = (ry + dy * slope) * Y_SCALE;
+      const nz = rz + dz * slope;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      pushMeshVert(mb, x1 + rx * r1, (Y1 + ry * r1) / Y_SCALE, z1 + rz * r1, nx / nl, ny / nl, nz / nl, part);
+    }
+    for (let s = 0; s <= seg; s++) {
+      pushMeshVert(mb, x1, y1, z1, c1x, c1y, c1z, part);
+    }
+
+    for (let ring = 0; ring < 3; ring++) {
+      for (let s = 0; s < seg; s++) {
+        const a = base + ring * cols + s;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        mb.indices.push(a, b, d, a, d, c);
+      }
+    }
+
+  }
+
+  function finalizeMesh(mb) {
+    return {
+      vertices: new Float32Array(mb.verts),
+      indices: new Uint16Array(mb.indices),
+      indexCount: mb.indices.length
+    };
+  }
+
+  function addQuadOutward(mb, p0, p1, p2, p3, nx, ny, nz, part) {
+    const base = mb.verts.length / 7;
+    pushMeshVert(mb, p0[0], p0[1], p0[2], nx, ny, nz, part);
+    pushMeshVert(mb, p1[0], p1[1], p1[2], nx, ny, nz, part);
+    pushMeshVert(mb, p2[0], p2[1], p2[2], nx, ny, nz, part);
+    pushMeshVert(mb, p3[0], p3[1], p3[2], nx, ny, nz, part);
+    mb.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  function addBox(mb, cx, cy, cz, sx, sy, sz, part) {
+    const x0 = cx - sx * 0.5, x1 = cx + sx * 0.5;
+    const y0 = cy - sy * 0.5, y1 = cy + sy * 0.5;
+    const z0 = cz - sz * 0.5, z1 = cz + sz * 0.5;
+    addQuadOutward(mb, [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], 1, 0, 0, part);
+    addQuadOutward(mb, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, part);
+    addQuadOutward(mb, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], 0, 1, 0, part);
+    addQuadOutward(mb, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, part);
+    addQuadOutward(mb, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, part);
+    addQuadOutward(mb, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1, part);
+  }
+
+  function addPrism(mb, cx, y0, y1, cz, rBot, rTop, sides, rotOff, part) {
+    const dy = y1 - y0;
+    const midY = (y0 + y1) * 0.5;
+    for (let i = 0; i < sides; i++) {
+      const a0 = rotOff + (i / sides) * Math.PI * 2;
+      const a1 = rotOff + ((i + 1) / sides) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0);
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const bx0 = cx + c0 * rBot, bz0 = cz + s0 * rBot;
+      const bx1 = cx + c1 * rBot, bz1 = cz + s1 * rBot;
+      const tx0 = cx + c0 * rTop, tz0 = cz + s0 * rTop;
+      const tx1 = cx + c1 * rTop, tz1 = cz + s1 * rTop;
+
+      const midA = (a0 + a1) * 0.5;
+      const radialX = Math.cos(midA);
+      const radialZ = Math.sin(midA);
+      const dr = rBot - rTop;
+      const edgeLen = Math.hypot(dr, dy) || 1;
+      const nHoriz = dy / edgeLen;
+      const nVert = dr / edgeLen;
+      const nx = radialX * nHoriz;
+      const ny = nVert;
+      const nz = radialZ * nHoriz;
+
+      if (rTop > 1e-4) {
+        addQuadOutward(mb, [bx1, y0, bz1], [bx0, y0, bz0], [tx0, y1, tz0], [tx1, y1, tz1], nx, ny, nz, part);
+      } else {
+        const base = mb.verts.length / 7;
+        pushMeshVert(mb, bx1, y0, bz1, nx, ny, nz, part);
+        pushMeshVert(mb, bx0, y0, bz0, nx, ny, nz, part);
+        pushMeshVert(mb, cx, y1, cz, nx, ny, nz, part);
+        mb.indices.push(base, base + 1, base + 2);
+      }
+    }
+
+    if (rTop > 1e-4) {
+      const topCenter = pushMeshVert(mb, cx, y1, cz, 0, 1, 0, part);
+      const ringBase = mb.verts.length / 7;
+      for (let i = 0; i < sides; i++) {
+        const a = rotOff + (i / sides) * Math.PI * 2;
+        pushMeshVert(mb, cx + Math.cos(a) * rTop, y1, cz + Math.sin(a) * rTop, 0, 1, 0, part);
+      }
+      for (let i = 0; i < sides; i++) {
+        mb.indices.push(topCenter, ringBase + ((i + 1) % sides), ringBase + i);
+      }
+    }
+    if (rBot > 1e-4) {
+      const botCenter = pushMeshVert(mb, cx, y0, cz, 0, -1, 0, part);
+      const ringBase = mb.verts.length / 7;
+      for (let i = 0; i < sides; i++) {
+        const a = rotOff + (i / sides) * Math.PI * 2;
+        pushMeshVert(mb, cx + Math.cos(a) * rBot, y0, cz + Math.sin(a) * rBot, 0, -1, 0, part);
+      }
+      for (let i = 0; i < sides; i++) {
+        mb.indices.push(botCenter, ringBase + i, ringBase + ((i + 1) % sides));
+      }
+    }
+  }
+
+  function addGableRoof(mb, cx, y0, cz, sx, sy, sz, ridgeAlongZ, part) {
+    const hx = sx * 0.5;
+    const hz = sz * 0.5;
+    const y1 = y0 + sy;
+    if (ridgeAlongZ) {
+      const nLen = Math.hypot(sy, hx) || 1;
+      const nx = sy / nLen;
+      const ny = hx / nLen;
+      // Right (+X) and Left (-X) sloped roofs
+      addQuadOutward(mb, [cx + hx, y0, cz + hz], [cx + hx, y0, cz - hz], [cx, y1, cz - hz], [cx, y1, cz + hz], nx, ny, 0, part);
+      addQuadOutward(mb, [cx - hx, y0, cz - hz], [cx - hx, y0, cz + hz], [cx, y1, cz + hz], [cx, y1, cz - hz], -nx, ny, 0, part);
+      // Front (+Z) and Back (-Z) gable triangles
+      let b = mb.verts.length / 7;
+      pushMeshVert(mb, cx - hx, y0, cz + hz, 0, 0, 1, part);
+      pushMeshVert(mb, cx + hx, y0, cz + hz, 0, 0, 1, part);
+      pushMeshVert(mb, cx, y1, cz + hz, 0, 0, 1, part);
+      mb.indices.push(b, b + 1, b + 2);
+
+      b = mb.verts.length / 7;
+      pushMeshVert(mb, cx + hx, y0, cz - hz, 0, 0, -1, part);
+      pushMeshVert(mb, cx - hx, y0, cz - hz, 0, 0, -1, part);
+      pushMeshVert(mb, cx, y1, cz - hz, 0, 0, -1, part);
+      mb.indices.push(b, b + 1, b + 2);
+    } else {
+      const nLen = Math.hypot(sy, hz) || 1;
+      const nz = sy / nLen;
+      const ny = hz / nLen;
+      addQuadOutward(mb, [cx - hx, y0, cz + hz], [cx + hx, y0, cz + hz], [cx + hx, y1, cz], [cx - hx, y1, cz], 0, ny, nz, part);
+      addQuadOutward(mb, [cx + hx, y0, cz - hz], [cx - hx, y0, cz - hz], [cx - hx, y1, cz], [cx + hx, y1, cz], 0, ny, -nz, part);
+      let b = mb.verts.length / 7;
+      pushMeshVert(mb, cx + hx, y0, cz + hz, 1, 0, 0, part);
+      pushMeshVert(mb, cx + hx, y0, cz - hz, 1, 0, 0, part);
+      pushMeshVert(mb, cx + hx, y1, cz, 1, 0, 0, part);
+      mb.indices.push(b, b + 1, b + 2);
+
+      b = mb.verts.length / 7;
+      pushMeshVert(mb, cx - hx, y0, cz - hz, -1, 0, 0, part);
+      pushMeshVert(mb, cx - hx, y0, cz + hz, -1, 0, 0, part);
+      pushMeshVert(mb, cx - hx, y1, cz, -1, 0, 0, part);
+      mb.indices.push(b, b + 1, b + 2);
+    }
+    addQuadOutward(mb, [cx - hx, y0, cz - hz], [cx + hx, y0, cz - hz], [cx + hx, y0, cz + hz], [cx - hx, y0, cz + hz], 0, -1, 0, part);
+  }
+
+  function addIsoCapsule(mb, x0, y0, z0, x1, y1, z1, r0, r1, seg, part) {
+    const ax = x1 - x0;
+    const ay = y1 - y0;
+    const az = z1 - z0;
+    const len = Math.hypot(ax, ay, az) || 1;
+    const dx = ax / len;
+    const dy = ay / len;
+    const dz = az / len;
+    const refX = Math.abs(dy) > 0.9 ? 1 : 0;
+    const refY = Math.abs(dy) > 0.9 ? 0 : 1;
+    let ux = refY * dz;
+    let uy = -refX * dz;
+    let uz = refX * dy - refY * dx;
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    ux /= uLen; uy /= uLen; uz /= uLen;
+    const vx = dy * uz - dz * uy;
+    const vy = dz * ux - dx * uz;
+    const vz = dx * uy - dy * ux;
+
+    const ringCount = 5;
+    const cols = seg + 1;
+    const base = mb.verts.length / 7;
+    for (let r = 0; r < ringCount; r++) {
+      let t = r / (ringCount - 1);
+      let capOff = 0;
+      let rad = r0 * (1 - t) + r1 * t;
+      if (r === 0) { capOff = -r0 * 0.55; rad = r0 * 0.35; }
+      else if (r === ringCount - 1) { capOff = r1 * 0.55; rad = r1 * 0.35; }
+      const px = x0 + ax * t + dx * capOff;
+      const py = y0 + ay * t + dy * capOff;
+      const pz = z0 + az * t + dz * capOff;
+      const capAxial = r === 0 ? -0.75 : (r === ringCount - 1 ? 0.75 : 0);
+      for (let s = 0; s <= seg; s++) {
+        const th = (s / seg) * Math.PI * 2;
+        const ct = Math.cos(th);
+        const st = Math.sin(th);
+        const offX = ux * ct + vx * st;
+        const offY = uy * ct + vy * st;
+        const offZ = uz * ct + vz * st;
+        let nx = offX + dx * capAxial;
+        let ny = offY + dy * capAxial;
+        let nz = offZ + dz * capAxial;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        pushMeshVert(mb, px + offX * rad, py + offY * rad, pz + offZ * rad, nx / nl, ny / nl, nz / nl, part);
+      }
+    }
+    for (let r = 0; r < ringCount - 1; r++) {
+      for (let s = 0; s < seg; s++) {
+        const a = base + r * cols + s;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        mb.indices.push(a, b, d, a, d, c);
+      }
+    }
+  }
+
+  function addRotBox(mb, cx, cy, cz, sx, sy, sz, yaw, part) {
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    const xf = (lx, ly, lz) => [cx + lx * ca + lz * sa, cy + ly, cz - lx * sa + lz * ca];
+    const rn = (nx, ny, nz) => [nx * ca + nz * sa, ny, -nx * sa + nz * ca];
+    let n = rn(1, 0, 0);
+    addQuadOutward(mb, xf(hx, -hy, hz), xf(hx, -hy, -hz), xf(hx, hy, -hz), xf(hx, hy, hz), n[0], n[1], n[2], part);
+    n = rn(-1, 0, 0);
+    addQuadOutward(mb, xf(-hx, -hy, -hz), xf(-hx, -hy, hz), xf(-hx, hy, hz), xf(-hx, hy, -hz), n[0], n[1], n[2], part);
+    addQuadOutward(mb, xf(-hx, hy, hz), xf(hx, hy, hz), xf(hx, hy, -hz), xf(-hx, hy, -hz), 0, 1, 0, part);
+    addQuadOutward(mb, xf(-hx, -hy, -hz), xf(hx, -hy, -hz), xf(hx, -hy, hz), xf(-hx, -hy, hz), 0, -1, 0, part);
+    n = rn(0, 0, 1);
+    addQuadOutward(mb, xf(-hx, -hy, hz), xf(hx, -hy, hz), xf(hx, hy, hz), xf(-hx, hy, hz), n[0], n[1], n[2], part);
+    n = rn(0, 0, -1);
+    addQuadOutward(mb, xf(hx, -hy, -hz), xf(-hx, -hy, -hz), xf(-hx, hy, -hz), xf(hx, hy, -hz), n[0], n[1], n[2], part);
+  }
+
+  function addColumn(mb, x, y0, y1, z, rad) {
+    const h = y1 - y0;
+    const plH = Math.min(0.042, h * 0.1);
+    addBox(mb, x, y0 + plH * 0.5, z, rad * 2.55, plH, rad * 2.55, 2.0);
+    addPrism(mb, x, y0 + plH, y0 + plH + 0.028, z, rad * 1.24, rad * 1.02, 8, Math.PI / 8, 0.0);
+    addPrism(mb, x, y0 + plH + 0.028, y1 - 0.068, z, rad, rad * 0.84, 8, Math.PI / 8, 0.0);
+    addPrism(mb, x, y1 - 0.068, y1 - 0.022, z, rad * 0.86, rad * 1.28, 8, Math.PI / 8, 5.0);
+    addBox(mb, x, y1 - 0.011, z, rad * 2.55, 0.022, rad * 2.55, 0.0);
+  }
+
+  function addStaircase(mb, cx, y0, y1, cz, width, depth, steps, dirX, dirZ) {
+    const yaw = Math.atan2(dirX, dirZ);
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    const stepD = depth / steps;
+    const totalH = y1 - y0;
+    for (let i = 0; i < steps; i++) {
+      const sh = totalH * ((steps - i) / steps);
+      const lz = -depth * 0.5 + (i + 0.5) * stepD;
+      addRotBox(mb, cx + lz * sa, y0 + sh * 0.5, cz + lz * ca, width, sh, stepD * 1.02, yaw, 0.0);
+    }
+    const wallH = Math.max(0.05, totalH * 0.74);
+    for (let s = -1; s <= 1; s += 2) {
+      const lx = s * (width * 0.5 + 0.026);
+      addRotBox(mb, cx + lx * ca, y0 + wallH * 0.5, cz - lx * sa, 0.044, wallH, depth * 1.04, yaw, 2.0);
+      const lzFront = depth * 0.44;
+      const orbX = cx + lx * ca + lzFront * sa;
+      const orbZ = cz - lx * sa + lzFront * ca;
+      addEllipsoid(mb, orbX, y0 + wallH + 0.02, orbZ, 0.028, 0.028, 0.028, 6, 4, 5.0);
+    }
+  }
+
+  function addFramedWindow(mb, cx, cy, cz, w, h, depth, yaw) {
+    const sa = Math.sin(yaw), ca = Math.cos(yaw);
+    addRotBox(mb, cx, cy, cz, w + 0.055, h + 0.055, depth * 0.72, yaw, 2.0);
+    addRotBox(mb, cx + 0.012 * sa, cy, cz + 0.012 * ca, w * 0.88, h * 0.88, depth, yaw, 3.0);
+    addRotBox(mb, cx + 0.016 * sa, cy, cz + 0.016 * ca, 0.020, h * 0.90, depth * 1.08, yaw, 2.0);
+    addRotBox(mb, cx + 0.015 * sa, cy - h * 0.5 - 0.018, cz + 0.015 * ca, w + 0.08, 0.028, depth * 1.25, yaw, 0.0);
+    addRotBox(mb, cx + 0.015 * sa, cy + h * 0.5 + 0.018, cz + 0.015 * ca, w + 0.08, 0.028, depth * 1.25, yaw, 5.0);
+  }
+
+  function addArchedPortal(mb, cx, y0, cz, w, h, depth, yaw) {
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    const pt = (lx, ly, lz) => [cx + lx * ca + lz * sa, y0 + ly, cz - lx * sa + lz * ca];
+    // Flanking stone jamb pilasters
+    for (let s = -1; s <= 1; s += 2) {
+      const [jx, jy, jz] = pt(s * (w * 0.5 + 0.03), h * 0.46, 0);
+      addRotBox(mb, jx, jy, jz, 0.055, h * 0.92, depth * 1.15, yaw, 2.0);
+    }
+    // Recessed luminous portal + fanlight transom + bronze mullion crossbars
+    const [dx, dy, dz] = pt(0, h * 0.44, depth * 0.10);
+    addRotBox(mb, dx, dy, dz, w * 0.86, h * 0.84, depth * 0.85, yaw, 3.0);
+    const [mx, my, mz] = pt(0, h * 0.44, depth * 0.18);
+    addRotBox(mb, mx, my, mz, 0.024, h * 0.84, depth * 0.92, yaw, 5.0);
+    const [tx, ty, tz] = pt(0, h * 0.72, depth * 0.18);
+    addRotBox(mb, tx, ty, tz, w * 0.88, 0.026, depth * 0.92, yaw, 5.0);
+    // Molded lintel & gilded keystone pediment
+    const [lx, ly, lz] = pt(0, h * 0.93, depth * 0.10);
+    addRotBox(mb, lx, ly, lz, w + 0.11, 0.048, depth * 1.30, yaw, 5.0);
+    const [kx, ky, kz] = pt(0, h * 0.99, depth * 0.16);
+    addRotBox(mb, kx, ky, kz, w * 0.42, 0.058, depth * 1.36, yaw, 0.0);
+  }
+
+  function addBalustrade(mb, x1, z1, x2, z2, y, posts) {
+    const dx = x2 - x1, dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.04) return;
+    const yaw = Math.atan2(dx, dz);
+    const mx = (x1 + x2) * 0.5, mz = (z1 + z2) * 0.5;
+    // Lower stone curb & top gilded coping rail
+    addRotBox(mb, mx, y + 0.015, mz, 0.042, 0.030, len, yaw, 2.0);
+    addRotBox(mb, mx, y + 0.092, mz, 0.048, 0.024, len + 0.02, yaw, 5.0);
+    const count = Math.max(2, posts | 0);
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      addBox(mb, x1 + dx * t, y + 0.056, z1 + dz * t, 0.024, 0.054, 0.024, 0.0);
+    }
+  }
+
+  function addCivicBrazier(mb, x, y0, z, scale) {
+    const s = scale || 1.0;
+    addPrism(mb, x, y0, y0 + 0.09 * s, z, 0.055 * s, 0.036 * s, 6, 0, 2.0);
+    addPrism(mb, x, y0 + 0.09 * s, y0 + 0.145 * s, z, 0.028 * s, 0.058 * s, 6, 0, 5.0);
+    addEllipsoid(mb, x, y0 + 0.165 * s, z, 0.042 * s, 0.050 * s, 0.042 * s, 6, 4, 3.0);
+  }
+
+  function addFlyingButtress(mb, x1, y1, z1, x2, y2, z2, w) {
+    const bw = w || 0.048;
+    // Outer stone pier + pointed gilded pinnacle
+    addPrism(mb, x1, 0.18, y1 + 0.06, z1, bw * 1.45, bw * 1.15, 4, Math.PI / 4, 2.0);
+    addPrism(mb, x1, y1 + 0.06, y1 + 0.24, z1, bw * 1.15, 0.012, 4, Math.PI / 4, 5.0);
+    // Upper & lower sloped flying stone flyers
+    addIsoCapsule(mb, x1, y1, z1, x2, y2, z2, bw * 0.52, bw * 0.44, 5, 0.0);
+    addIsoCapsule(mb, x1, y1 * 0.68, z1, x2, y2 * 0.72, z2, bw * 0.44, bw * 0.36, 5, 2.0);
+  }
+
+  function addBannerFlag(mb, x, y0, z, poleH, yaw) {
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    addPrism(mb, x, y0, y0 + poleH, z, 0.015, 0.011, 6, 0, 5.0);
+    addEllipsoid(mb, x, y0 + poleH + 0.02, z, 0.022, 0.022, 0.022, 6, 3, 5.0);
+    // Horizontal gilded crossbar & hanging political heraldry pennant
+    addRotBox(mb, x + 0.055 * sa, y0 + poleH - 0.04, z + 0.055 * ca, 0.016, 0.014, 0.12, yaw, 5.0);
+    addRotBox(mb, x + 0.062 * sa, y0 + poleH - 0.14, z + 0.062 * ca, 0.014, 0.20, 0.10, yaw, 1.0);
+  }
+
+  function buildCityHallGeometry(styleIdx) {
+    const mb = createMeshBuilder();
+    let topY = 2.18;
+    let finialZ = 0.0;
+
+    if (styleIdx === 0) {
+      // Aurelia Basin: Grand Imperial Capitol Rotunda
+      topY = 2.20;
+      addPrism(mb, 0, 0.0, 0.12, 0, 0.97, 0.92, 8, Math.PI / 8, 2.0);
+      addPrism(mb, 0, 0.12, 0.22, 0, 0.88, 0.84, 8, Math.PI / 8, 0.0);
+      addPrism(mb, 0, 0.22, 0.29, 0, 0.82, 0.80, 16, 0, 2.0);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        addStaircase(mb, Math.sin(a) * 0.86, 0.0, 0.28, Math.cos(a) * 0.86, 0.30, 0.20, 4, Math.sin(a), Math.cos(a));
+        // Diagonal courtyard balustrade spans & twin civic braziers framing each approach
+        const a1 = a + 0.22;
+        const a2 = a + Math.PI * 0.5 - 0.22;
+        addBalustrade(mb, Math.sin(a1) * 0.80, Math.cos(a1) * 0.80, Math.sin(a2) * 0.80, Math.cos(a2) * 0.80, 0.22, 5);
+        addCivicBrazier(mb, Math.sin(a + 0.24) * 0.88, 0.12, Math.cos(a + 0.24) * 0.88, 0.95);
+        addCivicBrazier(mb, Math.sin(a - 0.24) * 0.88, 0.12, Math.cos(a - 0.24) * 0.88, 0.95);
+      }
+      // Projecting front pedimented portico (+Z) with recessed Arched Portal, sunburst medallion & banners
+      addBox(mb, 0, 0.14, 0.72, 0.54, 0.28, 0.24, 0.0);
+      addBox(mb, 0, 0.58, 0.56, 0.44, 0.58, 0.16, 0.0);
+      addArchedPortal(mb, 0, 0.29, 0.65, 0.24, 0.48, 0.05, 0);
+      for (let k = 0; k < 4; k++) {
+        addColumn(mb, -0.21 + k * 0.14, 0.28, 0.88, 0.80, 0.036);
+      }
+      addBox(mb, 0, 0.91, 0.72, 0.54, 0.06, 0.28, 5.0);
+      addGableRoof(mb, 0, 0.94, 0.72, 0.56, 0.20, 0.30, true, 1.0);
+      addEllipsoid(mb, 0, 1.01, 0.86, 0.048, 0.048, 0.025, 6, 4, 5.0);
+      addBannerFlag(mb, -0.34, 0.28, 0.82, 0.56, 0);
+      addBannerFlag(mb, 0.34, 0.28, 0.82, 0.56, 0);
+
+      // Core rotunda + 12 full classical columns + 12 framed arched windows
+      addPrism(mb, 0, 0.29, 1.00, 0, 0.55, 0.55, 16, 0, 0.0);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        if (Math.abs(Math.sin(a) - 1) > 0.25 || Math.abs(Math.cos(a)) > 0.3) {
+          addColumn(mb, Math.cos(a) * 0.71, 0.29, 0.96, Math.sin(a) * 0.71, 0.040);
+        }
+        const wa = a + Math.PI / 12;
+        addFramedWindow(mb, Math.cos(wa) * 0.54, 0.64, Math.sin(wa) * 0.54, 0.12, 0.34, 0.05, Math.atan2(Math.cos(wa), Math.sin(wa)));
+      }
+      // Gilded entablature, dentil cornice blocks, political frieze & rooftop balustrade parapet
+      addPrism(mb, 0, 0.95, 1.01, 0, 0.78, 0.78, 16, 0, 5.0);
+      addPrism(mb, 0, 1.01, 1.11, 0, 0.76, 0.73, 16, 0, 1.0);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        addBox(mb, Math.cos(a) * 0.72, 1.14, Math.sin(a) * 0.72, 0.04, 0.06, 0.04, 0.0);
+        addBox(mb, Math.cos(a) * 0.74, 0.93, Math.sin(a) * 0.74, 0.032, 0.032, 0.032, 5.0);
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        addCivicBrazier(mb, Math.cos(a) * 0.70, 1.11, Math.sin(a) * 0.70, 0.80);
+      }
+      // Upper clerestory drum + pilasters + windows
+      addPrism(mb, 0, 1.11, 1.44, 0, 0.53, 0.52, 16, 0, 0.0);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const yaw = Math.atan2(Math.cos(a), Math.sin(a));
+        addRotBox(mb, Math.cos(a) * 0.53, 1.28, Math.sin(a) * 0.53, 0.045, 0.30, 0.045, yaw, 0.0);
+        const wa = a + Math.PI / 12;
+        addFramedWindow(mb, Math.cos(wa) * 0.51, 1.28, Math.sin(wa) * 0.51, 0.10, 0.18, 0.04, Math.atan2(Math.cos(wa), Math.sin(wa)));
+      }
+      addPrism(mb, 0, 1.42, 1.48, 0, 0.56, 0.56, 16, 0, 5.0);
+      // 16-Ribbed Imperial Political Dome + Open 8-Pillar Illuminated Lantern
+      addLathe(mb, [
+        [1.46, 0.56, 0.56],
+        [1.62, 0.53, 0.53],
+        [1.78, 0.42, 0.42],
+        [1.92, 0.25, 0.25],
+        [1.98, 0.15, 0.15],
+        [2.00, 0.0, 0.0]
+      ], 16, 0, 0, 1.0);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const w = (i % 2 === 0) ? 0.038 : 0.022;
+        addIsoCapsule(mb, ca * 0.54, 1.48, sa * 0.54, ca * 0.43, 1.77, sa * 0.43, w, w * 0.85, 5, 5.0);
+        if (i % 2 === 0) {
+          addIsoCapsule(mb, ca * 0.43, 1.77, sa * 0.43, ca * 0.16, 1.98, sa * 0.16, w * 0.85, 0.018, 5, 5.0);
+        }
+      }
+      addPrism(mb, 0, 1.97, 2.02, 0, 0.18, 0.18, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.02, 2.18, 0, 0.11, 0.11, 8, 0, 3.0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        addBox(mb, Math.cos(a) * 0.15, 2.10, Math.sin(a) * 0.15, 0.028, 0.16, 0.028, 0.0);
+      }
+      addPrism(mb, 0, 2.16, 2.20, 0, 0.19, 0.14, 8, Math.PI / 8, 5.0);
+      topY = 2.20;
+    } else if (styleIdx === 1) {
+      // Cyan Spire: Art-Deco Skyscraper Civic Spire
+      topY = 2.66;
+      addPrism(mb, 0, 0.0, 0.12, 0, 0.94, 0.88, 8, Math.PI / 8, 2.0);
+      addBox(mb, 0, 0.38, 0, 1.46, 0.52, 0.68, 0.0);
+      addBox(mb, 0, 0.38, 0, 0.68, 0.52, 1.46, 0.0);
+      addBox(mb, 0, 0.65, 0, 1.50, 0.05, 0.72, 5.0);
+      addBox(mb, 0, 0.65, 0, 0.72, 0.05, 1.50, 5.0);
+      addBox(mb, 0, 0.70, 0, 1.44, 0.06, 0.66, 1.0);
+      addBox(mb, 0, 0.70, 0, 0.66, 0.06, 1.44, 1.0);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const sx = Math.sin(a), cz = Math.cos(a);
+        addStaircase(mb, sx * 0.83, 0.0, 0.24, cz * 0.83, 0.26, 0.18, 4, sx, cz);
+        addArchedPortal(mb, sx * 0.74, 0.16, cz * 0.74, 0.22, 0.44, 0.06, a);
+        const da = a + Math.PI / 4;
+        addCivicBrazier(mb, Math.sin(da) * 0.86, 0.12, Math.cos(da) * 0.86, 1.0);
+      }
+      // Corner setback wing bastions + rooftop corner pinnacles
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addBox(mb, sx * 0.48, 0.46, sz * 0.48, 0.28, 0.70, 0.28, 0.0);
+          addBox(mb, sx * 0.48, 0.82, sz * 0.48, 0.31, 0.04, 0.31, 5.0);
+          addPrism(mb, sx * 0.48, 0.84, 1.04, sz * 0.48, 0.14, 0.03, 4, Math.PI / 4, 1.0);
+        }
+      }
+      // Stage 1 Tower + 8 Fin-Buttresses + Vertical Gilded Deco Speed-Fins + Framed Lancet Windows
+      addPrism(mb, 0, 0.68, 1.30, 0, 0.49, 0.45, 8, Math.PI / 8, 0.0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const yaw = Math.atan2(Math.cos(a), Math.sin(a));
+        addRotBox(mb, Math.cos(a) * 0.48, 0.99, Math.sin(a) * 0.48, 0.06, 0.62, 0.09, yaw, 2.0);
+        addRotBox(mb, Math.cos(a) * 0.51, 0.99, Math.sin(a) * 0.51, 0.018, 0.64, 0.03, yaw, 5.0);
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        addFramedWindow(mb, Math.cos(a) * 0.45, 0.98, Math.sin(a) * 0.45, 0.16, 0.46, 0.05, Math.atan2(Math.cos(a), Math.sin(a)));
+      }
+      addPrism(mb, 0, 1.29, 1.35, 0, 0.52, 0.46, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 1.35, 1.41, 0, 0.47, 0.41, 8, Math.PI / 8, 1.0);
+      // Stage 2 Setback + Corner Pinnacles + Angled Flying Struts + Illuminated Clock Medallions
+      addPrism(mb, 0, 1.40, 1.88, 0, 0.35, 0.30, 8, Math.PI / 8, 0.0);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const yaw = Math.atan2(Math.cos(a), Math.sin(a));
+        addFramedWindow(mb, Math.cos(a) * 0.32, 1.62, Math.sin(a) * 0.32, 0.12, 0.34, 0.04, yaw);
+        const sa = a + Math.PI / 4;
+        addIsoCapsule(mb, Math.cos(sa) * 0.45, 1.38, Math.sin(sa) * 0.45, Math.cos(sa) * 0.31, 1.72, Math.sin(sa) * 0.31, 0.032, 0.024, 5, 2.0);
+        addPrism(mb, Math.cos(sa) * 0.33, 1.86, 2.06, Math.sin(sa) * 0.33, 0.055, 0.01, 4, Math.PI / 4, 5.0);
+        // Illuminated civic clock medallions with bronze hands
+        addRotBox(mb, Math.cos(a) * 0.31, 1.86, Math.sin(a) * 0.31, 0.13, 0.13, 0.05, yaw, 5.0);
+        addRotBox(mb, Math.cos(a) * 0.32, 1.86, Math.sin(a) * 0.32, 0.085, 0.085, 0.055, yaw, 3.0);
+        addRotBox(mb, Math.cos(a) * 0.33, 1.86, Math.sin(a) * 0.33, 0.016, 0.075, 0.06, yaw, 2.0);
+        addRotBox(mb, Math.cos(a) * 0.33, 1.86, Math.sin(a) * 0.33, 0.065, 0.016, 0.06, yaw, 2.0);
+      }
+      addPrism(mb, 0, 1.88, 1.96, 0, 0.35, 0.27, 8, Math.PI / 8, 1.0);
+      // Stage 3 Crystal Crown Lantern + 8 Ribs & Fluted Spire
+      addPrism(mb, 0, 1.96, 2.22, 0, 0.21, 0.18, 8, Math.PI / 8, 3.0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const yaw = Math.atan2(Math.cos(a), Math.sin(a));
+        addRotBox(mb, Math.cos(a) * 0.20, 2.09, Math.sin(a) * 0.20, 0.032, 0.26, 0.032, yaw, 2.0);
+        addIsoCapsule(mb, Math.cos(a) * 0.19, 2.26, Math.sin(a) * 0.19, Math.cos(a) * 0.09, 2.64, Math.sin(a) * 0.09, 0.016, 0.012, 4, 5.0);
+      }
+      addPrism(mb, 0, 2.22, 2.27, 0, 0.23, 0.20, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.27, 2.66, 0, 0.19, 0.10, 8, Math.PI / 8, 1.0);
+    } else if (styleIdx === 2) {
+      // Verdant Reach: Imperial Botanical Ziggurat & Concave Pagoda Sanctuary
+      topY = 2.26;
+      addBox(mb, 0, 0.10, 0, 1.34, 0.20, 1.34, 2.0);
+      addBox(mb, 0, 0.21, 0, 1.36, 0.03, 1.36, 5.0);
+      addBox(mb, 0, 0.32, 0, 1.12, 0.20, 1.12, 0.0);
+      addBox(mb, 0, 0.52, 0, 0.90, 0.20, 0.90, 0.0);
+      addBox(mb, 0, 0.63, 0, 0.93, 0.03, 0.93, 5.0);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const sx = Math.sin(a), cz = Math.cos(a);
+        addStaircase(mb, sx * 0.76, 0.0, 0.34, cz * 0.76, 0.28, 0.22, 4, sx, cz);
+        // Ceremonial torii approach gates framing the 4 stairways
+        for (let s = -1; s <= 1; s += 2) {
+          addColumn(mb, sx * 0.68 + cz * s * 0.16, 0.22, 0.56, cz * 0.68 - sx * s * 0.16, 0.022);
+        }
+        addRotBox(mb, sx * 0.68, 0.54, cz * 0.68, 0.42, 0.04, 0.06, a, 1.0);
+        addRotBox(mb, sx * 0.68, 0.57, cz * 0.68, 0.46, 0.024, 0.075, a, 5.0);
+      }
+      // Mid-terrace perimeter balustrades & corner garden lanterns
+      for (let s = -1; s <= 1; s += 2) {
+        addBalustrade(mb, -0.44, s * 0.45, 0.44, s * 0.45, 0.64, 7);
+        addBalustrade(mb, s * 0.45, -0.44, s * 0.45, 0.44, 0.64, 7);
+      }
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addCivicBrazier(mb, sx * 0.58, 0.22, sz * 0.58, 1.05);
+          addCivicBrazier(mb, sx * 0.45, 0.64, sz * 0.45, 0.80);
+        }
+      }
+      // Open 12-Column Gallery around Luminous Botanical Atrium + Eave Bracket Beams
+      addBox(mb, 0, 0.88, 0, 0.54, 0.48, 0.54, 3.0);
+      for (let b = -1; b <= 1; b += 2) {
+        addBox(mb, 0, 0.88, b * 0.28, 0.56, 0.035, 0.03, 2.0);
+        addBox(mb, b * 0.28, 0.88, 0, 0.03, 0.035, 0.56, 2.0);
+        addBox(mb, 0, 1.08, b * 0.44, 0.90, 0.045, 0.05, 5.0);
+        addBox(mb, b * 0.44, 1.08, 0, 0.05, 0.045, 0.90, 5.0);
+      }
+      for (let k = -1; k <= 1; k++) {
+        addColumn(mb, k * 0.36, 0.64, 1.12, 0.40, 0.034);
+        addColumn(mb, k * 0.36, 0.64, 1.12, -0.40, 0.034);
+        if (k === 0) {
+          addColumn(mb, -0.40, 0.64, 1.12, 0, 0.034);
+          addColumn(mb, 0.40, 0.64, 1.12, 0, 0.034);
+        }
+      }
+      // Sweeping flared concave lower Pagoda Roof + Corner Dragon-Ridge Curves & Gilded Bells
+      addLathe(mb, [
+        [1.10, 0.94, 0.94],
+        [1.18, 0.72, 0.72],
+        [1.30, 0.54, 0.54],
+        [1.46, 0.40, 0.40]
+      ], 4, 0, 0, 1.0);
+      addBox(mb, 0, 1.10, 0, 1.32, 0.04, 1.32, 5.0);
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addIsoCapsule(mb, sx * 0.28, 1.46, sz * 0.28, sx * 0.66, 1.12, sz * 0.66, 0.028, 0.034, 5, 5.0);
+          addIsoCapsule(mb, sx * 0.66, 1.12, sz * 0.66, sx * 0.73, 1.18, sz * 0.73, 0.030, 0.015, 4, 5.0);
+          addPrism(mb, sx * 0.66, 1.02, 1.10, sz * 0.66, 0.036, 0.015, 6, 0, 5.0);
+        }
+      }
+      // Upper Conservatory + Gilded Greenhouse Mullion Ribs & Sweeping Crown Roof
+      addBox(mb, 0, 1.66, 0, 0.46, 0.40, 0.46, 3.0);
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addBox(mb, sx * 0.24, 1.66, sz * 0.24, 0.06, 0.42, 0.06, 2.0);
+          addIsoCapsule(mb, sx * 0.10, 2.24, sz * 0.10, sx * 0.47, 1.86, sz * 0.47, 0.022, 0.026, 4, 5.0);
+        }
+      }
+      addLathe(mb, [
+        [1.84, 0.66, 0.66],
+        [1.94, 0.48, 0.48],
+        [2.08, 0.30, 0.30],
+        [2.24, 0.14, 0.14]
+      ], 4, 0, 0, 1.0);
+      addPrism(mb, 0, 2.22, 2.26, 0, 0.16, 0.14, 8, Math.PI / 8, 5.0);
+    } else if (styleIdx === 3) {
+      // Lumen Oasis: Twin-Spire Gothic Courtyard Citadel
+      topY = 2.42;
+      addBox(mb, 0, 0.08, 0, 1.56, 0.16, 1.14, 2.0);
+      addBox(mb, 0, 0.17, 0, 1.58, 0.03, 1.16, 5.0);
+      addStaircase(mb, 0, 0.0, 0.20, 0.64, 0.36, 0.20, 4, 0, 1);
+      addArchedPortal(mb, 0, 0.18, 0.44, 0.26, 0.44, 0.07, 0);
+      // Forecourt corner watch-turrets, merlons, courtyard balustrades & 4 civic flagpoles
+      for (let side = -1; side <= 1; side += 2) {
+        addBox(mb, side * 0.46, 0.26, 0.42, 0.56, 0.18, 0.08, 0.0);
+        addPrism(mb, side * 0.72, 0.17, 0.54, 0.46, 0.11, 0.10, 8, 0, 0.0);
+        addPrism(mb, side * 0.72, 0.54, 0.74, 0.46, 0.12, 0.015, 8, 0, 1.0);
+        addCivicBrazier(mb, side * 0.26, 0.18, 0.58, 0.90);
+        addBannerFlag(mb, side * 0.34, 0.18, 0.49, 0.58, 0);
+        addBannerFlag(mb, side * 0.72, 0.18, -0.48, 0.58, Math.PI);
+      }
+      // Central Vaulted Assembly Hall + Double-Tier Flying Buttresses + Roof Dormers + Gilded Ridge
+      addBox(mb, 0, 0.56, 0, 0.80, 0.78, 0.86, 0.0);
+      addGableRoof(mb, 0, 0.95, 0, 0.88, 0.40, 0.92, true, 1.0);
+      addBox(mb, 0, 1.36, 0, 0.04, 0.06, 0.90, 5.0);
+      for (let zOff = -0.26; zOff <= 0.27; zOff += 0.26) {
+        for (let side = -1; side <= 1; side += 2) {
+          addFlyingButtress(mb, side * 0.62, 0.72, zOff, side * 0.39, 0.94, zOff, 0.044);
+          addFramedWindow(mb, side * 0.40, 0.58, zOff + 0.13, 0.12, 0.30, 0.04, side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          // Pitched Gothic roof dormer windows
+          addBox(mb, side * 0.24, 1.08, zOff, 0.10, 0.14, 0.10, 2.0);
+          addBox(mb, side * 0.29, 1.08, zOff, 0.03, 0.10, 0.06, 3.0);
+        }
+      }
+      // Ornate Rose Windows (+Z and -Z) + Rear Portal
+      addArchedPortal(mb, 0, 0.18, -0.44, 0.24, 0.42, 0.06, Math.PI);
+      for (let end = -1; end <= 1; end += 2) {
+        const zFace = end * 0.44;
+        addRotBox(mb, 0, 0.78, zFace, 0.24, 0.24, 0.05, Math.PI / 4, 5.0);
+        addBox(mb, 0, 0.78, zFace + end * 0.01, 0.18, 0.18, 0.06, 3.0);
+        addBox(mb, 0, 0.78, zFace + end * 0.02, 0.025, 0.18, 0.07, 2.0);
+        addBox(mb, 0, 0.78, zFace + end * 0.02, 0.18, 0.025, 0.07, 2.0);
+      }
+      // Twin Flanking Gothic Bell Towers with Clocks, Corner Pinnacles & Ribbed Spires
+      for (let side = -1; side <= 1; side += 2) {
+        const tx = side * 0.58;
+        addBox(mb, tx, 0.90, 0.10, 0.34, 1.48, 0.34, 0.0);
+        addBox(mb, tx, 0.24, 0.10, 0.39, 0.16, 0.39, 2.0);
+        addBox(mb, tx, 1.12, 0.10, 0.37, 0.04, 0.37, 5.0);
+        addFramedWindow(mb, tx, 1.38, 0.27, 0.14, 0.32, 0.05, 0);
+        addFramedWindow(mb, tx, 1.38, -0.07, 0.14, 0.32, 0.05, Math.PI);
+        addFramedWindow(mb, tx + side * 0.17, 1.38, 0.10, 0.14, 0.32, 0.05, side * Math.PI * 0.5);
+        // Gilded clock dial on tower front
+        addBox(mb, tx, 1.00, 0.275, 0.12, 0.12, 0.03, 5.0);
+        addBox(mb, tx, 1.00, 0.285, 0.08, 0.08, 0.03, 3.0);
+        addBox(mb, tx, 1.65, 0.10, 0.38, 0.045, 0.38, 5.0);
+        addPrism(mb, tx, 1.66, 2.18, 0.10, 0.26, 0.02, 4, Math.PI / 4, 1.0);
+        for (let px = -1; px <= 1; px += 2) {
+          for (let pz = -1; pz <= 1; pz += 2) {
+            addPrism(mb, tx + px * 0.15, 1.66, 1.84, 0.10 + pz * 0.15, 0.045, 0.01, 4, Math.PI / 4, 5.0);
+            addIsoCapsule(mb, tx + px * 0.14, 1.67, 0.10 + pz * 0.14, tx, 2.18, 0.10, 0.014, 0.010, 4, 5.0);
+          }
+        }
+        // Skybridge walkways connecting towers to central turret
+        addIsoCapsule(mb, tx, 1.42, 0.05, side * 0.18, 1.56, -0.18, 0.028, 0.028, 5, 2.0);
+      }
+      // Elevated Central Crossing Turret behind main gable
+      finialZ = -0.18;
+      addPrism(mb, 0, 1.24, 1.84, -0.18, 0.24, 0.21, 8, Math.PI / 8, 0.0);
+      addPrism(mb, 0, 1.84, 2.10, -0.18, 0.20, 0.20, 8, Math.PI / 8, 3.0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        addBox(mb, Math.cos(a) * 0.21, 1.97, -0.18 + Math.sin(a) * 0.21, 0.03, 0.26, 0.03, 2.0);
+      }
+      addPrism(mb, 0, 2.09, 2.14, -0.18, 0.24, 0.24, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.14, 2.42, -0.18, 0.23, 0.10, 8, Math.PI / 8, 1.0);
+    } else if (styleIdx === 4) {
+      // Vesper Crossing: Grand Domed Basilica & Four Minarets
+      topY = 2.34;
+      addBox(mb, 0, 0.08, 0, 1.52, 0.16, 1.24, 2.0);
+      addBox(mb, 0, 0.17, 0, 1.54, 0.03, 1.26, 5.0);
+      addStaircase(mb, 0, 0.0, 0.22, 0.68, 0.44, 0.22, 4, 0, 1);
+      // Marble courtyard balustrades & sacred plaza braziers
+      addBalustrade(mb, -0.72, 0.58, -0.26, 0.58, 0.17, 5);
+      addBalustrade(mb, 0.26, 0.58, 0.72, 0.58, 0.17, 5);
+      for (let side = -1; side <= 1; side += 2) {
+        addCivicBrazier(mb, side * 0.30, 0.17, 0.66, 0.92);
+        addCivicBrazier(mb, side * 0.72, 0.17, -0.58, 0.92);
+      }
+      // Forecourt Octagonal Sacred Fountain Pavilion ahead of central porch
+      addPrism(mb, 0, 0.17, 0.26, 0.84, 0.13, 0.13, 8, Math.PI / 8, 2.0);
+      addEllipsoid(mb, 0, 0.29, 0.84, 0.06, 0.035, 0.06, 8, 4, 3.0);
+      addPrism(mb, 0, 0.26, 0.35, 0.84, 0.03, 0.015, 8, 0, 5.0);
+
+      // Vaulted Basilica Nave & Side Arcades + Flanking Half-Dome Apses
+      addBox(mb, 0, 0.48, 0, 1.06, 0.62, 0.96, 0.0);
+      addGableRoof(mb, 0, 0.79, 0, 1.12, 0.22, 1.00, false, 1.0);
+      for (let side = -1; side <= 1; side += 2) {
+        addPrism(mb, side * 0.56, 0.18, 0.54, 0, 0.30, 0.28, 10, 0, 0.0);
+        addLathe(mb, [
+          [0.54, 0.30, 0.30],
+          [0.68, 0.24, 0.24],
+          [0.78, 0.10, 0.10],
+          [0.80, 0.0, 0.0]
+        ], 10, side * 0.56, 0, 1.0);
+        addFramedWindow(mb, side * 0.56 + side * 0.28, 0.38, 0, 0.12, 0.24, 0.05, side * Math.PI * 0.5);
+      }
+      // Triple-Arched Entrance Narthex (+Z) & Rear Portal (-Z)
+      for (let k = 0; k < 4; k++) {
+        addColumn(mb, -0.30 + k * 0.20, 0.18, 0.66, 0.56, 0.034);
+      }
+      addBox(mb, 0, 0.68, 0.53, 0.70, 0.05, 0.14, 5.0);
+      addArchedPortal(mb, 0, 0.18, 0.48, 0.20, 0.42, 0.05, 0);
+      for (let p = -1; p <= 1; p += 2) {
+        addFramedWindow(mb, p * 0.21, 0.40, 0.49, 0.13, 0.30, 0.045, 0);
+      }
+      addArchedPortal(mb, 0, 0.18, -0.48, 0.20, 0.40, 0.05, Math.PI);
+      // 12-Sided Sanctuary Drum + Alternating Pilasters & Windows + 16-Ribbed Bulbous Dome
+      addPrism(mb, 0, 0.90, 1.38, 0, 0.45, 0.44, 12, 0, 0.0);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        addRotBox(mb, Math.cos(a) * 0.45, 1.14, Math.sin(a) * 0.45, 0.042, 0.46, 0.042, Math.atan2(Math.cos(a), Math.sin(a)), 0.0);
+        const wa = a + Math.PI / 12;
+        addFramedWindow(mb, Math.cos(wa) * 0.43, 1.14, Math.sin(wa) * 0.43, 0.10, 0.26, 0.045, Math.atan2(Math.cos(wa), Math.sin(wa)));
+      }
+      addPrism(mb, 0, 1.36, 1.42, 0, 0.48, 0.48, 12, 0, 5.0);
+      addLathe(mb, [
+        [1.40, 0.46, 0.46],
+        [1.58, 0.51, 0.51],
+        [1.80, 0.41, 0.41],
+        [1.98, 0.22, 0.22],
+        [2.08, 0.12, 0.12],
+        [2.10, 0.0, 0.0]
+      ], 16, 0, 0, 1.0);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        addIsoCapsule(mb, ca * 0.50, 1.56, sa * 0.50, ca * 0.41, 1.80, sa * 0.41, 0.026, 0.022, 4, 5.0);
+        if (i % 2 === 0) {
+          addIsoCapsule(mb, ca * 0.41, 1.80, sa * 0.41, ca * 0.14, 2.07, sa * 0.14, 0.022, 0.016, 4, 5.0);
+        }
+      }
+      addPrism(mb, 0, 2.06, 2.34, 0, 0.15, 0.11, 8, 0, 3.0);
+      addPrism(mb, 0, 2.30, 2.34, 0, 0.17, 0.14, 8, 0, 5.0);
+      // Four Flanking Hexagonal Minarets with Double Cantilevered Gilded Balconies (Sherefe) on Tall Pair
+      const mCoords = [
+        [-0.62, -0.44, 1.68, 2.12, true],
+        [0.62, -0.44, 1.68, 2.12, true],
+        [-0.62, 0.44, 1.38, 1.76, false],
+        [0.62, 0.44, 1.38, 1.76, false]
+      ];
+      for (let m = 0; m < mCoords.length; m++) {
+        const [mx, mz, yShaft, yCap, dbl] = mCoords[m];
+        addPrism(mb, mx, 0.18, yShaft, mz, 0.14, 0.11, 6, 0, 0.0);
+        if (dbl) {
+          addPrism(mb, mx, yShaft - 0.54, yShaft - 0.48, mz, 0.165, 0.165, 6, 0, 5.0);
+        }
+        addPrism(mb, mx, yShaft - 0.14, yShaft - 0.08, mz, 0.17, 0.17, 6, 0, 5.0);
+        addPrism(mb, mx, yShaft, yShaft + 0.16, mz, 0.12, 0.12, 6, 0, 3.0);
+        addPrism(mb, mx, yShaft + 0.16, yCap, mz, 0.13, 0.015, 6, 0, 1.0);
+      }
+    } else {
+      // Helios Harbor: Grand Maritime Forum & Pharos Lighthouse
+      topY = 2.58;
+      finialZ = -0.26;
+      addBox(mb, 0, 0.08, 0, 1.54, 0.16, 1.20, 2.0);
+      addBox(mb, 0, 0.17, 0, 1.56, 0.03, 1.22, 5.0);
+      // 5-Step Ceremonial Harbor Staircase + Balustrades + 4 Illuminated Beacon Bollards + Maritime Flags
+      addStaircase(mb, 0, 0.0, 0.22, 0.66, 0.50, 0.22, 5, 0, 1);
+      addBalustrade(mb, -0.74, 0.57, -0.29, 0.57, 0.17, 5);
+      addBalustrade(mb, 0.29, 0.57, 0.74, 0.57, 0.17, 5);
+      for (let side = -1; side <= 1; side += 2) {
+        addCivicBrazier(mb, side * 0.34, 0.16, 0.72, 1.05);
+        addCivicBrazier(mb, side * 0.74, 0.16, -0.56, 0.90);
+        addBannerFlag(mb, side * 0.44, 0.17, 0.62, 0.60, 0);
+      }
+      // Flanking Forum Wings with Windows & Political Hipped Roofs
+      for (let side = -1; side <= 1; side += 2) {
+        addBox(mb, side * 0.52, 0.38, 0.16, 0.42, 0.44, 0.56, 0.0);
+        addFramedWindow(mb, side * 0.52, 0.40, 0.45, 0.16, 0.24, 0.045, 0);
+        addFramedWindow(mb, side * 0.73, 0.40, 0.16, 0.18, 0.24, 0.045, side * Math.PI * 0.5);
+        addPrism(mb, side * 0.52, 0.60, 0.80, 0.16, 0.38, 0.10, 4, Math.PI / 4, 1.0);
+      }
+      // 6-Column Hexastyle Pedimented Front Council Hall + Arched Portal + Gilded Acroteria
+      addBox(mb, 0, 0.48, 0.24, 0.76, 0.64, 0.54, 0.0);
+      addArchedPortal(mb, 0, 0.18, 0.51, 0.26, 0.48, 0.06, 0);
+      for (let k = 0; k < 6; k++) {
+        addColumn(mb, -0.35 + k * 0.14, 0.18, 0.80, 0.56, 0.032);
+      }
+      addBox(mb, 0, 0.83, 0.40, 0.86, 0.05, 0.42, 5.0);
+      addGableRoof(mb, 0, 0.86, 0.38, 0.90, 0.26, 0.48, true, 1.0);
+      addEllipsoid(mb, 0, 0.95, 0.62, 0.045, 0.045, 0.024, 6, 4, 5.0);
+      addCivicBrazier(mb, 0, 1.10, 0.58, 0.58);
+      // Towering 3-Tier Rear Pharos Lighthouse + Corner Sentry Turrets
+      const lz = -0.26;
+      addBox(mb, 0, 0.56, lz, 0.72, 0.80, 0.66, 0.0);
+      addBox(mb, 0, 0.98, lz, 0.78, 0.05, 0.72, 5.0);
+      addBox(mb, 0, 1.03, lz, 0.74, 0.06, 0.68, 1.0);
+      addArchedPortal(mb, 0, 0.18, lz - 0.33, 0.22, 0.40, 0.05, Math.PI);
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addPrism(mb, sx * 0.33, 1.02, 1.24, lz + sz * 0.30, 0.065, 0.012, 4, Math.PI / 4, 5.0);
+        }
+      }
+      // Tapered 8-Sided Mid Shaft + Heraldry Bands + Viewing Balcony + Gilded Gallery
+      addPrism(mb, 0, 1.06, 1.88, lz, 0.34, 0.25, 8, Math.PI / 8, 0.0);
+      addPrism(mb, 0, 1.38, 1.48, lz, 0.33, 0.31, 8, Math.PI / 8, 1.0);
+      addPrism(mb, 0, 1.66, 1.72, lz, 0.30, 0.30, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 1.84, 1.92, lz, 0.34, 0.34, 8, Math.PI / 8, 2.0);
+      addPrism(mb, 0, 1.92, 1.97, lz, 0.36, 0.36, 8, Math.PI / 8, 5.0);
+      // Fresnel Beacon Lantern Gallery + Prism Fins + 8 Pillars + 8-Ribbed Dome Cap
+      addPrism(mb, 0, 1.97, 2.34, lz, 0.24, 0.23, 8, 0, 3.0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        addBox(mb, ca * 0.26, 2.15, lz + sa * 0.26, 0.036, 0.36, 0.036, 2.0);
+        addBox(mb, ca * 0.33, 2.00, lz + sa * 0.33, 0.03, 0.08, 0.03, 5.0);
+        addIsoCapsule(mb, ca * 0.27, 2.39, lz + sa * 0.27, ca * 0.11, 2.57, lz + sa * 0.11, 0.016, 0.012, 4, 5.0);
+      }
+      addPrism(mb, 0, 2.34, 2.39, lz, 0.29, 0.27, 8, Math.PI / 8, 5.0);
+      addLathe(mb, [
+        [2.38, 0.27, 0.27],
+        [2.48, 0.22, 0.22],
+        [2.56, 0.12, 0.12],
+        [2.58, 0.0, 0.0]
+      ], 12, 0, lz, 1.0);
+    }
+
+    const res = finalizeMesh(mb);
+    res.topY = topY;
+    res.finialZ = finialZ;
+    return res;
+  }
+
+  function buildFaithFinialGeometry(iconKey) {
+    const mb = createMeshBuilder();
+    // Base collar pedestal shared by all finials
+    addPrism(mb, 0, 0.0, 0.28, 0, 0.34, 0.19, 8, Math.PI / 8, 2.0);
+
+    if (iconKey === "solari") {
+      // Sunburst orb + 8 radiating solar spikes
+      addEllipsoid(mb, 0, 0.90, 0, 0.34, 0.34, 0.34, 10, 7, 4.0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const rIn = 0.24;
+        const rOut = (i % 2 === 0) ? 0.92 : 0.72;
+        addIsoCapsule(
+          mb,
+          Math.cos(a) * rIn, 0.90 + Math.sin(a) * rIn, 0,
+          Math.cos(a) * rOut, 0.90 + Math.sin(a) * rOut, 0,
+          0.09, 0.025, 6, 4.0
+        );
+      }
+      addPrism(mb, 0, 0.26, 0.60, 0, 0.14, 0.10, 8, 0, 2.0);
+    } else if (iconKey === "aetheri") {
+      // Faceted 4-point star spire
+      addIsoCapsule(mb, 0, 0.24, 0, 0, 1.76, 0, 0.22, 0.03, 4, 4.0);
+      addIsoCapsule(mb, -0.78, 0.98, 0, 0.78, 0.98, 0, 0.04, 0.04, 4, 4.0);
+      addPrism(mb, 0, 0.78, 0.98, 0, 0.36, 0.05, 4, 0, 4.0);
+      addPrism(mb, 0, 0.98, 1.18, 0, 0.05, 0.36, 4, 0, 4.0);
+      addBox(mb, 0, 0.98, 0, 0.62, 0.22, 0.22, 4.0);
+      addBox(mb, 0, 0.98, 0, 0.22, 0.22, 0.42, 4.0);
+    } else if (iconKey === "verdant") {
+      // Botanical tri-leaf sprout crown
+      addIsoCapsule(mb, 0, 0.26, 0, 0, 1.56, 0, 0.14, 0.04, 6, 4.0);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        addIsoCapsule(
+          mb,
+          Math.cos(a) * 0.10, 0.62, Math.sin(a) * 0.10,
+          Math.cos(a) * 0.66, 1.18, Math.sin(a) * 0.66,
+          0.16, 0.04, 6, 4.0
+        );
+      }
+    } else if (iconKey === "vesper") {
+      // Sculpted 3D crescent moon arc
+      addPrism(mb, 0, 0.26, 0.44, 0, 0.12, 0.09, 8, 0, 2.0);
+      const segs = 7;
+      const startA = -Math.PI * 0.66;
+      const endA = Math.PI * 0.66;
+      for (let i = 0; i < segs; i++) {
+        const t0 = i / segs;
+        const t1 = (i + 1) / segs;
+        const a0 = startA + (endA - startA) * t0;
+        const a1 = startA + (endA - startA) * t1;
+        const w0 = Math.sin(t0 * Math.PI) * 0.17 + 0.035;
+        const w1 = Math.sin(t1 * Math.PI) * 0.17 + 0.035;
+        addIsoCapsule(
+          mb,
+          Math.sin(a0) * 0.56 - 0.12, 0.96 + Math.cos(a0) * -0.56, 0,
+          Math.sin(a1) * 0.56 - 0.12, 0.96 + Math.cos(a1) * -0.56, 0,
+          w0, w1, 6, 4.0
+        );
+      }
+    } else {
+      // Secular: Interlocking orbital astrolabe rings + central compass sphere
+      addPrism(mb, 0, 0.26, 0.42, 0, 0.12, 0.09, 8, 0, 2.0);
+      addEllipsoid(mb, 0, 0.96, 0, 0.22, 0.22, 0.22, 10, 6, 4.0);
+      const ringSegs = 10;
+      const rRing = 0.58;
+      for (let ringIdx = 0; ringIdx < 2; ringIdx++) {
+        const tilt = ringIdx === 0 ? 0.42 : -0.42;
+        const ct = Math.cos(tilt), st = Math.sin(tilt);
+        for (let i = 0; i < ringSegs; i++) {
+          const a0 = (i / ringSegs) * Math.PI * 2;
+          const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
+          const x0 = Math.cos(a0) * rRing, y0r = Math.sin(a0) * rRing;
+          const x1 = Math.cos(a1) * rRing, y1r = Math.sin(a1) * rRing;
+          addIsoCapsule(
+            mb,
+            x0, 0.96 + y0r * ct, y0r * st,
+            x1, 0.96 + y1r * ct, y1r * st,
+            0.055, 0.055, 5, 4.0
+          );
+        }
+      }
+    }
+
+    return finalizeMesh(mb);
+  }
+
+  function buildMaleFigurineGeometry() {
+    const mb = createMeshBuilder();
+    // Articulated thigh + knee joint + shin + boots (10+ = Left leg, 20+ = Right leg)
+    addCapsule(mb, -0.285, 0.215, 0.0, -0.27, 0.41, 0.0, 0.155, 0.17, 5, 12.0);
+    addEllipsoid(mb, -0.285, 0.215, 0.0, 0.155, 0.045, 0.155, 5, 3, 12.0);
+    addCapsule(mb, -0.30, 0.04, 0.0, -0.285, 0.215, 0.0, 0.145, 0.155, 5, 12.0);
+
+    addCapsule(mb, 0.285, 0.215, 0.0, 0.27, 0.41, 0.0, 0.155, 0.17, 5, 22.0);
+    addEllipsoid(mb, 0.285, 0.215, 0.0, 0.155, 0.045, 0.155, 5, 3, 22.0);
+    addCapsule(mb, 0.30, 0.04, 0.0, 0.285, 0.215, 0.0, 0.145, 0.155, 5, 22.0);
+
+    // Boots/shoes
+    addEllipsoid(mb, -0.30, 0.035, 0.08, 0.155, 0.035, 0.22, 5, 3, 12.0);
+    addEllipsoid(mb, 0.30, 0.035, 0.08, 0.155, 0.035, 0.22, 5, 3, 22.0);
+    // Belt / hip block
+    addLathe(mb, [
+      [0.39, 0.00, 0.00],
+      [0.39, 0.44, 0.30],
+      [0.46, 0.46, 0.32],
+      [0.46, 0.00, 0.00]
+    ], 8, 0, 0, 2.0);
+    // Broad V-taper torso sloping naturally into rounded shoulders
+    addLathe(mb, [
+      [0.45, 0.00, 0.00],
+      [0.45, 0.44, 0.30],
+      [0.56, 0.58, 0.35],
+      [0.64, 0.66, 0.34],
+      [0.69, 0.56, 0.30],
+      [0.73, 0.24, 0.22],
+      [0.73, 0.00, 0.00]
+    ], 9, 0, 0, 0.0);
+    // Smooth rounded deltoid shoulders + isotropic angled sleeves + hands (30+ = Left arm, 40+ = Right arm)
+    addEllipsoid(mb, -0.57, 0.635, 0.0, 0.18, 0.062, 0.185, 6, 4, 0.0);
+    addEllipsoid(mb, 0.57, 0.635, 0.0, 0.18, 0.062, 0.185, 6, 4, 0.0);
+    addCapsule(mb, -0.60, 0.625, 0.0, -0.68, 0.495, 0.015, 0.15, 0.125, 5, 30.0);
+    addCapsule(mb, 0.60, 0.625, 0.0, 0.68, 0.495, 0.015, 0.15, 0.125, 5, 40.0);
+    addEllipsoid(mb, -0.68, 0.495, 0.015, 0.125, 0.042, 0.125, 5, 3, 30.0);
+    addEllipsoid(mb, 0.68, 0.495, 0.015, 0.125, 0.042, 0.125, 5, 3, 40.0);
+    addCapsule(mb, -0.68, 0.495, 0.015, -0.67, 0.385, 0.055, 0.122, 0.102, 5, 30.0);
+    addCapsule(mb, 0.68, 0.495, 0.015, 0.67, 0.385, 0.055, 0.122, 0.102, 5, 40.0);
+    addEllipsoid(mb, -0.67, 0.365, 0.060, 0.10, 0.036, 0.105, 5, 3, 31.0);
+    addEllipsoid(mb, 0.67, 0.365, 0.060, 0.10, 0.036, 0.105, 5, 3, 41.0);
+    // Neck & head
+    addCapsule(mb, 0.0, 0.71, 0.0, 0.0, 0.79, 0.0, 0.16, 0.15, 5, 1.0);
+    addEllipsoid(mb, 0.0, 0.875, 0.02, 0.28, 0.105, 0.28, 8, 5, 1.0);
+    // Short cropped hair cap
+    addEllipsoid(mb, 0.0, 0.925, -0.03, 0.29, 0.072, 0.29, 8, 4, 2.0);
+    return finalizeMesh(mb);
+  }
+
+  function buildFemaleFigurineGeometry() {
+    const mb = createMeshBuilder();
+    // Slender lower legs & shoes (10+ = Left leg, 20+ = Right leg)
+    addCapsule(mb, -0.17, 0.03, 0.0, -0.17, 0.19, 0.0, 0.095, 0.105, 5, 11.0);
+    addCapsule(mb, 0.17, 0.03, 0.0, 0.17, 0.19, 0.0, 0.095, 0.105, 5, 21.0);
+    addEllipsoid(mb, -0.17, 0.028, 0.06, 0.105, 0.028, 0.17, 5, 3, 12.0);
+    addEllipsoid(mb, 0.17, 0.028, 0.06, 0.105, 0.028, 0.17, 5, 3, 22.0);
+    // Flared A-line dress & cinched hourglass bodice
+    addLathe(mb, [
+      [0.14, 0.00, 0.00],
+      [0.14, 0.66, 0.60],
+      [0.26, 0.54, 0.48],
+      [0.38, 0.41, 0.35],
+      [0.46, 0.27, 0.23],
+      [0.57, 0.41, 0.32],
+      [0.66, 0.44, 0.27],
+      [0.70, 0.22, 0.20],
+      [0.70, 0.00, 0.00]
+    ], 9, 0, 0, 0.0);
+    // Smooth dress cap-sleeves bridging into seated shoulder joints, bent elbows & forearms (30+ = Left arm, 40+ = Right arm)
+    addEllipsoid(mb, -0.40, 0.635, 0.0, 0.14, 0.052, 0.145, 5, 3, 0.0);
+    addEllipsoid(mb, 0.40, 0.635, 0.0, 0.14, 0.052, 0.145, 5, 3, 0.0);
+    addEllipsoid(mb, -0.44, 0.615, 0.0, 0.105, 0.042, 0.108, 5, 3, 31.0);
+    addEllipsoid(mb, 0.44, 0.615, 0.0, 0.105, 0.042, 0.108, 5, 3, 41.0);
+    addCapsule(mb, -0.44, 0.618, 0.0, -0.54, 0.505, 0.015, 0.10, 0.088, 5, 31.0);
+    addCapsule(mb, 0.44, 0.618, 0.0, 0.54, 0.505, 0.015, 0.10, 0.088, 5, 41.0);
+    addEllipsoid(mb, -0.54, 0.505, 0.015, 0.088, 0.034, 0.088, 5, 3, 31.0);
+    addEllipsoid(mb, 0.54, 0.505, 0.015, 0.088, 0.034, 0.088, 5, 3, 41.0);
+    addCapsule(mb, -0.54, 0.505, 0.015, -0.52, 0.395, 0.055, 0.086, 0.072, 5, 31.0);
+    addCapsule(mb, 0.54, 0.505, 0.015, 0.52, 0.395, 0.055, 0.086, 0.072, 5, 41.0);
+    addEllipsoid(mb, -0.52, 0.382, 0.060, 0.074, 0.032, 0.078, 5, 3, 31.0);
+    addEllipsoid(mb, 0.52, 0.382, 0.060, 0.074, 0.032, 0.078, 5, 3, 41.0);
+    // Slender neck & head
+    addCapsule(mb, 0.0, 0.69, 0.0, 0.0, 0.78, 0.0, 0.12, 0.11, 5, 1.0);
+    addEllipsoid(mb, 0.0, 0.86, 0.02, 0.25, 0.098, 0.25, 8, 5, 1.0);
+    // Sculpted hair bob + trailing ponytail
+    addEllipsoid(mb, 0.0, 0.89, -0.05, 0.285, 0.102, 0.295, 8, 4, 2.0);
+    addCapsule(mb, 0.0, 0.84, -0.26, 0.0, 0.64, -0.39, 0.145, 0.085, 5, 2.0);
+    return finalizeMesh(mb);
+  }
+
+  function buildHeartGeometry() {
+    const mb = createMeshBuilder();
+    const segU = 32;
+    const segV = 12;
+    const cols = segU + 1;
+    const cx = 0.0;
+    const cy = 0.56;
+
+    for (let iv = 0; iv <= segV; iv++) {
+      const phi = (iv / segV) * Math.PI;
+      const lat = Math.sin(phi);
+      const pz = Math.cos(phi) * 0.44;
+      for (let iu = 0; iu <= segU; iu++) {
+        const u = (iu / segU) * Math.PI * 2;
+        const su = Math.sin(u);
+        const hx = su * su * su * 0.95;
+        const rawY = 13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u);
+        const hy = (rawY + 17) / 29;
+        const px = cx + (hx - cx) * lat;
+        const py = cy + (hy - cy) * lat;
+        pushMeshVert(mb, px, py, pz, 0, 0, 0, 0.0);
+      }
+    }
+
+    const triList = [];
+    for (let iv = 0; iv < segV; iv++) {
+      for (let iu = 0; iu < segU; iu++) {
+        const a = iv * cols + iu;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        if (iv > 0) triList.push([a, c, b]);
+        if (iv < segV - 1) triList.push([b, c, d]);
+      }
+    }
+
+    const verts = mb.verts;
+    for (let t = 0; t < triList.length; t++) {
+      const [i0, i1, i2] = triList[t];
+      const o0 = i0 * 7, o1 = i1 * 7, o2 = i2 * 7;
+      const e1x = verts[o1] - verts[o0], e1y = verts[o1 + 1] - verts[o0 + 1], e1z = verts[o1 + 2] - verts[o0 + 2];
+      const e2x = verts[o2] - verts[o0], e2y = verts[o2 + 1] - verts[o0 + 1], e2z = verts[o2 + 2] - verts[o0 + 2];
+      let nx = e1y * e2z - e1z * e2y;
+      let ny = e1z * e2x - e1x * e2z;
+      let nz = e1x * e2y - e1y * e2x;
+      const mx = (verts[o0] + verts[o1] + verts[o2]) / 3 - cx;
+      const my = (verts[o0 + 1] + verts[o1 + 1] + verts[o2 + 1]) / 3 - cy;
+      const mz = (verts[o0 + 2] + verts[o1 + 2] + verts[o2 + 2]) / 3;
+      if (nx * mx + ny * my + nz * mz < 0) {
+        nx = -nx; ny = -ny; nz = -nz;
+      }
+      verts[o0 + 3] += nx; verts[o0 + 4] += ny; verts[o0 + 5] += nz;
+      verts[o1 + 3] += nx; verts[o1 + 4] += ny; verts[o1 + 5] += nz;
+      verts[o2 + 3] += nx; verts[o2 + 4] += ny; verts[o2 + 5] += nz;
+      mb.indices.push(i0, i1, i2);
+    }
+
+    const vertCount = verts.length / 7;
+    for (let v = 0; v < vertCount; v++) {
+      const o = v * 7;
+      const nl = Math.hypot(verts[o + 3], verts[o + 4], verts[o + 5]);
+      if (nl > 1e-6) {
+        verts[o + 3] /= nl;
+        verts[o + 4] /= nl;
+        verts[o + 5] /= nl;
+      } else {
+        verts[o + 3] = 0;
+        verts[o + 4] = 0;
+        verts[o + 5] = verts[o + 2] >= 0 ? 1 : -1;
+      }
+    }
+    return finalizeMesh(mb);
+  }
+
+  function buildPlateGeometry(simOrW, maybeD) {
+    const hasSim = simOrW && typeof simOrW === "object";
+    const W = hasSim ? simOrW.worldW : simOrW;
+    const D = hasSim ? simOrW.worldD : maybeD;
+    const cols = hasSim && simOrW.terrainCols ? simOrW.terrainCols : 129;
+    const rows = hasSim && simOrW.terrainRows ? simOrW.terrainRows : 91;
+    const grid = hasSim && simOrW.terrainGrid ? simOrW.terrainGrid : null;
+    const H = -68;
+    const dx = W / (cols - 1);
+    const dz = D / (rows - 1);
+    const verts = [];
+    const indices = [];
+
+    const hAt = (cx, rz) => {
+      if (!grid) return 0;
+      const cc = cx < 0 ? 0 : cx >= cols ? cols - 1 : cx;
+      const rr = rz < 0 ? 0 : rz >= rows ? rows - 1 : rz;
+      return grid[rr * cols + cc];
+    };
+    const pushV = (x, y, z, nx, ny, nz) => {
+      const idx = verts.length / 6;
+      verts.push(x, y, z, nx, ny, nz);
+      return idx;
+    };
+
+    // Subdivided topographic surface mesh
+    for (let rz = 0; rz < rows; rz++) {
+      const z = (rz / (rows - 1)) * D;
+      const sz = (rz === 0 || rz === rows - 1) ? dz : 2 * dz;
+      for (let cx = 0; cx < cols; cx++) {
+        const x = (cx / (cols - 1)) * W;
+        const sx = (cx === 0 || cx === cols - 1) ? dx : 2 * dx;
+        const y = hAt(cx, rz);
+        const nx = (hAt(cx - 1, rz) - hAt(cx + 1, rz)) / sx;
+        const ny = 1.0;
+        const nz = (hAt(cx, rz - 1) - hAt(cx, rz + 1)) / sz;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        pushV(x, y, z, nx / nl, ny / nl, nz / nl);
+      }
+    }
+    for (let rz = 0; rz < rows - 1; rz++) {
+      for (let cx = 0; cx < cols - 1; cx++) {
+        const a = rz * cols + cx;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    // Visual-only extended topographic terrain apron fading into distant golden-hour fog
+    const EXT = 5200;
+    const R = 16;
+    const sampleGridH = (wx, wz) => {
+      if (!grid) return 0;
+      const fx = clamp(wx / W, 0, 1) * (cols - 1);
+      const fz = clamp(wz / D, 0, 1) * (rows - 1);
+      const cx0 = Math.min(cols - 2, Math.max(0, Math.floor(fx)));
+      const rz0 = Math.min(rows - 2, Math.max(0, Math.floor(fz)));
+      const tx = fx - cx0;
+      const tz = fz - rz0;
+      const h00 = hAt(cx0, rz0);
+      const h10 = hAt(cx0 + 1, rz0);
+      const h01 = hAt(cx0, rz0 + 1);
+      const h11 = hAt(cx0 + 1, rz0 + 1);
+      return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+    };
+    const apronY = (wx, wz) => {
+      const dxOut = wx < 0 ? -wx : (wx > W ? wx - W : 0);
+      const dzOut = wz < 0 ? -wz : (wz > D ? wz - D : 0);
+      const outDist = Math.hypot(dxOut, dzOut);
+      const edgeH = sampleGridH(wx, wz);
+      if (outDist <= 0) return edgeH;
+      const rolling =
+        Math.sin(wx * 0.0028 + wz * 0.0014) * 14 +
+        Math.cos(wz * 0.0034 - wx * 0.0019) * 12 +
+        Math.sin((wx + wz) * 0.0062) * 5 -
+        4;
+      const tSmooth = Math.min(1, outDist / 480);
+      const blend = tSmooth * tSmooth * (3 - 2 * tSmooth);
+      const taper = 1 - 0.65 * Math.min(1, outDist / EXT);
+      return (edgeH * (1 - blend) + rolling * blend) * taper;
+    };
+
+    const ringDist = [];
+    for (let r = 0; r <= R; r++) {
+      ringDist.push(EXT * Math.pow(r / R, 1.7));
+    }
+    const xsInner = Array.from({ length: cols }, (_, i) => (i / (cols - 1)) * W);
+    const zsInner = Array.from({ length: rows }, (_, i) => (i / (rows - 1)) * D);
+    const xsLeft = Array.from({ length: R + 1 }, (_, i) => -ringDist[R - i]);
+    const xsRight = Array.from({ length: R + 1 }, (_, i) => W + ringDist[i]);
+    const zsTop = Array.from({ length: R + 1 }, (_, i) => -ringDist[R - i]);
+    const zsBottom = Array.from({ length: R + 1 }, (_, i) => D + ringDist[i]);
+
+    const addApronPatch = (xArr, zArr) => {
+      const base = verts.length / 6;
+      const xn = xArr.length;
+      const zn = zArr.length;
+      const eps = 18;
+      for (let zi = 0; zi < zn; zi++) {
+        const z = zArr[zi];
+        for (let xi = 0; xi < xn; xi++) {
+          const x = xArr[xi];
+          const y = apronY(x, z);
+          const nx = (apronY(x - eps, z) - apronY(x + eps, z)) / (2 * eps);
+          const nz = (apronY(x, z - eps) - apronY(x, z + eps)) / (2 * eps);
+          const nl = Math.hypot(nx, 1.0, nz) || 1;
+          pushV(x, y, z, nx / nl, 1.0 / nl, nz / nl);
+        }
+      }
+      for (let zi = 0; zi < zn - 1; zi++) {
+        for (let xi = 0; xi < xn - 1; xi++) {
+          const a = base + zi * xn + xi;
+          const b = a + 1;
+          const c = a + xn;
+          const d = c + 1;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+    };
+
+    // North, South, West, East strips & 4 corner aprons
+    addApronPatch(xsInner, zsTop);
+    addApronPatch(xsInner, zsBottom);
+    addApronPatch(xsLeft, zsInner);
+    addApronPatch(xsRight, zsInner);
+    addApronPatch(xsLeft, zsTop);
+    addApronPatch(xsRight, zsTop);
+    addApronPatch(xsLeft, zsBottom);
+    addApronPatch(xsRight, zsBottom);
+
+    return {
+      vertices: new Float32Array(verts),
+      indices: new Uint16Array(indices),
+      indexCount: indices.length
+    };
+  }
+
+  class SocietyRenderer {
+    constructor(canvas, sim) {
+      this.canvas = canvas;
+      this.labelCanvas = document.getElementById("label-canvas");
+      this.labelCtx = this.labelCanvas ? this.labelCanvas.getContext("2d") : null;
+      this.sim = sim;
+
+      this.viewW = 1280;
+      this.viewH = 800;
+      this.dpr = 1;
+
+      this.fov = (44 * Math.PI) / 180;
+      this.near = 25;
+      this.far = 24000;
+      this.vp = new Float32Array(16);
+      this.camPos = [0, 0, 0];
+      this.camForward = [0, 0, -1];
+      this.camRight = [1, 0, 0];
+      this.camUp = [0, 1, 0];
+      this.focalPx = 800;
+
+      // Temporal-EMA heatmap field (56x39 grid) with per-category tracking for vivid zones
+      this.hmCols = 56;
+      this.hmRows = 39;
+      this.hmCatCount = 5;
+      const hmCount = this.hmCols * this.hmRows;
+      this.hmCurR = new Float32Array(hmCount);
+      this.hmCurG = new Float32Array(hmCount);
+      this.hmCurB = new Float32Array(hmCount);
+      this.hmCurW = new Float32Array(hmCount);
+      this.hmEmaR = new Float32Array(hmCount);
+      this.hmEmaG = new Float32Array(hmCount);
+      this.hmEmaB = new Float32Array(hmCount);
+      this.hmEmaW = new Float32Array(hmCount);
+      this.hmCatCur = new Float32Array(hmCount * this.hmCatCount);
+      this.hmCatEma = new Float32Array(hmCount * this.hmCatCount);
+      this.hmCatTmp = new Float32Array(hmCount * this.hmCatCount);
+      this.hmCatBlur = new Float32Array(hmCount * this.hmCatCount);
+      this.hmLens = null;
+      this.hmInitialized = false;
+      this.hmLastSampleSec = -10;
+      this.hmLastRenderSec = -1;
+      this.hmLastYear = -1;
+      this.camAnim = null;
+      this.autoSpin = true;
+      this.spinSpeed = 0.048; // ~1 slow 360° spin every ~2.2 min
+      this.curSpinSpeed = this.spinSpeed;
+      this.userInteracting = false;
+      this._visibleChatIds = new Set();
+      this.visibleChatBalloons = [];
+      this.speakingChatKey = null;
+      this.resetChatStats();
+
+      this.resetView();
+
+      this.gl = canvas.getContext("webgl2", { alpha: false, antialias: true, stencil: true, powerPreference: "high-performance" });
+      if (!this.gl) {
+        throw new Error("WebGL2 is unavailable");
+      }
+      this._initGL();
+      this.resize();
+      this._updateCamera();
+    }
+
+    resetChatStats() {
+      this._ambientChats = [];
+      this._ambientChatNextSec = 0;
+      this.visibleChatBalloons = [];
+      this.speakingChatKey = null;
+      this._recentAmbByCat = Object.create(null);
+      this._recentlyShownTexts = [];
+      this.ambientChatCounts = {
+        couple: 0,
+        toddler: 0,
+        youth: 0,
+        courting: 0,
+        debate: 0,
+        coalition: 0,
+        interfaith: 0,
+        elder: 0,
+        struggle: 0,
+        affluent: 0,
+        civic: 0,
+        shock_boom: 0,
+        shock_famine: 0,
+        shock_plague: 0
+      };
+      this.ambientChatTotal = 0;
+    }
+
+    getAmbientChatStats() {
+      return {
+        counts: this.ambientChatCounts ? { ...this.ambientChatCounts } : {},
+        total: this.ambientChatTotal || 0
+      };
+    }
+
+    _pickFreshAmbient(pool, cat = "general") {
+      if (!pool || !pool.length) return "";
+      const byCat = this._recentAmbByCat || (this._recentAmbByCat = Object.create(null));
+      const recent = byCat[cat] || (byCat[cat] = []);
+      const fresh = pool.filter((s) => !recent.includes(s));
+      const src = fresh.length ? fresh : pool;
+      const chosen = src[Math.floor(Math.random() * src.length)];
+      const maxKeep = Math.min(Math.max(1, pool.length - 1), 11);
+      recent.push(chosen);
+      while (recent.length > maxKeep) recent.shift();
+      return chosen;
+    }
+
+    _nearestCityName(p, sim) {
+      const spots = sim && sim.hotspots;
+      if (!spots || !spots.length) return "the basin";
+      let best = spots[0];
+      let bestD2 = Infinity;
+      for (let i = 0; i < spots.length; i++) {
+        const s = spots[i];
+        const dx = p.x - s.x;
+        const dz = p.z - s.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = s;
+        }
+      }
+      return best && best.name ? best.name : "the square";
+    }
+
+    _buildAmbientLine(p, other, relation, sim) {
+      const pol = sim.coalitions[p.politics];
+      const rel = sim.religions[p.religion];
+      const otherFirst = other && other.name ? other.name.split(" ")[0] : "";
+      const city = this._nearestCityName(p, sim);
+      const shockType = (sim.shock && sim.shock.remaining > 0) ? sim.shock.type : null;
+
+      if (shockType && Math.random() < 0.45) {
+        if (shockType === "boom") {
+          return {
+            category: "shock_boom",
+            text: this._pickFreshAmbient([
+              `Trade is booming in ${city}!`,
+              "Markets are overflowing!",
+              "Everyone's hiring this year",
+              "Never seen profits this high!",
+              `${city} feels electric today`,
+              "Merchants can't unpack fast enough",
+              "Orders doubled overnight!",
+              `Busy docks down at ${city}`,
+              "Best wages we've seen in years",
+              "Even small stalls are thriving!",
+              "Golden season across the basin"
+            ], "shock_boom"),
+            accent: "#4ade80",
+            icon: "✦"
+          };
+        }
+        if (shockType === "famine") {
+          return {
+            category: "shock_famine",
+            text: this._pickFreshAmbient([
+              "Grain stores are running low...",
+              "Hope the harvest turns soon",
+              `Hard winter near ${city}`,
+              "Rationing every last loaf",
+              "We have to share what we have",
+              "Wagons arrived half-empty again",
+              "Shelves are bare at dusk",
+              `Dry wind blowing through ${city}`,
+              "Stretching soup for another day",
+              "Even wealthy houses feel it",
+              "Saving seeds for next spring"
+            ], "shock_famine"),
+            accent: "#fb923c",
+            icon: "•"
+          };
+        }
+        if (shockType === "plague") {
+          return {
+            category: "shock_plague",
+            text: this._pickFreshAmbient([
+              "Keep distance, fever spreads!",
+              `Healers are swamped in ${city}`,
+              "Checking on our neighbors...",
+              "Stay strong through the fever",
+              "Wash hands and keep clear",
+              "Streets look quieter tonight",
+              "Leaving herbs on the porch",
+              "Praying the clinics hold out",
+              `Avoid packed lanes in ${city}`,
+              "Keep lanterns lit for sick kin",
+              "Wait out this contagion indoors"
+            ], "shock_plague"),
+            accent: "#f87171",
+            icon: "✚"
+          };
+        }
+      }
+
+      const options = [];
+
+      if (relation === "couple") {
+        options.push({
+          category: "couple",
+          build: () => ({
+            category: "couple",
+            text: this._pickFreshAmbient([
+              `Lovely twilight, ${otherFirst || "dear"}`,
+              `Walk with me toward ${city}?`,
+              "Glad we're in this together",
+              "How's your spirit holding up?",
+              otherFirst ? `${otherFirst}, look at that sky` : "Best part of my day",
+              "Still feels like day one",
+              "Let's grab supper by the hill",
+              "Everything's calmer with you",
+              "Notice how warm the lights look?",
+              "Race you to the courtyard bench",
+              otherFirst ? `What's on your mind, ${otherFirst}?` : "Share a quiet mile?",
+              "Home's wherever we wander",
+              "Good day or hard day, we're fine",
+              "Pick up tea near the plaza?",
+              "Glad I slowed down for you"
+            ], "couple"),
+            accent: "#f4b860",
+            icon: "♥"
+          })
+        });
+      }
+
+      if (relation === "child") {
+        const isToddler = Boolean(other && other.age < 4);
+        const childCat = isToddler ? "toddler" : "youth";
+        const lines = isToddler
+          ? [
+              `Easy steps, ${otherFirst}!`,
+              `Watch your footing, ${otherFirst}`,
+              `Hold my hand, little ${otherFirst}`,
+              "Not too fast on the slope!",
+              `Look at the towers, ${otherFirst}!`,
+              `Who's walking so tall, ${otherFirst}?`,
+              "Careful near the cobblestones",
+              `Hear the bells, little ${otherFirst}?`,
+              "Up the path we go!",
+              `Stay in my shadow, ${otherFirst}`,
+              "No running ahead of me!",
+              `Spot the flags up high, ${otherFirst}?`
+            ]
+          : [
+              `Keep close near ${city}, ${otherFirst}`,
+              `Stay right beside me, ${otherFirst}`,
+              "How were lessons today?",
+              "Watch out for the crowd ahead",
+              `Remember what ${rel ? rel.name : "we"} teach`,
+              `Help carry the satchel, ${otherFirst}?`,
+              "Tell me who you met at noon",
+              "Almost home past this ridge",
+              `Curious about ${city} council?`,
+              "Save room for warm bread tonight",
+              "Stay polite to the elders ahead",
+              `Growing fast every year, ${otherFirst}`
+            ];
+        options.push({
+          category: childCat,
+          build: () => ({
+            category: childCat,
+            text: this._pickFreshAmbient(lines, childCat),
+            accent: "#fde047",
+            icon: "✦"
+          })
+        });
+      }
+
+      if (relation === "courting") {
+        options.push({
+          category: "courting",
+          build: () => ({
+            category: "courting",
+            text: this._pickFreshAmbient([
+              otherFirst ? `Good seeing you, ${otherFirst}!` : "Hello there!",
+              "Care to stroll by the square?",
+              `Come here from ${city}?`,
+              "Funny running into you here",
+              "What brings you out tonight?",
+              otherFirst ? `Mind if I join you, ${otherFirst}?` : "First evening walk here?",
+              "You look familiar from the hill",
+              "Know any good tea spots near?",
+              `Heard ${city} bazaar stays late`,
+              "Nice pace for an evening walk",
+              otherFirst ? `Walk a spell with me, ${otherFirst}?` : "Heading toward the ridge?",
+              "I don't think we've met yet!",
+              "Best view of the lights is up there",
+              "Hope to cross paths again soon"
+            ], "courting"),
+            accent: "#38bdf8",
+            icon: "♥"
+          })
+        });
+      }
+
+      if (other) {
+        const oPol = sim.coalitions[other.politics];
+        const oRel = sim.religions[other.religion];
+
+        if (other.politics !== p.politics && pol && oPol) {
+          options.push({
+            category: "debate",
+            build: () => ({
+              category: "debate",
+              text: this._pickFreshAmbient([
+                `${pol.name} vs ${oPol.name}? Let's talk`,
+                `Why back ${oPol.name} here?`,
+                `${pol.name} still makes sense to me`,
+                `${oPol.name} has a point on taxes`,
+                "We'll have to agree to disagree",
+                `Show me where ${oPol.name} works`,
+                `${pol.name} protects real balance`,
+                "Council needs both voices heard",
+                "Compare trade, not slogans!",
+                `${city} runs better ${pol.name}`,
+                "You make a sharp case, friend",
+                "Still voting differently tomorrow!",
+                `Fair critique of ${pol.name}, honestly`
+              ], "debate"),
+              accent: pol.color,
+              icon: "▲"
+            })
+          });
+        } else if (other.politics === p.politics && pol) {
+          options.push({
+            category: "coalition",
+            build: () => ({
+              category: "coalition",
+              text: this._pickFreshAmbient([
+                `${pol.name} is gaining ground!`,
+                `Good turnout for ${pol.name}`,
+                `${pol.name} knows what ${city} needs`,
+                `Voting ${pol.name} next cycle`,
+                `${pol.name} hall looked packed!`,
+                "Glad more neighbors back us",
+                `Heard the ${pol.name} speech yet?`,
+                `Steady momentum for ${pol.name}`,
+                `Best path ahead is ${pol.name}`,
+                "Our ward stays solidly aligned",
+                `${pol.name} delivered on promises`,
+                `Did you sign the ${pol.name} roll?`
+              ], "coalition"),
+              accent: pol.color,
+              icon: "▲"
+            })
+          });
+        }
+
+        if (other.religion !== p.religion && rel && oRel) {
+          options.push({
+            category: "interfaith",
+            build: () => ({
+              category: "interfaith",
+              text: this._pickFreshAmbient([
+                `Respect to ${oRel.name} folk`,
+                `${rel.name} and ${oRel.name} share peace`,
+                `Curious how ${oRel.name} celebrates`,
+                `${rel.name} guides my mornings`,
+                "Different hymns, same kindness",
+                `Your ${oRel.name} festival looked bright`,
+                `Tell me about ${oRel.name} vows`,
+                `${city} shines with many faiths`,
+                "Every lantern warms this square",
+                `We ask the same mercy in ${rel.name}`,
+                "Good neighbors pass wisdom on",
+                `${oRel.name} bells sounded lovely`
+              ], "interfaith"),
+              accent: rel.color,
+              icon: "✧"
+            })
+          });
+        }
+      }
+
+      if (p.age >= 68) {
+        options.push({
+          category: "elder",
+          build: () => ({
+            category: "elder",
+            text: this._pickFreshAmbient([
+              `${city} sure has grown since my youth`,
+              "Seen three generations walk here",
+              "Take your time, life moves quick",
+              "My knees know every hill here",
+              "Once those towers were just tents",
+              "Youth runs fast; wisdom walks",
+              "Golden light suits old streets",
+              "I planted trees along this slope",
+              "Good boots matter past seventy",
+              "Every bell tone holds a memory",
+              "Patience settles most quarrels",
+              `Proud of how ${city} grew up`
+            ], "elder"),
+            accent: "#cbd5e1",
+            icon: "•"
+          })
+        });
+      }
+
+      if (p.wealth < 15) {
+        options.push({
+          category: "struggle",
+          build: () => ({
+            category: "struggle",
+            text: this._pickFreshAmbient([
+              `Looking for steady work in ${city}`,
+              "Rent's steep near the plaza...",
+              "Every coin counts this season",
+              "Hoping tomorrow pays better",
+              "Picking up odd shifts at dusk",
+              "Boots are wearing thin again...",
+              "Price of flour crept up twice",
+              "Wish the guild would hire apprentices",
+              "Splitting rations till market day",
+              "Hard saving when work runs slow",
+              "One good break would change it",
+              "Still standing, still trying"
+            ], "struggle"),
+            accent: "#fbbf24",
+            icon: "•"
+          })
+        });
+      }
+
+      if (p.wealth > 180) {
+        options.push({
+          category: "affluent",
+          build: () => ({
+            category: "affluent",
+            text: this._pickFreshAmbient([
+              `${city} trades briskly this year`,
+              "Backing a new caravan route",
+              "Time to endow the hillside hall",
+              "Good margins at the bazaar",
+              "Inspecting the wool ledger tonight",
+              "Adding two carts to the convoy",
+              "Craft quality is climbing fast",
+              "Fine vintage at the upper terrace",
+              "Investing in ${city} granaries",
+              "Demand from the coast doubled",
+              "Settling three accounts at dawn",
+              "Sponsoring the autumn festival"
+            ], "affluent"),
+            accent: "#34d399",
+            icon: "✦"
+          })
+        });
+      }
+
+      if (relation === "neighbor" || options.length === 0) {
+        options.push({
+          category: "civic",
+          build: () => ({
+            category: "civic",
+            text: this._pickFreshAmbient([
+              `Quiet dusk over ${city}`,
+              `Meet me at ${city} plaza later`,
+              rel ? `Blessings of ${rel.name}` : "Peace to you, neighbor",
+              pol ? `What's new with ${pol.name}?` : "Fine weather for a walk",
+              `Crowds are lively by ${city}`,
+              "Did you hear the council bells?",
+              `Smells like roasted grain near ${city}`,
+              "Breeze feels crisp off the ridge",
+              "How's your household holding up?",
+              "Headed uphill or toward market?",
+              "New lanterns along the north path!",
+              "Half the town is out walking",
+              "See you at tomorrow's gathering",
+              "Good evening for a long stroll"
+            ], "civic"),
+            accent: rel ? rel.color : (pol ? pol.color : "#93c5d8"),
+            icon: rel ? "✧" : "•"
+          })
+        });
+      }
+
+      const activeCats = new Set((this._ambientChats || []).map((a) => a.category));
+      const freshOpts = options.filter((o) => !activeCats.has(o.category));
+      const pool = freshOpts.length ? freshOpts : options;
+      return pool[Math.floor(Math.random() * pool.length)].build();
+    }
+
+    _buildAmbientReply(category, speaker, listener, sim) {
+      const spFirst = speaker && speaker.name ? speaker.name.split(" ")[0] : "";
+      const pol = sim.coalitions[listener ? listener.politics : 2];
+      const rel = sim.religions[listener ? listener.religion : 4];
+      switch (category) {
+        case "couple":
+          return {
+            text: this._pickFreshAmbient([
+              spFirst ? `Right beside you, ${spFirst}` : "Right beside you",
+              "Wouldn't miss this walk",
+              "Look at the lantern light!",
+              "Same here, my love",
+              "Let's take the scenic way",
+              "Always better together",
+              "Best hour of my week",
+              spFirst ? `Lead on, ${spFirst}` : "Lead the way",
+              "Warm air tonight, isn't it?",
+              "Tea sounds wonderful right now",
+              "Glad we slowed down tonight",
+              "Nothing else I'd rather do"
+            ], "r_couple"),
+            accent: "#f4b860",
+            icon: "♥"
+          };
+        case "youth":
+          return {
+            text: this._pickFreshAmbient([
+              "Right behind you!",
+              "Okay, slowing down!",
+              "Look how tall the hall is!",
+              "Can we walk past the square?",
+              "I'm keeping up!",
+              "Lessons went great today!",
+              "Did you see the banners?",
+              "Almost beaten you to the top!",
+              "Race you to that lamp!",
+              "Wait till I tell you what happened!"
+            ], "r_youth"),
+            accent: "#facc15",
+            icon: "✦"
+          };
+        case "courting":
+          return {
+            text: this._pickFreshAmbient([
+              spFirst ? `Glad to join you, ${spFirst}!` : "Glad to join you!",
+              "Actually, I just arrived here",
+              "I'd love some company!",
+              "The hill breeze feels great",
+              "Tell me more on the walk!",
+              spFirst ? `Nice meeting you, ${spFirst}` : "Nice meeting you!",
+              "Sure, I know a quiet path!",
+              "My evening just got brighter",
+              "Just strolling by the plaza too",
+              "Love this view at twilight",
+              "Always happy for a good chat!",
+              "Maybe we'll run into each other!"
+            ], "r_courting"),
+            accent: "#38bdf8",
+            icon: "♥"
+          };
+        case "debate":
+          return {
+            text: this._pickFreshAmbient([
+              pol ? `Hear ${pol.name} out first!` : "Hear my side out first!",
+              "Fair point, though I differ",
+              "Wait till the next vote!",
+              pol ? `${pol.name} built this district` : "Results speak louder!",
+              "Good debate, neighbor",
+              "Let's check the numbers first",
+              "That argument's got teeth",
+              "You might shift my view yet",
+              "Town needs honest disagreement",
+              "Still backing our platform!",
+              "We'll see next council session"
+            ], "r_debate"),
+            accent: pol ? pol.color : "#60a5fa",
+            icon: "▲"
+          };
+        case "coalition":
+          return {
+            text: this._pickFreshAmbient([
+              pol ? `Count me in for ${pol.name}!` : "Count me in too!",
+              "Exactly what I've been saying",
+              "Hope our turnout stays high",
+              "You nailed it, neighbor!",
+              "Whole street agrees with us",
+              `Saw ${pol ? pol.name : "our"} posters everywhere`,
+              "Steady hands keep us strong",
+              "Ready for next council vote!",
+              "Couldn't agree more tonight",
+              "Our voice is growing louder"
+            ], "r_coalition"),
+            accent: pol ? pol.color : "#818cf8",
+            icon: "▲"
+          };
+        case "interfaith":
+          return {
+            text: this._pickFreshAmbient([
+              rel ? `Warm wishes from ${rel.name}` : "Warm wishes to you",
+              "Our traditions overlap a lot",
+              "Happy to show you sometime!",
+              "Peace between neighbors first",
+              "I admired your lanterns too",
+              "Kindness speaks every tongue",
+              "Stop by our gathering sometime",
+              "Harmony makes the hill bright",
+              "Respect runs both ways here",
+              "Good hearing another tradition"
+            ], "r_interfaith"),
+            accent: rel ? rel.color : "#c084fc",
+            icon: "✧"
+          };
+        case "elder":
+          return {
+            text: this._pickFreshAmbient([
+              "How true, times fly fast",
+              "Tell me how the basin looked",
+              "Wise words to remember",
+              "Always good hearing your stories",
+              "Walk gently on these stones",
+              "You've seen so much change here",
+              "Glad you're out this evening",
+              "That bench still has your name!",
+              "Old songs still hold truth",
+              "Respect to your long years"
+            ], "r_elder"),
+            accent: "#cbd5e1",
+            icon: "•"
+          };
+        case "struggle":
+          return {
+            text: this._pickFreshAmbient([
+              "Hang in there, neighbor",
+              "Saw openings near the harbor!",
+              "Same boat this month...",
+              "Let's look out for each other",
+              "Tomorrow's caravan brings work",
+              "Happy to split what bread I have",
+              "Keep pushing, tide will turn",
+              "Try the baker's stall at dawn",
+              "Rough stretch, we'll endure",
+              "Sending good luck your way"
+            ], "r_struggle"),
+            accent: "#fbbf24",
+            icon: "•"
+          };
+        case "affluent":
+          return {
+            text: this._pickFreshAmbient([
+              "Count my guild interested",
+              "Let's review the ledger tonight",
+              "Splendid year for commerce",
+              "A wise investment indeed",
+              "Send word to my counting house",
+              "Margins on grain look solid",
+              "Harbor routes never looked better",
+              "Backing that venture sounds smart",
+              "Meet at the upper salon later",
+              "Prosperity lifts the whole quarter"
+            ], "r_affluent"),
+            accent: "#34d399",
+            icon: "✦"
+          };
+        case "shock_boom":
+          return {
+            text: this._pickFreshAmbient([
+              "Stalls are packed today!",
+              "Best harvest wages in years",
+              "Everyone's spirits are lifted!",
+              "Coins jingling down every lane!",
+              "Guild halls are hiring nonstop!",
+              "Wait till you see the bazaar!",
+              "What a time to open a shop!",
+              "Caravans rolling in all evening",
+              "Never seen the plaza livelier"
+            ], "r_boom"),
+            accent: "#4ade80",
+            icon: "✦"
+          };
+        case "shock_famine":
+          return {
+            text: this._pickFreshAmbient([
+              "We'll share our pantry too",
+              "Praying rain breaks soon...",
+              "Holding together gets us by",
+              "Every neighbor counts right now",
+              "Bringing soup over later",
+              "Hope the south wagons make it",
+              "Stretching stores till spring",
+              "Lean days, stay strong friend",
+              "Keep hope, clouds are gathering"
+            ], "r_famine"),
+            accent: "#fb923c",
+            icon: "•"
+          };
+        case "shock_plague":
+          return {
+            text: this._pickFreshAmbient([
+              "Keeping windows open for air",
+              "Left broth at their doorstep",
+              "Stay safe out there!",
+              "Check on the elders nearby",
+              "Stepping wide around crowds",
+              "Healers are doing all they can",
+              "Wash up and get plenty rest",
+              "We'll outlast this wave too",
+              "Sending herbs to your house"
+            ], "r_plague"),
+            accent: "#f87171",
+            icon: "✚"
+          };
+        default:
+          return {
+            text: this._pickFreshAmbient([
+              "Sure, see you at the plaza!",
+              spFirst ? `Good evening, ${spFirst}!` : "Good evening!",
+              "Lovely calm night tonight",
+              "Heard they're ringing at dusk",
+              "Couldn't ask for better air",
+              "Save me a spot at the hall!",
+              "See you after twilight bell",
+              "Safe walk home tonight!",
+              "Quiet hills make glad hearts",
+              "All's well along this ridge",
+              "Catch up tomorrow morning!"
+            ], "r_civic"),
+            accent: rel ? rel.color : (pol ? pol.color : "#93c5d8"),
+            icon: "•"
+          };
+      }
+    }
+
+    _compile(type, src) {
+      const gl = this.gl;
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(sh) || "Shader compile error");
+      }
+      return sh;
+    }
+
+    _link(vsSrc, fsSrc) {
+      const gl = this.gl;
+      const p = gl.createProgram();
+      gl.attachShader(p, this._compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(p, this._compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(p) || "Program link error");
+      }
+      return p;
+    }
+
+    _initGL() {
+      const gl = this.gl;
+
+      // 0. Procedural Golden Hour Sky Dome
+      this.skyProg = this._link(SKY_VS, SKY_FS);
+      this.skyVao = gl.createVertexArray();
+      this.skyLoc = {
+        camForward: gl.getUniformLocation(this.skyProg, "u_camForward"),
+        camRight: gl.getUniformLocation(this.skyProg, "u_camRight"),
+        camUp: gl.getUniformLocation(this.skyProg, "u_camUp"),
+        aspect: gl.getUniformLocation(this.skyProg, "u_aspect"),
+        tanHalfFov: gl.getUniformLocation(this.skyProg, "u_tanHalfFov"),
+        time: gl.getUniformLocation(this.skyProg, "u_time")
+      };
+
+      // 1. Physical 3D Topographic Base Plate & GPU Heightmap Texture
+      this.plateProg = this._link(PLATE_VS, PLATE_FS);
+      this.plateVao = gl.createVertexArray();
+      gl.bindVertexArray(this.plateVao);
+      this.plateVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.plateVbo);
+      this.plateIbo = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.plateIbo);
+      const pPos = gl.getAttribLocation(this.plateProg, "a_pos");
+      const pNrm = gl.getAttribLocation(this.plateProg, "a_nrm");
+      gl.enableVertexAttribArray(pPos);
+      gl.vertexAttribPointer(pPos, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(pNrm);
+      gl.vertexAttribPointer(pNrm, 3, gl.FLOAT, false, 24, 12);
+      this.plateLoc = {
+        vp: gl.getUniformLocation(this.plateProg, "u_vp"),
+        dims: gl.getUniformLocation(this.plateProg, "u_dims"),
+        camPos: gl.getUniformLocation(this.plateProg, "u_camPos"),
+        heatmapTex: gl.getUniformLocation(this.plateProg, "u_heatmapTex"),
+        showHeatmap: gl.getUniformLocation(this.plateProg, "u_showHeatmap"),
+        spotCount: gl.getUniformLocation(this.plateProg, "u_spotCount"),
+        spots: gl.getUniformLocation(this.plateProg, "u_spots"),
+        basinCol: gl.getUniformLocation(this.plateProg, "u_basinCol"),
+        borderCol: gl.getUniformLocation(this.plateProg, "u_borderCol")
+      };
+
+      this.heatmapTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.heatmapTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.hmBlurTmp = new Float32Array(this.hmCols * this.hmRows * 4);
+      this.hmBlurBuf = new Float32Array(this.hmCols * this.hmRows * 4);
+      this.hmTexBytes = new Uint8Array(this.hmCols * this.hmRows * 4);
+      this.spotUniformArr = new Float32Array(6 * 4);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.hmCols, this.hmRows, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.hmTexBytes);
+
+      this.heightTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.terrainVersion = -1;
+      this.plateIndexCount = 0;
+      this._syncTerrainGpu(this.sim);
+
+      // 2b. Terrain-Conforming Floor City Plaques
+      this.signProg = this._link(SIGN_VS, SIGN_FS);
+      this.signLoc = {
+        vp: gl.getUniformLocation(this.signProg, "u_vp"),
+        center: gl.getUniformLocation(this.signProg, "u_center"),
+        halfSize: gl.getUniformLocation(this.signProg, "u_halfSize"),
+        rot: gl.getUniformLocation(this.signProg, "u_rot"),
+        heightTex: gl.getUniformLocation(this.signProg, "u_heightTex"),
+        dims: gl.getUniformLocation(this.signProg, "u_dims"),
+        hGrid: gl.getUniformLocation(this.signProg, "u_hGrid"),
+        hRange: gl.getUniformLocation(this.signProg, "u_hRange"),
+        signTex: gl.getUniformLocation(this.signProg, "u_signTex")
+      };
+      const signUvs = [];
+      const signIdx = [];
+      const sCols = 16;
+      const sRows = 16;
+      for (let rz = 0; rz <= sRows; rz++) {
+        for (let cx = 0; cx <= sCols; cx++) {
+          signUvs.push(cx / sCols, rz / sRows);
+        }
+      }
+      for (let rz = 0; rz < sRows; rz++) {
+        for (let cx = 0; cx < sCols; cx++) {
+          const a = rz * (sCols + 1) + cx;
+          const b = a + 1;
+          const c = a + sCols + 1;
+          const d = c + 1;
+          signIdx.push(a, c, b, b, c, d);
+        }
+      }
+      this.signIndexCount = signIdx.length;
+      this.signVao = gl.createVertexArray();
+      gl.bindVertexArray(this.signVao);
+      const signVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, signVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(signUvs), gl.STATIC_DRAW);
+      const signIbo = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, signIbo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(signIdx), gl.STATIC_DRAW);
+      const sUvLoc = gl.getAttribLocation(this.signProg, "a_uv");
+      gl.enableVertexAttribArray(sUvLoc);
+      gl.vertexAttribPointer(sUvLoc, 2, gl.FLOAT, false, 8, 0);
+      this.anisoExt = gl.getExtension("EXT_texture_filter_anisotropic")
+        || gl.getExtension("MOZ_EXT_texture_filter_anisotropic")
+        || gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
+      this.maxAniso = this.anisoExt
+        ? Math.min(8, gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1)
+        : 1;
+      this.citySignTextures = [];
+      this.citySignKey = "";
+
+      // 2. Ground Decals (XZ quads conforming to terrain)
+      this.groundProg = this._link(GROUND_VS, GROUND_FS);
+      this.groundStride = 10; // x, y, z, lx, lz, r, g, b, alpha, kind
+      this.maxGroundQuads = 24000;
+      this.groundData = new Float32Array(this.maxGroundQuads * 6 * this.groundStride);
+      this.groundVao = gl.createVertexArray();
+      gl.bindVertexArray(this.groundVao);
+      this.groundVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.groundVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.groundData.byteLength, gl.DYNAMIC_DRAW);
+      const gPos = gl.getAttribLocation(this.groundProg, "a_pos");
+      const gLoc = gl.getAttribLocation(this.groundProg, "a_local");
+      const gCol = gl.getAttribLocation(this.groundProg, "a_color");
+      const gAlp = gl.getAttribLocation(this.groundProg, "a_alpha");
+      const gKnd = gl.getAttribLocation(this.groundProg, "a_kind");
+      gl.enableVertexAttribArray(gPos);
+      gl.vertexAttribPointer(gPos, 3, gl.FLOAT, false, 40, 0);
+      gl.enableVertexAttribArray(gLoc);
+      gl.vertexAttribPointer(gLoc, 2, gl.FLOAT, false, 40, 12);
+      gl.enableVertexAttribArray(gCol);
+      gl.vertexAttribPointer(gCol, 3, gl.FLOAT, false, 40, 20);
+      gl.enableVertexAttribArray(gAlp);
+      gl.vertexAttribPointer(gAlp, 1, gl.FLOAT, false, 40, 32);
+      gl.enableVertexAttribArray(gKnd);
+      gl.vertexAttribPointer(gKnd, 1, gl.FLOAT, false, 40, 36);
+      this.groundLoc = {
+        vp: gl.getUniformLocation(this.groundProg, "u_vp"),
+        heightTex: gl.getUniformLocation(this.groundProg, "u_heightTex"),
+        dims: gl.getUniformLocation(this.groundProg, "u_dims"),
+        hGrid: gl.getUniformLocation(this.groundProg, "u_hGrid"),
+        hRange: gl.getUniformLocation(this.groundProg, "u_hRange")
+      };
+
+      // 3. 3D Lines
+      this.lineProg = this._link(LINE_VS, LINE_FS);
+      this.lineStride = 7; // x, y, z, r, g, b, a
+      this.maxLineVerts = 140000;
+      this.lineData = new Float32Array(this.maxLineVerts * this.lineStride);
+      this.lineVao = gl.createVertexArray();
+      gl.bindVertexArray(this.lineVao);
+      this.lineVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.lineData.byteLength, gl.DYNAMIC_DRAW);
+      const lPos = gl.getAttribLocation(this.lineProg, "a_pos");
+      const lCol = gl.getAttribLocation(this.lineProg, "a_col");
+      gl.enableVertexAttribArray(lPos);
+      gl.vertexAttribPointer(lPos, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lCol);
+      gl.vertexAttribPointer(lCol, 4, gl.FLOAT, false, 28, 12);
+      this.lineVpLoc = gl.getUniformLocation(this.lineProg, "u_vp");
+
+      // 4. Hardware-Instanced 3D Multi-Part Sculpted Figurines
+      this.figProg = this._link(FIG_VS, FIG_FS);
+      this.figInstStride = 14; // x, z, r, h, cr, cg, cb, health, yOff, sel, facing, infPulse, walkPhase, walkAmp
+      this.maxFigInstancesF = 4500;
+      this.maxFigInstancesM = 4500;
+      this.figInstDataF = new Float32Array(this.maxFigInstancesF * this.figInstStride);
+      this.figInstDataM = new Float32Array(this.maxFigInstancesM * this.figInstStride);
+
+      const femGeo = buildFemaleFigurineGeometry();
+      const maleGeo = buildMaleFigurineGeometry();
+      const heartGeo = buildHeartGeometry();
+      this.figFemaleIndexCount = femGeo.indexCount;
+      this.figMaleIndexCount = maleGeo.indexCount;
+      this.heartIndexCount = heartGeo.indexCount;
+
+      this.figInstVboF = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
+      gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataF.byteLength, gl.DYNAMIC_DRAW);
+      this.figFemaleVao = this._createFigVao(femGeo, this.figInstVboF);
+
+      this.figInstVboM = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
+      gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataM.byteLength, gl.DYNAMIC_DRAW);
+      this.figMaleVao = this._createFigVao(maleGeo, this.figInstVboM);
+
+      this.maxHeartInstances = 512;
+      this.heartInstData = new Float32Array(this.maxHeartInstances * this.figInstStride);
+      this.heartInstVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.heartInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.heartInstData.byteLength, gl.DYNAMIC_DRAW);
+      this.heartVao = this._createFigVao(heartGeo, this.heartInstVbo);
+
+      this.figLoc = {
+        vp: gl.getUniformLocation(this.figProg, "u_vp"),
+        camPos: gl.getUniformLocation(this.figProg, "u_camPos")
+      };
+
+      this.shadowProg = this._link(SHADOW_VS, SHADOW_FS);
+      this.shadowLoc = {
+        vp: gl.getUniformLocation(this.shadowProg, "u_vp"),
+        dims: gl.getUniformLocation(this.shadowProg, "u_dims"),
+        heightTex: gl.getUniformLocation(this.shadowProg, "u_heightTex"),
+        hGrid: gl.getUniformLocation(this.shadowProg, "u_hGrid"),
+        hRange: gl.getUniformLocation(this.shadowProg, "u_hRange")
+      };
+
+      // 4c. 3D City Halls & Sacred Rooftop Finials
+      this.hallProg = this._link(HALL_VS, HALL_FS);
+      this.hallLoc = {
+        vp: gl.getUniformLocation(this.hallProg, "u_vp"),
+        camPos: gl.getUniformLocation(this.hallProg, "u_camPos"),
+        polCol: gl.getUniformLocation(this.hallProg, "u_polCol"),
+        faithCol: gl.getUniformLocation(this.hallProg, "u_faithCol"),
+        time: gl.getUniformLocation(this.hallProg, "u_time")
+      };
+      this.hallInstData = new Float32Array(this.figInstStride);
+      this.hallInstVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.hallInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.hallInstData.byteLength, gl.DYNAMIC_DRAW);
+
+      this.hallMeshes = [];
+      for (let i = 0; i < 6; i++) {
+        const geo = buildCityHallGeometry(i);
+        this.hallMeshes.push({
+          vao: this._createFigVao(geo, this.hallInstVbo),
+          indexCount: geo.indexCount,
+          topY: geo.topY,
+          finialZ: geo.finialZ || 0
+        });
+      }
+
+      const finialKeys = ["solari", "aetheri", "verdant", "vesper", "secular"];
+      this.finialMeshes = finialKeys.map((key) => {
+        const geo = buildFaithFinialGeometry(key);
+        return {
+          vao: this._createFigVao(geo, this.hallInstVbo),
+          indexCount: geo.indexCount
+        };
+      });
+      this.hallPolRgb = [];
+      this.hallFaithRgb = [];
+
+      gl.bindVertexArray(null);
+      gl.enable(gl.BLEND);
+    }
+
+    _createFigVao(geo, instVbo) {
+      const gl = this.gl;
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+
+      const meshVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, meshVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, geo.vertices, gl.STATIC_DRAW);
+      const ibo = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.STATIC_DRAW);
+
+      const fPos = gl.getAttribLocation(this.figProg, "a_pos");
+      const fNrm = gl.getAttribLocation(this.figProg, "a_nrm");
+      const fPart = gl.getAttribLocation(this.figProg, "a_part");
+      gl.enableVertexAttribArray(fPos);
+      gl.vertexAttribPointer(fPos, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(fNrm);
+      gl.vertexAttribPointer(fNrm, 3, gl.FLOAT, false, 28, 12);
+      gl.enableVertexAttribArray(fPart);
+      gl.vertexAttribPointer(fPart, 1, gl.FLOAT, false, 28, 24);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+      const fIPos = gl.getAttribLocation(this.figProg, "a_iPos");
+      const fICol = gl.getAttribLocation(this.figProg, "a_iColor");
+      const fIMeta = gl.getAttribLocation(this.figProg, "a_iMeta");
+      const fIWalk = gl.getAttribLocation(this.figProg, "a_iWalk");
+      gl.enableVertexAttribArray(fIPos);
+      gl.vertexAttribPointer(fIPos, 4, gl.FLOAT, false, 56, 0);
+      gl.vertexAttribDivisor(fIPos, 1);
+      gl.enableVertexAttribArray(fICol);
+      gl.vertexAttribPointer(fICol, 4, gl.FLOAT, false, 56, 16);
+      gl.vertexAttribDivisor(fICol, 1);
+      gl.enableVertexAttribArray(fIMeta);
+      gl.vertexAttribPointer(fIMeta, 4, gl.FLOAT, false, 56, 32);
+      gl.vertexAttribDivisor(fIMeta, 1);
+      if (fIWalk >= 0) {
+        gl.enableVertexAttribArray(fIWalk);
+        gl.vertexAttribPointer(fIWalk, 2, gl.FLOAT, false, 56, 48);
+        gl.vertexAttribDivisor(fIWalk, 1);
+      }
+      return vao;
+    }
+
+    _syncTerrainGpu(sim) {
+      if (!sim || !sim.terrainGrid || this.terrainVersion === sim.terrainVersion) return;
+      const gl = this.gl;
+      const plateGeo = buildPlateGeometry(sim);
+      this.plateIndexCount = plateGeo.indexCount;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.plateVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, plateGeo.vertices, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.plateIbo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, plateGeo.indices, gl.STATIC_DRAW);
+
+      const cols = sim.terrainCols;
+      const rows = sim.terrainRows;
+      const texData = new Uint8Array(cols * rows * 4);
+      const minY = sim.terrainMinY;
+      const range = Math.max(1e-3, sim.terrainMaxY - minY);
+      const grid = sim.terrainGrid;
+      for (let i = 0; i < cols * rows; i++) {
+        const norm = clamp((grid[i] - minY) / range, 0, 1);
+        const q = Math.round(norm * 65535);
+        const o = i * 4;
+        texData[o] = (q >> 8) & 255;
+        texData[o + 1] = q & 255;
+        texData[o + 2] = 0;
+        texData[o + 3] = 255;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, texData);
+      this.terrainVersion = sim.terrainVersion;
+    }
+
+    resize() {
+      const rect = this.canvas.getBoundingClientRect();
+      this.viewW = Math.max(200, Math.floor(rect.width || window.innerWidth));
+      this.viewH = Math.max(200, Math.floor(rect.height || window.innerHeight));
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const w = Math.floor(this.viewW * this.dpr);
+      const h = Math.floor(this.viewH * this.dpr);
+      this.canvas.width = w;
+      this.canvas.height = h;
+      this.gl.viewport(0, 0, w, h);
+
+      if (this.labelCanvas) {
+        this.labelCanvas.width = w;
+        this.labelCanvas.height = h;
+      }
+      this._updateCamera();
+    }
+
+    setUserInteracting(active) {
+      this.userInteracting = Boolean(active);
+    }
+
+    resetView() {
+      this.camAnim = null;
+      this.autoSpin = true;
+      this.curSpinSpeed = this.spinSpeed;
+      this.targetX = this.sim.worldW * 0.5;
+      this.targetZ = this.sim.worldD * 0.5;
+      this.targetY = this.sim.getTerrainHeight ? this.sim.getTerrainHeight(this.targetX, this.targetZ) : 0;
+      this.yaw = 0.52;
+      this.pitch = 0.62;
+      this.distance = Math.max(2200, Math.hypot(this.sim.worldW, this.sim.worldD) * 0.68);
+      this._updateCamera();
+    }
+
+    _getEdgeInwardYaw(tx, tz, preferredYaw, dist) {
+      if (!this.sim || dist >= 1500) return preferredYaw;
+      const W = this.sim.worldW;
+      const D = this.sim.worldD;
+      const nx = (tx - W * 0.5) / (W * 0.5);
+      const nz = (tz - D * 0.5) / (D * 0.5);
+      const radial = Math.hypot(nx, nz);
+      if (radial < 0.20) return preferredYaw;
+
+      const twoPi = Math.PI * 2;
+      // Camera sits at target + (sin(yaw), cos(yaw)) * dist, so yaw toward (nx, nz) places camera on the outer side facing INWARD across the crowd
+      const inwardYaw = Math.atan2(nx, nz);
+      let diff = preferredYaw - inwardYaw;
+      while (diff > Math.PI) diff -= twoPi;
+      while (diff < -Math.PI) diff += twoPi;
+
+      // Tighter inward cone farther from center: +-72 deg near inner ring -> +-45 deg at mid cities -> +-16 deg at corner cities & borders
+      const t = clamp((radial - 0.20) / 0.68, 0, 1);
+      const maxCone = lerp(1.25, 0.28, t);
+      const clampedYaw = inwardYaw + clamp(diff, -maxCone, maxCone);
+      let delta = clampedYaw - preferredYaw;
+      while (delta > Math.PI) delta -= twoPi;
+      while (delta < -Math.PI) delta += twoPi;
+      return preferredYaw + delta;
+    }
+
+    flyTo(opts = {}) {
+      const twoPi = Math.PI * 2;
+      const toX = opts.targetX !== undefined ? opts.targetX : this.targetX;
+      const toZ = opts.targetZ !== undefined ? opts.targetZ : this.targetZ;
+      const toDist = clamp(opts.distance !== undefined ? opts.distance : this.distance, 160, 7200);
+      let toYaw = opts.yaw !== undefined ? opts.yaw : this.yaw;
+      toYaw = this._getEdgeInwardYaw(toX, toZ, toYaw, toDist);
+      while (toYaw - this.yaw > Math.PI) toYaw -= twoPi;
+      while (toYaw - this.yaw < -Math.PI) toYaw += twoPi;
+      const toY = opts.targetY !== undefined
+        ? opts.targetY
+        : (this.sim.getTerrainHeight ? this.sim.getTerrainHeight(toX, toZ) : 0);
+      const travelDist = Math.hypot(toX - this.targetX, toZ - this.targetZ);
+      const arcLift = Math.min(440, travelDist * 0.20);
+
+      this.camAnim = {
+        elapsed: 0,
+        duration: opts.duration || 5.2,
+        fromX: this.targetX,
+        fromY: this.targetY,
+        fromZ: this.targetZ,
+        fromYaw: this.yaw,
+        fromPitch: this.pitch,
+        fromDist: this.distance,
+        toX,
+        toY,
+        toZ,
+        toYaw,
+        toPitch: clamp(opts.pitch !== undefined ? opts.pitch : this.pitch, 0.14, 1.46),
+        toDist,
+        arcLift
+      };
+    }
+
+    updateCameraMotion(dt) {
+      const targetSpin = this.autoSpin && !this.userInteracting ? this.spinSpeed : 0;
+      this.curSpinSpeed += (targetSpin - this.curSpinSpeed) * (1 - Math.exp(-dt * 2.4));
+      const spinDelta = this.curSpinSpeed * dt;
+      if (this.camAnim) {
+        const c = this.camAnim;
+        c.fromYaw += spinDelta;
+        c.toYaw += spinDelta;
+        c.toYaw = this._getEdgeInwardYaw(c.toX, c.toZ, c.toYaw, c.toDist);
+        c.elapsed += dt;
+        const u = Math.min(1, c.elapsed / c.duration);
+        const s5 = u * u * u * (u * (u * 6 - 15) + 10);
+        const e = s5 * s5 * (3 - 2 * s5);
+        this.targetX = lerp(c.fromX, c.toX, e);
+        this.targetY = lerp(c.fromY, c.toY, e);
+        this.targetZ = lerp(c.fromZ, c.toZ, e);
+        this.yaw = lerp(c.fromYaw, c.toYaw, e);
+        this.pitch = lerp(c.fromPitch, c.toPitch, e);
+        this.distance = lerp(c.fromDist, c.toDist, e) + Math.sin(e * Math.PI) * c.arcLift;
+        this._updateCamera();
+        if (u >= 1) {
+          this.camAnim = null;
+        }
+      } else if (Math.abs(spinDelta) > 1e-6) {
+        let nextYaw = this.yaw + spinDelta;
+        if (this.distance < 1500) {
+          nextYaw = this._getEdgeInwardYaw(this.targetX, this.targetZ, nextYaw, this.distance);
+        }
+        this.yaw = nextYaw;
+        this._updateCamera();
+      }
+    }
+
+    orbit(dx, dy) {
+      this.camAnim = null;
+      this.yaw -= dx * 0.0055;
+      this.pitch = clamp(this.pitch + dy * 0.0055, 0.12, 1.48);
+      this._updateCamera();
+    }
+
+    pan(dx, dy) {
+      this.camAnim = null;
+      const scale = this.distance * 0.00115;
+      const rx = this.camRight[0];
+      const rz = this.camRight[2];
+      // Horizontal forward flattened on XZ plate so panning never dives underground
+      let fx = this.camForward[0];
+      let fz = this.camForward[2];
+      const flen = Math.hypot(fx, fz) || 1;
+      fx /= flen;
+      fz /= flen;
+      this.targetX += (-rx * dx + fx * dy) * scale;
+      this.targetZ += (-rz * dx + fz * dy) * scale;
+      if (this.sim.getTerrainHeight) {
+        this.targetY = this.sim.getTerrainHeight(this.targetX, this.targetZ);
+      }
+      this._updateCamera();
+    }
+
+    zoomBy(factor) {
+      this.camAnim = null;
+      this.distance = clamp(this.distance / factor, 150, 7200);
+      this._updateCamera();
+    }
+
+    followAgent(agent) {
+      if (!agent || !agent.alive) return;
+      this.camAnim = null;
+      if (this.distance > 520) {
+        this.distance += (360 - this.distance) * 0.08;
+      }
+      if (!this.userInteracting) {
+        const edgeYaw = this._getEdgeInwardYaw(agent.x, agent.z, this.yaw, this.distance);
+        this.yaw += (edgeYaw - this.yaw) * 0.08;
+      }
+      const rightShift = this.distance * 0.06;
+      const gy = this.sim.getTerrainHeight ? this.sim.getTerrainHeight(agent.x, agent.z) : 0;
+      const desiredX = agent.x + this.camRight[0] * rightShift;
+      const desiredY = gy + (agent.height || 22) * 0.5;
+      const desiredZ = agent.z + this.camRight[2] * rightShift;
+      this.targetX += (desiredX - this.targetX) * 0.14;
+      this.targetY += (desiredY - this.targetY) * 0.14;
+      this.targetZ += (desiredZ - this.targetZ) * 0.14;
+      this._updateCamera();
+    }
+
+    _updateCamera() {
+      const cp = Math.cos(this.pitch);
+      const sp = Math.sin(this.pitch);
+      const cy = Math.cos(this.yaw);
+      const sy = Math.sin(this.yaw);
+
+      const ox = cp * sy;
+      const oy = sp;
+      const oz = cp * cy;
+
+      const camX = this.targetX + ox * this.distance;
+      let camY = this.targetY + oy * this.distance;
+      const camZ = this.targetZ + oz * this.distance;
+      if (this.sim.getTerrainHeight) {
+        const minCamY = this.sim.getTerrainHeight(camX, camZ) + 28;
+        if (camY < minCamY) camY = minCamY;
+      }
+      this.camPos[0] = camX;
+      this.camPos[1] = camY;
+      this.camPos[2] = camZ;
+
+      const fx = -ox;
+      const fy = -oy;
+      const fz = -oz;
+      this.camForward[0] = fx;
+      this.camForward[1] = fy;
+      this.camForward[2] = fz;
+
+      const rx = cy;
+      const ry = 0;
+      const rz = -sy;
+      this.camRight[0] = rx;
+      this.camRight[1] = ry;
+      this.camRight[2] = rz;
+
+      const ux = ry * fz - rz * fy;
+      const uy = rz * fx - rx * fz;
+      const uz = rx * fy - ry * fx;
+      this.camUp[0] = ux;
+      this.camUp[1] = uy;
+      this.camUp[2] = uz;
+
+      const aspect = this.viewW / Math.max(1, this.viewH);
+      const f = 1.0 / Math.tan(this.fov * 0.5);
+      this.focalPx = (this.viewH * 0.5) * f;
+
+      const nf = 1.0 / (this.near - this.far);
+      const p00 = f / aspect;
+      const p11 = f;
+      const p22 = (this.far + this.near) * nf;
+      const p32 = 2 * this.far * this.near * nf;
+
+      const bx = -fx;
+      const by = -fy;
+      const bz = -fz;
+      const tx = -(rx * camX + ry * camY + rz * camZ);
+      const ty = -(ux * camX + uy * camY + uz * camZ);
+      const tz = -(bx * camX + by * camY + bz * camZ);
+
+      const vp = this.vp;
+      vp[0] = p00 * rx;  vp[4] = p00 * ry;  vp[8]  = p00 * rz;  vp[12] = p00 * tx;
+      vp[1] = p11 * ux;  vp[5] = p11 * uy;  vp[9]  = p11 * uz;  vp[13] = p11 * ty;
+      vp[2] = p22 * bx;  vp[6] = p22 * by;  vp[10] = p22 * bz;  vp[14] = p22 * tz + p32;
+      vp[3] = -bx;       vp[7] = -by;       vp[11] = -bz;       vp[15] = -tz;
+    }
+
+    worldToScreen(wx, wy, wz) {
+      const vp = this.vp;
+      const clipX = vp[0] * wx + vp[4] * wy + vp[8]  * wz + vp[12];
+      const clipY = vp[1] * wx + vp[5] * wy + vp[9]  * wz + vp[13];
+      const clipW = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15];
+      if (clipW <= 8) {
+        return { x: -9999, y: -9999, depth: clipW, visible: false };
+      }
+      const invW = 1.0 / clipW;
+      return {
+        x: (clipX * invW * 0.5 + 0.5) * this.viewW,
+        y: (0.5 - clipY * invW * 0.5) * this.viewH,
+        depth: clipW,
+        visible: true
+      };
+    }
+
+    worldRadiusToScreen(wx, wy, wz, worldR) {
+      const vp = this.vp;
+      const clipW = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15];
+      return (worldR * this.focalPx) / Math.max(20, clipW);
+    }
+
+    pickAgent(sx, sy) {
+      const people = this.sim.people;
+      let best = null;
+      let bestDepth = Infinity;
+
+      for (let i = 0; i < people.length; i++) {
+        const p = people[i];
+        const h = p.height || 22;
+        const rWorld = p.r || 6.5;
+        const gy = this.sim.getTerrainHeight ? this.sim.getTerrainHeight(p.x, p.z) : 0;
+
+        const ptMid = this.worldToScreen(p.x, gy + h * 0.45, p.z);
+        const ptHead = this.worldToScreen(p.x, gy + h * 0.85, p.z);
+
+        let minDist2 = Infinity;
+        let depth = Infinity;
+        if (ptMid.visible) {
+          const hitR = Math.max(14, (rWorld * 1.25 * this.focalPx) / Math.max(20, ptMid.depth) + 5);
+          const d2 = (ptMid.x - sx) * (ptMid.x - sx) + (ptMid.y - sy) * (ptMid.y - sy);
+          if (d2 <= hitR * hitR) {
+            minDist2 = d2;
+            depth = ptMid.depth;
+          }
+        }
+        if (ptHead.visible) {
+          const hitR = Math.max(14, (rWorld * 1.15 * this.focalPx) / Math.max(20, ptHead.depth) + 5);
+          const d2 = (ptHead.x - sx) * (ptHead.x - sx) + (ptHead.y - sy) * (ptHead.y - sy);
+          if (d2 <= hitR * hitR && d2 < minDist2) {
+            depth = ptHead.depth;
+          }
+        }
+
+        if (depth < bestDepth) {
+          bestDepth = depth;
+          best = p;
+        }
+      }
+      return best;
+    }
+
+    _ensureGroundCap(neededQuads) {
+      if (neededQuads <= this.maxGroundQuads) return;
+      this.maxGroundQuads = Math.max(neededQuads, this.maxGroundQuads * 2);
+      this.groundData = new Float32Array(this.maxGroundQuads * 6 * this.groundStride);
+      this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.groundVbo);
+      this.gl.bufferData(this.gl.ARRAY_BUFFER, this.groundData.byteLength, this.gl.DYNAMIC_DRAW);
+    }
+
+    _pushGroundQuad(idx, x, y, z, halfSize, r, g, b, alpha, kind) {
+      if (idx >= this.maxGroundQuads) return;
+      const d = this.groundData;
+      const o = idx * 60; // 6 verts * 10 floats
+      const x0 = x - halfSize;
+      const x1 = x + halfSize;
+      const z0 = z - halfSize;
+      const z1 = z + halfSize;
+
+      // V0 (-1, -1)
+      d[o] = x0; d[o + 1] = y; d[o + 2] = z0; d[o + 3] = -1; d[o + 4] = -1; d[o + 5] = r; d[o + 6] = g; d[o + 7] = b; d[o + 8] = alpha; d[o + 9] = kind;
+      // V1 (1, -1)
+      d[o + 10] = x1; d[o + 11] = y; d[o + 12] = z0; d[o + 13] = 1; d[o + 14] = -1; d[o + 15] = r; d[o + 16] = g; d[o + 17] = b; d[o + 18] = alpha; d[o + 19] = kind;
+      // V2 (1, 1)
+      d[o + 20] = x1; d[o + 21] = y; d[o + 22] = z1; d[o + 23] = 1; d[o + 24] = 1; d[o + 25] = r; d[o + 26] = g; d[o + 27] = b; d[o + 28] = alpha; d[o + 29] = kind;
+      // V3 (-1, -1)
+      d[o + 30] = x0; d[o + 31] = y; d[o + 32] = z0; d[o + 33] = -1; d[o + 34] = -1; d[o + 35] = r; d[o + 36] = g; d[o + 37] = b; d[o + 38] = alpha; d[o + 39] = kind;
+      // V4 (1, 1)
+      d[o + 40] = x1; d[o + 41] = y; d[o + 42] = z1; d[o + 43] = 1; d[o + 44] = 1; d[o + 45] = r; d[o + 46] = g; d[o + 47] = b; d[o + 48] = alpha; d[o + 49] = kind;
+      // V5 (-1, 1)
+      d[o + 50] = x0; d[o + 51] = y; d[o + 52] = z1; d[o + 53] = -1; d[o + 54] = 1; d[o + 55] = r; d[o + 56] = g; d[o + 57] = b; d[o + 58] = alpha; d[o + 59] = kind;
+    }
+
+    _pushGroundQuadGrid(startIdx, x, y, z, halfSize, r, g, b, alpha, kind, segs) {
+      if (segs <= 1) {
+        this._pushGroundQuad(startIdx, x, y, z, halfSize, r, g, b, alpha, kind);
+        return startIdx + 1;
+      }
+      const d = this.groundData;
+      let idx = startIdx;
+      for (let iz = 0; iz < segs; iz++) {
+        const v0 = -1 + (2 * iz) / segs;
+        const v1 = -1 + (2 * (iz + 1)) / segs;
+        const z0 = z + v0 * halfSize;
+        const z1 = z + v1 * halfSize;
+        for (let ix = 0; ix < segs; ix++) {
+          if (idx >= this.maxGroundQuads) return idx;
+          const u0 = -1 + (2 * ix) / segs;
+          const u1 = -1 + (2 * (ix + 1)) / segs;
+          const x0 = x + u0 * halfSize;
+          const x1 = x + u1 * halfSize;
+          const o = idx * 60;
+          d[o] = x0; d[o + 1] = y; d[o + 2] = z0; d[o + 3] = u0; d[o + 4] = v0; d[o + 5] = r; d[o + 6] = g; d[o + 7] = b; d[o + 8] = alpha; d[o + 9] = kind;
+          d[o + 10] = x1; d[o + 11] = y; d[o + 12] = z0; d[o + 13] = u1; d[o + 14] = v0; d[o + 15] = r; d[o + 16] = g; d[o + 17] = b; d[o + 18] = alpha; d[o + 19] = kind;
+          d[o + 20] = x1; d[o + 21] = y; d[o + 22] = z1; d[o + 23] = u1; d[o + 24] = v1; d[o + 25] = r; d[o + 26] = g; d[o + 27] = b; d[o + 28] = alpha; d[o + 29] = kind;
+          d[o + 30] = x0; d[o + 31] = y; d[o + 32] = z0; d[o + 33] = u0; d[o + 34] = v0; d[o + 35] = r; d[o + 36] = g; d[o + 37] = b; d[o + 38] = alpha; d[o + 39] = kind;
+          d[o + 40] = x1; d[o + 41] = y; d[o + 42] = z1; d[o + 43] = u1; d[o + 44] = v1; d[o + 45] = r; d[o + 46] = g; d[o + 47] = b; d[o + 48] = alpha; d[o + 49] = kind;
+          d[o + 50] = x0; d[o + 51] = y; d[o + 52] = z1; d[o + 53] = u0; d[o + 54] = v1; d[o + 55] = r; d[o + 56] = g; d[o + 57] = b; d[o + 58] = alpha; d[o + 59] = kind;
+          idx++;
+        }
+      }
+      return idx;
+    }
+
+    _pushOrientedGroundQuad(idx, cx, y, cz, ux, uz, halfLen, rad, r, g, b, alpha, kindBase) {
+      const ratio = Math.min(85, halfLen / Math.max(0.1, rad));
+      const kind = kindBase + ratio;
+      const spanL = halfLen + rad;
+      const lx = 1 + ratio;
+      const px = -uz;
+      const pz = ux;
+      const segs = halfLen > 45 ? Math.min(6, Math.ceil(halfLen / 35)) : 1;
+      const d = this.groundData;
+
+      for (let k = 0; k < segs; k++) {
+        if (idx >= this.maxGroundQuads) return idx;
+        const t0 = -1 + (2 * k) / segs;
+        const t1 = -1 + (2 * (k + 1)) / segs;
+        const s0 = t0 * spanL;
+        const s1 = t1 * spanL;
+        const l0 = t0 * lx;
+        const l1 = t1 * lx;
+
+        const x0 = cx + ux * s0 - px * rad;
+        const z0 = cz + uz * s0 - pz * rad;
+        const x1 = cx + ux * s1 - px * rad;
+        const z1 = cz + uz * s1 - pz * rad;
+        const x2 = cx + ux * s1 + px * rad;
+        const z2 = cz + uz * s1 + pz * rad;
+        const x3 = cx + ux * s0 + px * rad;
+        const z3 = cz + uz * s0 + pz * rad;
+
+        const o = idx * 60;
+        d[o] = x0; d[o + 1] = y; d[o + 2] = z0; d[o + 3] = l0; d[o + 4] = -1; d[o + 5] = r; d[o + 6] = g; d[o + 7] = b; d[o + 8] = alpha; d[o + 9] = kind;
+        d[o + 10] = x1; d[o + 11] = y; d[o + 12] = z1; d[o + 13] = l1; d[o + 14] = -1; d[o + 15] = r; d[o + 16] = g; d[o + 17] = b; d[o + 18] = alpha; d[o + 19] = kind;
+        d[o + 20] = x2; d[o + 21] = y; d[o + 22] = z2; d[o + 23] = l1; d[o + 24] = 1; d[o + 25] = r; d[o + 26] = g; d[o + 27] = b; d[o + 28] = alpha; d[o + 29] = kind;
+        d[o + 30] = x0; d[o + 31] = y; d[o + 32] = z0; d[o + 33] = l0; d[o + 34] = -1; d[o + 35] = r; d[o + 36] = g; d[o + 37] = b; d[o + 38] = alpha; d[o + 39] = kind;
+        d[o + 40] = x2; d[o + 41] = y; d[o + 42] = z2; d[o + 43] = l1; d[o + 44] = 1; d[o + 45] = r; d[o + 46] = g; d[o + 47] = b; d[o + 48] = alpha; d[o + 49] = kind;
+        d[o + 50] = x3; d[o + 51] = y; d[o + 52] = z3; d[o + 53] = l0; d[o + 54] = 1; d[o + 55] = r; d[o + 56] = g; d[o + 57] = b; d[o + 58] = alpha; d[o + 59] = kind;
+        idx++;
+      }
+      return idx;
+    }
+
+    _drawGroundQuads(startQuad, quadCount) {
+      if (quadCount <= 0) return;
+      const gl = this.gl;
+      const sim = this.sim;
+      gl.useProgram(this.groundProg);
+      gl.bindVertexArray(this.groundVao);
+      gl.uniformMatrix4fv(this.groundLoc.vp, false, this.vp);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
+      gl.uniform1i(this.groundLoc.heightTex, 0);
+      gl.uniform2f(this.groundLoc.dims, sim.worldW, sim.worldD);
+      gl.uniform2f(this.groundLoc.hGrid, sim.terrainCols || 129, sim.terrainRows || 91);
+      gl.uniform2f(this.groundLoc.hRange, sim.terrainMinY ?? -20, sim.terrainMaxY ?? 65);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.groundVbo);
+      gl.bufferSubData(
+        gl.ARRAY_BUFFER,
+        startQuad * 6 * 40,
+        this.groundData.subarray(startQuad * 6 * this.groundStride, (startQuad + quadCount) * 6 * this.groundStride)
+      );
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-2.0, -4.0);
+      gl.drawArrays(gl.TRIANGLES, startQuad * 6, quadCount * 6);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+
+    _pushLine(vertIdx, x1, y1, z1, x2, y2, z2, r, g, b, a) {
+      if (vertIdx + 2 > this.maxLineVerts) {
+        const nextMax = this.maxLineVerts * 2;
+        const nextArr = new Float32Array(nextMax * this.lineStride);
+        nextArr.set(this.lineData);
+        this.lineData = nextArr;
+        this.maxLineVerts = nextMax;
+        this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.lineVbo);
+        this.gl.bufferData(this.gl.ARRAY_BUFFER, this.lineData.byteLength, this.gl.DYNAMIC_DRAW);
+      }
+      const d = this.lineData;
+      const o = vertIdx * 7;
+      d[o] = x1; d[o + 1] = y1; d[o + 2] = z1; d[o + 3] = r; d[o + 4] = g; d[o + 5] = b; d[o + 6] = a;
+      d[o + 7] = x2; d[o + 8] = y2; d[o + 9] = z2; d[o + 10] = r; d[o + 11] = g; d[o + 12] = b; d[o + 13] = a;
+      return vertIdx + 2;
+    }
+
+    _pushBracket(vertIdx, x1, y1, z1, x2, y2, z2, topY, r, g, b, a) {
+      vertIdx = this._pushLine(vertIdx, x1, y1, z1, x1, topY, z1, r, g, b, a);
+      vertIdx = this._pushLine(vertIdx, x1, topY, z1, x2, topY, z2, r, g, b, a);
+      vertIdx = this._pushLine(vertIdx, x2, topY, z2, x2, y2, z2, r, g, b, a);
+      return vertIdx;
+    }
+
+    _drawLines(vertCount) {
+      if (vertCount <= 0) return;
+      const gl = this.gl;
+      gl.useProgram(this.lineProg);
+      gl.bindVertexArray(this.lineVao);
+      gl.uniformMatrix4fv(this.lineVpLoc, false, this.vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineVbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.lineData.subarray(0, vertCount * this.lineStride));
+      gl.drawArrays(gl.LINES, 0, vertCount);
+    }
+
+    _drawHealthPackage(lctx, x, y, sc, pulse, health, alpha = 1) {
+      const r = 5.0 * sc;
+      const ptrY = y + r + 1.6 * sc;
+
+      lctx.save();
+      lctx.globalAlpha = alpha * (0.86 + 0.14 * pulse);
+      lctx.shadowColor = "rgba(4, 8, 20, 0.32)";
+      lctx.shadowBlur = 4 * sc;
+
+      // Subtle white pointer nib
+      lctx.fillStyle = "#f1f5f9";
+      lctx.beginPath();
+      lctx.moveTo(x - 1.8 * sc, y + r - 0.5 * sc);
+      lctx.lineTo(x + 1.8 * sc, y + r - 0.5 * sc);
+      lctx.lineTo(x, ptrY);
+      lctx.closePath();
+      lctx.fill();
+
+      // Clean white circular badge with hairline rose rim
+      const bgGrad = lctx.createLinearGradient(x, y - r, x, y + r);
+      bgGrad.addColorStop(0, "#ffffff");
+      bgGrad.addColorStop(1, "#f1f5f9");
+      lctx.fillStyle = bgGrad;
+      lctx.strokeStyle = "rgba(220, 38, 38, 0.34)";
+      lctx.lineWidth = Math.max(0.75, 0.85 * sc);
+      lctx.beginPath();
+      lctx.arc(x, y, r, 0, Math.PI * 2);
+      lctx.fill();
+      lctx.stroke();
+      lctx.shadowBlur = 0;
+
+      // Crisp thin red medical cross
+      const arm = 2.35 * sc;
+      lctx.strokeStyle = "#dc2626";
+      lctx.lineWidth = Math.max(1.2, 1.5 * sc);
+      lctx.lineCap = "butt";
+      lctx.beginPath();
+      lctx.moveTo(x - arm, y);
+      lctx.lineTo(x + arm, y);
+      lctx.moveTo(x, y - arm);
+      lctx.lineTo(x, y + arm);
+      lctx.stroke();
+      lctx.restore();
+    }
+
+    _updateHeatmapField(sim, lens, nowSec) {
+      const dt = this.hmLastRenderSec >= 0 ? clamp(nowSec - this.hmLastRenderSec, 0, 0.2) : 0.016;
+      this.hmLastRenderSec = nowSec;
+
+      const resetSnap = !this.hmInitialized || this.hmLens !== lens || sim.year < this.hmLastYear;
+      this.hmLastYear = sim.year;
+
+      const cols = this.hmCols;
+      const rows = this.hmRows;
+      const totalCells = cols * rows;
+      const catCount = this.hmCatCount;
+      const isCategorical = lens === "politics" || lens === "religion";
+
+      if (resetSnap || nowSec - this.hmLastSampleSec >= 0.18) {
+        this.hmLastSampleSec = nowSec;
+        this.hmLens = lens;
+        this.hmCurR.fill(0);
+        this.hmCurG.fill(0);
+        this.hmCurB.fill(0);
+        this.hmCurW.fill(0);
+        if (isCategorical) this.hmCatCur.fill(0);
+
+        const people = sim.people;
+        const n = people.length;
+        const invW = cols / sim.worldW;
+        const invD = rows / sim.worldD;
+        for (let i = 0; i < n; i++) {
+          const p = people[i];
+          const cx = clamp((p.x * invW) | 0, 0, cols - 1);
+          const cz = clamp((p.z * invD) | 0, 0, rows - 1);
+          const idx = cz * cols + cx;
+          const rgb = getAgentRgb(p, lens);
+          this.hmCurR[idx] += rgb[0] / 255;
+          this.hmCurG[idx] += rgb[1] / 255;
+          this.hmCurB[idx] += rgb[2] / 255;
+          this.hmCurW[idx] += 1;
+          if (isCategorical) {
+            const cat = (lens === "politics" ? p.politics : p.religion) | 0;
+            if (cat >= 0 && cat < catCount) {
+              this.hmCatCur[idx * catCount + cat] += 1;
+            }
+          }
+        }
+
+        if (resetSnap) {
+          this.hmEmaR.set(this.hmCurR);
+          this.hmEmaG.set(this.hmCurG);
+          this.hmEmaB.set(this.hmCurB);
+          this.hmEmaW.set(this.hmCurW);
+          if (isCategorical) {
+            this.hmCatEma.set(this.hmCatCur);
+          } else {
+            this.hmCatEma.fill(0);
+          }
+          this.hmInitialized = true;
+          return;
+        }
+      }
+
+      const a = 1 - Math.exp(-dt / 2.0);
+      for (let i = 0; i < totalCells; i++) {
+        this.hmEmaR[i] += (this.hmCurR[i] - this.hmEmaR[i]) * a;
+        this.hmEmaG[i] += (this.hmCurG[i] - this.hmEmaG[i]) * a;
+        this.hmEmaB[i] += (this.hmCurB[i] - this.hmEmaB[i]) * a;
+        this.hmEmaW[i] += (this.hmCurW[i] - this.hmEmaW[i]) * a;
+      }
+      if (isCategorical) {
+        const catTotal = totalCells * catCount;
+        for (let i = 0; i < catTotal; i++) {
+          this.hmCatEma[i] += (this.hmCatCur[i] - this.hmCatEma[i]) * a;
+        }
+      }
+    }
+
+    _uploadHeatmapTexture(sim, lens) {
+      const gl = this.gl;
+      const cols = this.hmCols;
+      const rows = this.hmRows;
+      const nCells = cols * rows;
+      const bytes = this.hmTexBytes;
+      const isCategorical = (lens === "politics" || lens === "religion") && sim;
+
+      const boostSat = (r, g, b, mult) => {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        return [
+          clamp(lum + (r - lum) * mult, 0, 1),
+          clamp(lum + (g - lum) * mult, 0, 1),
+          clamp(lum + (b - lum) * mult, 0, 1)
+        ];
+      };
+
+      if (isCategorical) {
+        const catCount = this.hmCatCount;
+        const ema = this.hmCatEma;
+        const tmp = this.hmCatTmp;
+        const blur = this.hmCatBlur;
+        const palette = (lens === "politics" ? sim.coalitions : sim.religions).map((entry) => hexToRgb01(entry.color));
+
+        // 1 crisp separable [0.20, 0.60, 0.20] blur pass across category counts
+        for (let z = 0; z < rows; z++) {
+          const rowBase = z * cols;
+          for (let x = 0; x < cols; x++) {
+            const xL = x > 0 ? x - 1 : 0;
+            const xR = x + 1 < cols ? x + 1 : cols - 1;
+            const oL = (rowBase + xL) * catCount;
+            const oC = (rowBase + x) * catCount;
+            const oR = (rowBase + xR) * catCount;
+            for (let k = 0; k < catCount; k++) {
+              tmp[oC + k] = ema[oL + k] * 0.20 + ema[oC + k] * 0.60 + ema[oR + k] * 0.20;
+            }
+          }
+        }
+        for (let z = 0; z < rows; z++) {
+          const zU = z > 0 ? z - 1 : 0;
+          const zD = z + 1 < rows ? z + 1 : rows - 1;
+          for (let x = 0; x < cols; x++) {
+            const oU = (zU * cols + x) * catCount;
+            const oC = (z * cols + x) * catCount;
+            const oD = (zD * cols + x) * catCount;
+            for (let k = 0; k < catCount; k++) {
+              blur[oC + k] = tmp[oU + k] * 0.20 + tmp[oC + k] * 0.60 + tmp[oD + k] * 0.20;
+            }
+          }
+        }
+
+        const pLen = Math.min(catCount, palette.length);
+        for (let i = 0; i < nCells; i++) {
+          const cOff = i * catCount;
+          const o = i * 4;
+          let totalW = 0;
+          for (let k = 0; k < pLen; k++) totalW += blur[cOff + k];
+
+          if (totalW <= 0.05) {
+            bytes[o] = 0; bytes[o + 1] = 0; bytes[o + 2] = 0; bytes[o + 3] = 0;
+            continue;
+          }
+
+          // Winner-weighted sharpening (w^2.1) keeps dominant zones distinct with refined architectural tinting
+          let sr = 0, sg = 0, sb = 0, sw = 0;
+          for (let k = 0; k < pLen; k++) {
+            const w = blur[cOff + k];
+            if (w <= 1e-4) continue;
+            const pw = Math.pow(w / totalW, 2.1);
+            const col = palette[k];
+            sr += col[0] * pw;
+            sg += col[1] * pw;
+            sb += col[2] * pw;
+            sw += pw;
+          }
+          const invSw = sw > 1e-6 ? 1 / sw : 0;
+          const [cr, cg, cb] = boostSat(sr * invSw, sg * invSw, sb * invSw, 0.92);
+          const alpha = clamp(Math.pow(Math.max(0, totalW - 0.05), 0.46) * 0.27, 0, 0.46);
+          bytes[o] = Math.min(255, Math.round(cr * 255));
+          bytes[o + 1] = Math.min(255, Math.round(cg * 255));
+          bytes[o + 2] = Math.min(255, Math.round(cb * 255));
+          bytes[o + 3] = Math.min(255, Math.round(alpha * 255));
+        }
+      } else {
+        const buf = this.hmBlurBuf;
+        const tmp = this.hmBlurTmp;
+        for (let i = 0; i < nCells; i++) {
+          const o = i * 4;
+          buf[o] = this.hmEmaR[i];
+          buf[o + 1] = this.hmEmaG[i];
+          buf[o + 2] = this.hmEmaB[i];
+          buf[o + 3] = this.hmEmaW[i];
+        }
+
+        // 1 crisp separable [0.20, 0.60, 0.20] blur pass across weighted RGBW channels
+        for (let z = 0; z < rows; z++) {
+          const rowBase = z * cols;
+          for (let x = 0; x < cols; x++) {
+            const xL = x > 0 ? x - 1 : 0;
+            const xR = x + 1 < cols ? x + 1 : cols - 1;
+            const oL = (rowBase + xL) * 4;
+            const oC = (rowBase + x) * 4;
+            const oR = (rowBase + xR) * 4;
+            for (let k = 0; k < 4; k++) {
+              tmp[oC + k] = buf[oL + k] * 0.20 + buf[oC + k] * 0.60 + buf[oR + k] * 0.20;
+            }
+          }
+        }
+        for (let z = 0; z < rows; z++) {
+          const zU = z > 0 ? z - 1 : 0;
+          const zD = z + 1 < rows ? z + 1 : rows - 1;
+          for (let x = 0; x < cols; x++) {
+            const oU = (zU * cols + x) * 4;
+            const oC = (z * cols + x) * 4;
+            const oD = (zD * cols + x) * 4;
+            for (let k = 0; k < 4; k++) {
+              buf[oC + k] = tmp[oU + k] * 0.20 + tmp[oC + k] * 0.60 + tmp[oD + k] * 0.20;
+            }
+          }
+        }
+
+        for (let i = 0; i < nCells; i++) {
+          const o = i * 4;
+          const w = buf[o + 3];
+          if (w <= 0.05) {
+            bytes[o] = 0; bytes[o + 1] = 0; bytes[o + 2] = 0; bytes[o + 3] = 0;
+          } else {
+            const invW = 1 / w;
+            const [cr, cg, cb] = boostSat(buf[o] * invW, buf[o + 1] * invW, buf[o + 2] * invW, 1.05);
+            const alpha = clamp(Math.pow(Math.max(0, w - 0.05), 0.46) * 0.27, 0, 0.44);
+            bytes[o] = Math.min(255, Math.round(cr * 255));
+            bytes[o + 1] = Math.min(255, Math.round(cg * 255));
+            bytes[o + 2] = Math.min(255, Math.round(cb * 255));
+            bytes[o + 3] = Math.min(255, Math.round(alpha * 255));
+          }
+        }
+      }
+
+      gl.bindTexture(gl.TEXTURE_2D, this.heatmapTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    }
+
+    _getBirthParentColors(sim, f, lens) {
+      const child = f.personId !== null && f.personId !== undefined ? sim.getPerson(f.personId) : null;
+      const pIds = child && child.parentIds ? child.parentIds : null;
+      const mother = pIds && pIds[0] !== undefined ? sim.getPerson(pIds[0]) : null;
+      const father = pIds && pIds[1] !== undefined ? sim.getPerson(pIds[1]) : null;
+      const src1 = mother || child || f.snap;
+      const src2 = father || mother || child || f.snap;
+      const c1 = src1 ? getAgentRgb(src1, lens) : [230, 167, 60];
+      let mR = c1[0] / 255, mG = c1[1] / 255, mB = c1[2] / 255;
+      const c2 = src2 ? getAgentRgb(src2, lens) : [66, 152, 201];
+      let fR = c2[0] / 255, fG = c2[1] / 255, fB = c2[2] / 255;
+      mR += (1 - mR) * 0.14; mG += (1 - mG) * 0.14; mB += (1 - mB) * 0.14;
+      fR += (1 - fR) * 0.14; fG += (1 - fG) * 0.14; fB += (1 - fB) * 0.14;
+      return {
+        mR, mG, mB,
+        fR, fG, fB,
+        aR: (mR + fR) * 0.5,
+        aG: (mG + fG) * 0.5,
+        aB: (mB + fB) * 0.5
+      };
+    }
+
+    render(opts) {
+      const { lens, showHeatmap, showTrails, showBonds, selectedId, nowSec } = opts;
+      const gl = this.gl;
+      const sim = this.sim;
+      const people = sim.people;
+      const n = people.length;
+
+      if (lens === "wealth") updateWealthRange(sim);
+
+      // Sync birth FX directly to each newborn's live position so landing heart & newborn stay locked at the exact same spot
+      const BIRTH_LAND_T = 0.42;
+      const birthMap = this._birthMap || (this._birthMap = new Map());
+      birthMap.clear();
+      for (let i = 0; i < sim.fx.length; i++) {
+        const f = sim.fx[i];
+        if (f.type !== "birth") continue;
+        if (f.personId !== null && f.personId !== undefined) {
+          const child = sim.getPerson(f.personId);
+          if (child && child.alive) {
+            f.x = child.x;
+            f.z = child.z;
+          }
+          birthMap.set(f.personId, Math.min(1, f.age / f.duration));
+        }
+      }
+
+      gl.clearColor(0.11, 0.16, 0.26, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+
+      // ---- Pass 0: Procedural Golden Hour Sky Dome ----
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.BLEND);
+      gl.useProgram(this.skyProg);
+      gl.bindVertexArray(this.skyVao);
+      gl.uniform3fv(this.skyLoc.camForward, this.camForward);
+      gl.uniform3fv(this.skyLoc.camRight, this.camRight);
+      gl.uniform3fv(this.skyLoc.camUp, this.camUp);
+      gl.uniform1f(this.skyLoc.aspect, this.viewW / Math.max(1, this.viewH));
+      gl.uniform1f(this.skyLoc.tanHalfFov, Math.tan(this.fov * 0.5));
+      gl.uniform1f(this.skyLoc.time, nowSec);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      this._syncTerrainGpu(sim);
+
+      const shockType = sim.shock ? sim.shock.type : null;
+      let hr = 0.34, hg = 0.64, hb = 0.58, ha = 0.16;
+      let br = 0.50, bg = 0.74, bb = 0.84;
+      if (shockType === "boom") {
+        hr = 0.84; hg = 0.66; hb = 0.36; ha = 0.22;
+        br = 0.88; bg = 0.72; bb = 0.42;
+      } else if (shockType === "famine") {
+        hr = 0.78; hg = 0.36; hb = 0.32; ha = 0.14;
+        br = 0.82; bg = 0.42; bb = 0.38;
+      }
+
+      if (showHeatmap) {
+        this._updateHeatmapField(sim, lens, nowSec);
+        this._uploadHeatmapTexture(sim, lens);
+      }
+
+      const spotCount = Math.min(6, sim.hotspots.length);
+      for (let i = 0; i < spotCount; i++) {
+        const spot = sim.hotspots[i];
+        const o = i * 4;
+        this.spotUniformArr[o] = spot.x;
+        this.spotUniformArr[o + 1] = spot.z;
+        this.spotUniformArr[o + 2] = spot.radius;
+        this.spotUniformArr[o + 3] = ha * (0.8 + 0.3 * Math.sin(spot.phase));
+      }
+
+      // ---- Pass 1: Physical 3D Architectural Base Plate (with Terrain-Wrapped Heatmap, Basins & Borders) ----
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.BLEND);
+
+      gl.useProgram(this.plateProg);
+      gl.bindVertexArray(this.plateVao);
+      gl.uniformMatrix4fv(this.plateLoc.vp, false, this.vp);
+      gl.uniform2f(this.plateLoc.dims, sim.worldW, sim.worldD);
+      gl.uniform3fv(this.plateLoc.camPos, this.camPos);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.heatmapTex);
+      gl.uniform1i(this.plateLoc.heatmapTex, 1);
+      gl.uniform1f(this.plateLoc.showHeatmap, showHeatmap ? 1.0 : 0.0);
+      gl.uniform1i(this.plateLoc.spotCount, spotCount);
+      gl.uniform4fv(this.plateLoc.spots, this.spotUniformArr);
+      gl.uniform3f(this.plateLoc.basinCol, hr, hg, hb);
+      gl.uniform3f(this.plateLoc.borderCol, br, bg, bb);
+      gl.drawElements(gl.TRIANGLES, this.plateIndexCount, gl.UNSIGNED_SHORT, 0);
+
+      // ---- Pass 2: Ground Decals (City Hall Plazas, Citizen Shadows, Rings, Halos, FX) ----
+      gl.enable(gl.BLEND);
+      gl.depthMask(false);
+
+      this._ensureGroundCap(sim.hotspots.length * 4 + n * 3 + (showBonds ? n * 12 : 0) + 512 + sim.fx.length * 30);
+      let qCount = 0;
+
+      for (let i = 0; i < sim.hotspots.length; i++) {
+        const spot = sim.hotspots[i];
+        const targetPol = hexToRgb01(sim.coalitions[spot.polBias % sim.coalitions.length].color);
+        const targetFaith = hexToRgb01(sim.religions[spot.faithBias % sim.religions.length].color);
+        if (!this.hallPolRgb[i]) {
+          this.hallPolRgb[i] = [...targetPol];
+          this.hallFaithRgb[i] = [...targetFaith];
+        } else {
+          const pCur = this.hallPolRgb[i];
+          const fCur = this.hallFaithRgb[i];
+          pCur[0] += (targetPol[0] - pCur[0]) * 0.08;
+          pCur[1] += (targetPol[1] - pCur[1]) * 0.08;
+          pCur[2] += (targetPol[2] - pCur[2]) * 0.08;
+          fCur[0] += (targetFaith[0] - fCur[0]) * 0.08;
+          fCur[1] += (targetFaith[1] - fCur[1]) * 0.08;
+          fCur[2] += (targetFaith[2] - fCur[2]) * 0.08;
+        }
+        const pr = this.hallPolRgb[i];
+        const fr = this.hallFaithRgb[i];
+        // City Hall civic plaza pad, political ring & sacred inner glow
+        this._pushGroundQuad(qCount++, spot.x, 0.55, spot.z, 54, 0.04, 0.06, 0.11, 0.42, 1);
+        this._pushGroundQuad(qCount++, spot.x, 0.60, spot.z, 58, pr[0], pr[1], pr[2], 0.38, 2);
+        this._pushGroundQuad(qCount++, spot.x, 0.62, spot.z, 46, fr[0], fr[1], fr[2], 0.20, 0);
+      }
+
+      // Additive local birth flashes illuminating nearby ground right as the heart lands
+      for (let i = 0; i < sim.fx.length; i++) {
+        const f = sim.fx[i];
+        if (f.type !== "birth") continue;
+        const t = Math.min(1, f.age / f.duration);
+        if (t < BIRTH_LAND_T - 0.02 || t >= BIRTH_LAND_T + 0.34) continue;
+        const ft = (t - (BIRTH_LAND_T - 0.02)) / 0.36;
+        const rise = Math.min(1, ft / 0.06);
+        const outerDecay = rise * Math.exp(-ft * 6.5);
+        const coreDecay = rise * Math.exp(-ft * 12.0);
+        const outerR = 30 + ft * 135;
+        qCount = this._pushGroundQuadGrid(qCount, f.x, 1.05, f.z, outerR, 1.0, 0.88, 0.50, 0.62 * outerDecay, 0, outerR > 55 ? 3 : 1);
+        this._pushGroundQuad(qCount++, f.x, 1.12, f.z, 10 + ft * 44, 1.0, 0.98, 0.88, 0.98 * coreDecay, 0);
+      }
+
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      this._drawGroundQuads(0, qCount);
+
+      // Alpha ground decals (shadows, highlighted selection/kin rings, plague pulses, shockwaves)
+      const selected = selectedId !== null ? sim.getPerson(selectedId) : null;
+      const hiPartnerId = selected && selected.alive && selected.partner && selected.partner.alive ? selected.partner.id : -1;
+      const hiChildren = selected && selected.alive && selected.childrenIds.length > 0 ? new Set(selected.childrenIds) : null;
+
+      const alphaStart = qCount;
+
+      for (let i = 0; i < n; i++) {
+        const p = people[i];
+        const r = p.r || 6.5;
+        const bt = birthMap.get(p.id);
+        if (bt === undefined || bt >= BIRTH_LAND_T) {
+          this._pushGroundQuad(qCount++, p.x, 0.75, p.z, r * 1.45, 0.01, 0.02, 0.05, 0.28, 1);
+        }
+
+        if (p.infected > 0) {
+          const pulse = 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id);
+          this._pushGroundQuad(qCount++, p.x, 0.90, p.z, r * (2.0 + 0.35 * pulse), 0.80, 0.36, 0.32, 0.55 + 0.35 * pulse, 2);
+        }
+        if (selected && p.id === selected.id) {
+          this._pushGroundQuad(qCount++, p.x, 1.00, p.z, r * 2.25, 0.98, 0.84, 0.46, 0.95, 2);
+        } else if (p.id === hiPartnerId) {
+          this._pushGroundQuad(qCount++, p.x, 0.92, p.z, r * 1.9, 0.88, 0.70, 0.36, 0.78, 2);
+        } else if (hiChildren && hiChildren.has(p.id)) {
+          this._pushGroundQuad(qCount++, p.x, 0.90, p.z, r * 1.8, 0.50, 0.76, 0.86, 0.72, 2);
+        }
+      }
+
+      // Option 3: Shared Couple Halo (unified stadium aura when together, smooth split into twin rings + dashed floor tether when apart)
+      if (showBonds) {
+        for (let i = 0; i < n; i++) {
+          const p = people[i];
+          if (p.partner !== null && p.id < p.partner.id && p.partner.alive) {
+            const prt = p.partner;
+            const isHi = selected && (p.id === selected.id || prt.id === selected.id);
+            const dx = prt.x - p.x;
+            const dz = prt.z - p.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            const ux = dx / dist;
+            const uz = dz / dist;
+
+            const c1 = getAgentRgb(p, lens);
+            const r1 = c1[0], g1 = c1[1], b1 = c1[2];
+            const c2 = getAgentRgb(prt, lens);
+            const lift = isHi ? 0.24 : 0.10;
+            let cr = (r1 + c2[0]) / 510;
+            let cg = (g1 + c2[1]) / 510;
+            let cb = (b1 + c2[2]) / 510;
+            cr = cr + (1 - cr) * lift;
+            cg = cg + (1 - cg) * lift;
+            cb = cb + (1 - cb) * lift;
+
+            if (dist < 56) {
+              const mergeT = clamp((56 - dist) / 20, 0, 1);
+              const haloRad = Math.max(p.r || 6.5, prt.r || 6.5) * (isHi ? 2.05 : 1.75);
+              const haloAlpha = (isHi ? 0.62 : 0.24) * mergeT;
+              qCount = this._pushOrientedGroundQuad(
+                qCount,
+                (p.x + prt.x) * 0.5,
+                isHi ? 0.94 : 0.84,
+                (p.z + prt.z) * 0.5,
+                ux, uz,
+                dist * 0.5,
+                haloRad,
+                cr, cg, cb, haloAlpha,
+                100.0
+              );
+            }
+
+            if (dist > 36) {
+              const splitT = clamp((dist - 36) / 20, 0, 1);
+              const distFade = isHi ? 1.0 : clamp((260 - dist) / 100, 0, 1);
+              if (splitT * distFade > 0.02) {
+                const sepAlpha = (isHi ? 0.52 : 0.19) * splitT * distFade;
+                if (!isHi) {
+                  qCount = this._pushOrientedGroundQuad(qCount, p.x, 0.84, p.z, 1, 0, 0, (p.r || 6.5) * 1.55, cr, cg, cb, sepAlpha, 100.0);
+                  qCount = this._pushOrientedGroundQuad(qCount, prt.x, 0.84, prt.z, 1, 0, 0, (prt.r || 6.5) * 1.55, cr, cg, cb, sepAlpha, 100.0);
+                }
+                const dashes = Math.min(5, Math.max(2, Math.round(dist / 24)));
+                const dashHalf = Math.min(4.8, (dist / dashes) * 0.24);
+                const dashRad = isHi ? 2.6 : 1.85;
+                const dashAlpha = sepAlpha * (isHi ? 0.78 : 0.62);
+                for (let k = 0; k < dashes; k++) {
+                  const u = (k + 0.5) / dashes;
+                  qCount = this._pushOrientedGroundQuad(
+                    qCount,
+                    p.x + dx * u,
+                    isHi ? 0.92 : 0.82,
+                    p.z + dz * u,
+                    ux, uz,
+                    dashHalf,
+                    dashRad,
+                    cr, cg, cb, dashAlpha,
+                    10.0
+                  );
+                }
+              }
+            }
+          }
+
+          if (p.age < 17 && p.primaryParent !== null && p.primaryParent.alive) {
+            const par = p.primaryParent;
+            const isHi = selected && (p.id === selected.id || par.id === selected.id);
+            const dx = par.x - p.x;
+            const dz = par.z - p.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            if (isHi || dist < 130) {
+              const alpha = isHi ? 0.88 : 0.46 * clamp((130 - dist) / 55, 0.35, 1);
+              const kc1 = getAgentRgb(p, lens);
+              const kr1 = kc1[0], kg1 = kc1[1], kb1 = kc1[2];
+              const kc2 = getAgentRgb(par, lens);
+              const kLift = isHi ? 0.24 : 0.14;
+              let kr = (kr1 + kc2[0]) / 510;
+              let kg = (kg1 + kc2[1]) / 510;
+              let kb = (kb1 + kc2[2]) / 510;
+              kr += (1 - kr) * kLift;
+              kg += (1 - kg) * kLift;
+              kb += (1 - kb) * kLift;
+              qCount = this._pushOrientedGroundQuad(
+                qCount,
+                (p.x + par.x) * 0.5,
+                isHi ? 0.91 : 0.85,
+                (p.z + par.z) * 0.5,
+                dx / dist, dz / dist,
+                Math.max(0, dist * 0.5 - 2),
+                isHi ? 4.2 : 2.8,
+                kr, kg, kb, alpha,
+                10.0
+              );
+              if (!isHi) {
+                this._pushGroundQuad(qCount++, p.x, 0.85, p.z, (p.r || 4.8) * 1.6, kr, kg, kb, alpha * 0.65, 2);
+              }
+            }
+          }
+        }
+      } else if (selected && selected.alive && selected.childrenIds.length > 0) {
+        for (let k = 0; k < selected.childrenIds.length; k++) {
+          const child = sim.getPerson(selected.childrenIds[k]);
+          if (child && child.alive) {
+            const dx = child.x - selected.x;
+            const dz = child.z - selected.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            const kc1 = getAgentRgb(selected, lens);
+            const kr1 = kc1[0], kg1 = kc1[1], kb1 = kc1[2];
+            const kc2 = getAgentRgb(child, lens);
+            let kr = (kr1 + kc2[0]) / 510;
+            let kg = (kg1 + kc2[1]) / 510;
+            let kb = (kb1 + kc2[2]) / 510;
+            kr += (1 - kr) * 0.24;
+            kg += (1 - kg) * 0.24;
+            kb += (1 - kb) * 0.24;
+            qCount = this._pushOrientedGroundQuad(
+              qCount,
+              (selected.x + child.x) * 0.5,
+              0.91,
+              (selected.z + child.z) * 0.5,
+              dx / dist, dz / dist,
+              Math.max(0, dist * 0.5 - 2),
+              4.2,
+              kr, kg, kb, 0.88,
+              10.0
+            );
+          }
+        }
+      }
+
+      for (let i = 0; i < sim.fx.length; i++) {
+        const f = sim.fx[i];
+        const t = Math.min(1, f.age / f.duration);
+        const [fr, fg, fb] = hexToRgb01(f.color);
+        if (f.type === "death") {
+          const isHero = selectedId !== null && f.personId === selectedId;
+          const emberR = (isHero ? 26 : 15) * (1 - t * 0.55);
+          this._pushGroundQuad(qCount++, f.x, 1.15, f.z, emberR, 0.72, 0.88, 1.0, (1 - t) * (isHero ? 0.70 : 0.38), 0);
+          const rad = 8 + Math.pow(t, 0.72) * f.maxRadius * (isHero ? 1.45 : 1.0);
+          qCount = this._pushGroundQuadGrid(qCount, f.x, 1.25, f.z, rad * 1.18, 0.72, 0.88, 1.0, (1 - t) * (isHero ? 0.85 : 0.48), 3, rad * 1.18 > 55 ? 3 : 1);
+          if (t > 0.14) {
+            const t2 = (t - 0.14) / 0.86;
+            const rad2 = 6 + Math.pow(t2, 0.75) * f.maxRadius * (isHero ? 1.0 : 0.65);
+            qCount = this._pushGroundQuadGrid(qCount, f.x, 1.30, f.z, rad2 * 1.18, 0.86, 0.94, 1.0, (1 - t2) * (isHero ? 0.75 : 0.36), 3, rad2 * 1.18 > 55 ? 3 : 1);
+          }
+        } else if (f.type === "birth") {
+          const pc = this._getBirthParentColors(sim, f, lens);
+          if (t < BIRTH_LAND_T) {
+            const lt = t / BIRTH_LAND_T;
+            this._pushGroundQuad(qCount++, f.x, 1.14, f.z, 16 - lt * 10, pc.aR, pc.aG, pc.aB, 0.36 * Math.sin(lt * Math.PI * 0.5), 0);
+            this._pushGroundQuad(qCount++, f.x, 1.20, f.z, 22 - lt * 13, pc.aR, pc.aG, pc.aB, 0.62 * lt, 2);
+          } else {
+            const postT = (t - BIRTH_LAND_T) / (1 - BIRTH_LAND_T);
+            const bloomR = 16 + Math.sin(postT * Math.PI) * 14;
+            this._pushGroundQuad(qCount++, f.x, 1.18, f.z, bloomR, pc.aR, pc.aG, pc.aB, Math.sin(postT * Math.PI) * 0.56, 0);
+            const rad = 6 + Math.pow(postT, 0.65) * f.maxRadius * 1.18;
+            qCount = this._pushGroundQuadGrid(qCount, f.x, 1.26, f.z, rad * 1.18, pc.mR, pc.mG, pc.mB, (1 - postT) * 0.88, 3, rad * 1.18 > 55 ? 3 : 1);
+            if (postT > 0.14) {
+              const t2 = (postT - 0.14) / 0.86;
+              const rad2 = 5 + Math.pow(t2, 0.72) * f.maxRadius * 0.94;
+              qCount = this._pushGroundQuadGrid(qCount, f.x, 1.32, f.z, rad2 * 1.18, pc.fR, pc.fG, pc.fB, (1 - t2) * 0.78, 3, rad2 * 1.18 > 55 ? 3 : 1);
+            }
+          }
+        } else {
+          const rad = 6 + t * f.maxRadius;
+          qCount = this._pushGroundQuadGrid(qCount, f.x, 1.20, f.z, rad * 1.18, fr, fg, fb, (1 - t) * 0.8, 3, rad * 1.18 > 55 ? 3 : 1);
+        }
+      }
+
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this._drawGroundQuads(alphaStart, qCount - alphaStart);
+
+      // ---- Pass 2b: Floor-Painted City Name & Flag Plaques in front of City Halls ----
+      if (sim.hotspots.length > 0) {
+        this._ensureCitySignTextures(sim);
+        gl.useProgram(this.signProg);
+        gl.bindVertexArray(this.signVao);
+        gl.uniformMatrix4fv(this.signLoc.vp, false, this.vp);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
+        gl.uniform1i(this.signLoc.heightTex, 0);
+        gl.uniform2f(this.signLoc.dims, sim.worldW, sim.worldD);
+        gl.uniform2f(this.signLoc.hGrid, sim.terrainCols || 129, sim.terrainRows || 91);
+        gl.uniform2f(this.signLoc.hRange, sim.terrainMinY ?? -20, sim.terrainMaxY ?? 65);
+        gl.uniform2f(this.signLoc.halfSize, 136, 136);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(-2.0, -4.0);
+
+        for (let i = 0; i < sim.hotspots.length; i++) {
+          const spot = sim.hotspots[i];
+          const tex = this.citySignTextures[i];
+          if (!tex) continue;
+          const cdx = this.camPos[0] - spot.x;
+          const cdz = this.camPos[2] - spot.z;
+          const signAngle = (cdx * cdx + cdz * cdz > 1) ? Math.atan2(cdx, cdz) : this.yaw;
+          const ca = Math.cos(signAngle);
+          const sa = Math.sin(signAngle);
+          gl.uniform2f(this.signLoc.center, spot.x, spot.z);
+          gl.uniform2f(this.signLoc.rot, ca, sa);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.uniform1i(this.signLoc.signTex, 1);
+          gl.drawElements(gl.TRIANGLES, this.signIndexCount, gl.UNSIGNED_SHORT, 0);
+        }
+
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+      }
+
+      // ---- Pass 3: Visible Territory Boundaries, Perimeter Trim, Trails, & FX Streaks ----
+      let lVerts = 0;
+      const W = sim.worldW;
+      const D = sim.worldD;
+      const lineSegs = 32;
+      const pushTerrainLine = (x1, z1, x2, z2, yOff, r, g, b, a) => {
+        let px = x1;
+        let pz = z1;
+        let py = (sim.getTerrainHeight ? sim.getTerrainHeight(px, pz) : 0) + yOff;
+        for (let s = 1; s <= lineSegs; s++) {
+          const u = s / lineSegs;
+          const nx = x1 + (x2 - x1) * u;
+          const nz = z1 + (z2 - z1) * u;
+          const ny = (sim.getTerrainHeight ? sim.getTerrainHeight(nx, nz) : 0) + yOff;
+          lVerts = this._pushLine(lVerts, px, py, pz, nx, ny, nz, r, g, b, a);
+          px = nx; py = ny; pz = nz;
+        }
+      };
+      // Crisp glowing plate perimeter trim + 24px walkable boundary inset
+      pushTerrainLine(0, 0, W, 0, 0.70, 0.52, 0.76, 0.86, 0.65);
+      pushTerrainLine(W, 0, W, D, 0.70, 0.52, 0.76, 0.86, 0.65);
+      pushTerrainLine(W, D, 0, D, 0.70, 0.52, 0.76, 0.86, 0.65);
+      pushTerrainLine(0, D, 0, 0, 0.70, 0.52, 0.76, 0.86, 0.65);
+
+      const mPad = 24;
+      pushTerrainLine(mPad, mPad, W - mPad, mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
+      pushTerrainLine(W - mPad, mPad, W - mPad, D - mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
+      pushTerrainLine(W - mPad, D - mPad, mPad, D - mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
+      pushTerrainLine(mPad, D - mPad, mPad, mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
+
+      if (showTrails) {
+        for (let i = 0; i < n; i++) {
+          const p = people[i];
+          const tc = p.trailCount;
+          if (tc < 1) continue;
+          const rgb = getAgentRgb(p, lens);
+          const cr = rgb[0] / 255;
+          const cg = rgb[1] / 255;
+          const cb = rgb[2] / 255;
+          const startIdx = tc < 5 ? 0 : p.trailHead;
+          let prevX = p.trailX[startIdx];
+          let prevZ = p.trailZ[startIdx];
+          let prevY = (sim.getTerrainHeight ? sim.getTerrainHeight(prevX, prevZ) : 0) + 1.4;
+
+          for (let k = 1; k < tc; k++) {
+            const idx = (startIdx + k) % 5;
+            const nx = p.trailX[idx];
+            const nz = p.trailZ[idx];
+            const ny = (sim.getTerrainHeight ? sim.getTerrainHeight(nx, nz) : 0) + 1.4;
+            lVerts = this._pushLine(lVerts, prevX, prevY, prevZ, nx, ny, nz, cr, cg, cb, 0.24 * (k / tc));
+            prevX = nx;
+            prevY = ny;
+            prevZ = nz;
+          }
+          const pyNow = (sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0) + 1.4;
+          lVerts = this._pushLine(lVerts, prevX, prevY, prevZ, p.x, pyNow, p.z, cr, cg, cb, 0.28);
+        }
+      }
+
+      // Overhead brackets removed — couples & kin now use floor-level Shared Couple Halos & subtle ground tethers in Pass 2
+
+      // Vertical soul-tether light threads (deaths) & parabolic sparkle fountain rays (births)
+      let birthRayCount = 0;
+      for (let i = 0; i < sim.fx.length; i++) {
+        const f = sim.fx[i];
+        if (!f.snap) continue;
+        const t = Math.min(1, f.age / f.duration);
+        const fty = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
+        if (f.type === "death") {
+          if (t < 0.05 || t >= 0.78) continue;
+          const st = (t - 0.05) / 0.73;
+          const isHero = selectedId !== null && f.personId === selectedId;
+          const yOff = Math.pow(st, 0.88) * (isHero ? 108 : 78);
+          const sx = f.x + Math.sin(st * 5.2 + (f.personId || 0)) * 1.1;
+          const sz = f.z + Math.cos(st * 4.4 + (f.personId || 0)) * 1.1;
+          const soulAlpha = Math.sin(Math.min(1, st * 4.5) * Math.PI * 0.5) * Math.pow(1 - st, 1.85);
+          lVerts = this._pushLine(
+            lVerts,
+            f.x, fty + 6, f.z,
+            sx, fty + yOff + (f.snap.height || 22) * 0.45, sz,
+            0.76, 0.92, 1.0, soulAlpha * (isHero ? 0.58 : 0.36)
+          );
+        } else if (f.type === "birth" && birthRayCount < 60 && t >= BIRTH_LAND_T && t < 0.96) {
+          birthRayCount++;
+          const pc = this._getBirthParentColors(sim, f, lens);
+          const u = Math.min(1, (t - BIRTH_LAND_T) / (0.96 - BIRTH_LAND_T));
+          const uTail = Math.max(0, u - 0.16);
+          const rayA = Math.sin(u * Math.PI) * 0.88;
+          for (let rIdx = 0; rIdx < 6; rIdx++) {
+            const ang = (rIdx / 6) * Math.PI * 2 + (f.personId || 0) * 0.7;
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            const r0 = 3 + 21 * uTail;
+            const r1 = 3 + 21 * u;
+            const y0 = fty + 8 + 44 * uTail - 26 * uTail * uTail;
+            const y1 = fty + 8 + 44 * u - 26 * u * u;
+            const mod = rIdx % 3;
+            const cr = mod === 0 ? pc.mR : mod === 1 ? pc.fR : pc.aR + (1 - pc.aR) * 0.35;
+            const cg = mod === 0 ? pc.mG : mod === 1 ? pc.fG : pc.aG + (1 - pc.aG) * 0.35;
+            const cb = mod === 0 ? pc.mB : mod === 1 ? pc.fB : pc.aB + (1 - pc.aB) * 0.35;
+            lVerts = this._pushLine(
+              lVerts,
+              f.x + ca * r0, y0, f.z + sa * r0,
+              f.x + ca * r1, y1, f.z + sa * r1,
+              cr, cg, cb, rayA
+            );
+          }
+        }
+      }
+
+      this._drawLines(lVerts);
+
+      // ---- Pass 4: Hardware-Instanced Distinct 3D Male & Female Figurines ----
+      let countF = 0;
+      let countM = 0;
+      for (let i = 0; i < n; i++) {
+        if (people[i].sex === "F") countF++;
+        else countM++;
+      }
+
+      if (countF > this.maxFigInstancesF) {
+        this.maxFigInstancesF = Math.max(countF, this.maxFigInstancesF * 2);
+        this.figInstDataF = new Float32Array(this.maxFigInstancesF * this.figInstStride);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
+        gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataF.byteLength, gl.DYNAMIC_DRAW);
+      }
+      if (countM > this.maxFigInstancesM) {
+        this.maxFigInstancesM = Math.max(countM, this.maxFigInstancesM * 2);
+        this.figInstDataM = new Float32Array(this.maxFigInstancesM * this.figInstStride);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
+        gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataM.byteLength, gl.DYNAMIC_DRAW);
+      }
+
+      const instF = this.figInstDataF;
+      const instM = this.figInstDataM;
+      let idxF = 0;
+      let idxM = 0;
+      const simAdvanced = this._prevSimYear !== undefined && Math.abs(sim.year - this._prevSimYear) > 1e-7;
+      this._prevSimYear = sim.year;
+
+      for (let i = 0; i < n; i++) {
+        const p = people[i];
+        const bt = birthMap.get(p.id);
+        if (bt !== undefined && bt < BIRTH_LAND_T) continue;
+        let popScale = 1.0;
+        if (bt !== undefined && bt < BIRTH_LAND_T + 0.22) {
+          const u = (bt - BIRTH_LAND_T) / 0.22;
+          popScale = clamp(1 - Math.exp(-u * 6.5) * Math.cos(u * Math.PI * 1.5), 0.18, 1.14);
+        }
+
+        // Physical displacement-locked walking cycle calibrated to citizen height (freezes mid-stride when paused)
+        const baseH = p.height || 22;
+        const prevX = p._wx !== undefined ? p._wx : p.x;
+        const prevZ = p._wz !== undefined ? p._wz : p.z;
+        const stepDist = Math.hypot(p.x - prevX, p.z - prevZ);
+        p._wx = p.x;
+        p._wz = p.z;
+        const vel = Math.hypot(p.vx || 0, p.vz || 0);
+        const moveGate = clamp((vel - 0.8) / 3.0, 0, 1);
+        p._walkPhase = (p._walkPhase !== undefined ? p._walkPhase : p.id * 1.73) + Math.min(24, stepDist) * moveGate * (0.40 * (22 / Math.max(10, baseH)));
+        if (simAdvanced || p._walkAmp === undefined) {
+          const targetAmp = clamp(vel / 14, 0, 1);
+          p._walkAmp = p._walkAmp === undefined ? targetAmp : lerp(p._walkAmp, targetAmp, 0.22);
+        }
+
+        const rgb = getAgentRgb(p, lens);
+        const isSel = selected && selected.id === p.id;
+        const pulse = p.infected > 0 ? 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id) : 0;
+        const isFemale = p.sex === "F";
+        const buf = isFemale ? instF : instM;
+        const o = (isFemale ? idxF++ : idxM++) * this.figInstStride;
+
+        buf[o] = p.x;
+        buf[o + 1] = p.z;
+        buf[o + 2] = (p.r || 6.5) * popScale;
+        buf[o + 3] = baseH * (isFemale ? 0.97 : 1.06) * popScale;
+        buf[o + 4] = rgb[0] / 255;
+        buf[o + 5] = rgb[1] / 255;
+        buf[o + 6] = rgb[2] / 255;
+        buf[o + 7] = p.health;
+        buf[o + 8] = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0.0;
+        buf[o + 9] = isSel ? 1.0 : 0.0;
+        buf[o + 10] = p.facing || 0;
+        buf[o + 11] = pulse;
+        buf[o + 12] = p._walkPhase;
+        buf[o + 13] = p._walkAmp;
+      }
+
+      const HALL_SCALE = 46;
+      const FINIAL_SCALE = 13.5;
+      const hallInst = this.hallInstData;
+
+      if (idxF > 0 || idxM > 0 || sim.hotspots.length > 0) {
+        if (idxF > 0) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instF.subarray(0, idxF * this.figInstStride));
+        }
+        if (idxM > 0) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instM.subarray(0, idxM * this.figInstStride));
+        }
+
+        // ---- Pass 4a: Stencil-Guarded Planar Projected Silhouette Shadows ----
+        gl.depthMask(false);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.EQUAL, 0, 0xFF);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+        gl.useProgram(this.shadowProg);
+        gl.uniformMatrix4fv(this.shadowLoc.vp, false, this.vp);
+        gl.uniform2f(this.shadowLoc.dims, sim.worldW, sim.worldD);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
+        gl.uniform1i(this.shadowLoc.heightTex, 0);
+        gl.uniform2f(this.shadowLoc.hGrid, sim.terrainCols || 129, sim.terrainRows || 91);
+        gl.uniform2f(this.shadowLoc.hRange, sim.terrainMinY ?? -20, sim.terrainMaxY ?? 65);
+
+        if (idxF > 0) {
+          gl.bindVertexArray(this.figFemaleVao);
+          gl.drawElementsInstanced(gl.TRIANGLES, this.figFemaleIndexCount, gl.UNSIGNED_SHORT, 0, idxF);
+        }
+        if (idxM > 0) {
+          gl.bindVertexArray(this.figMaleVao);
+          gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleIndexCount, gl.UNSIGNED_SHORT, 0, idxM);
+        }
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.hallInstVbo);
+        for (let i = 0; i < sim.hotspots.length; i++) {
+          const spot = sim.hotspots[i];
+          const mesh = this.hallMeshes[i % this.hallMeshes.length];
+          const fMesh = this.finialMeshes[spot.faithBias % this.finialMeshes.length];
+          const facing = this._getHallFacing(i);
+          const hy = sim.getTerrainHeight ? sim.getTerrainHeight(spot.x, spot.z) : 0;
+
+          hallInst[0] = spot.x;
+          hallInst[1] = spot.z;
+          hallInst[2] = HALL_SCALE;
+          hallInst[3] = HALL_SCALE;
+          hallInst[8] = hy - 1.5;
+          hallInst[10] = facing;
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, hallInst);
+          gl.bindVertexArray(mesh.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
+
+          hallInst[0] = spot.x + mesh.finialZ * Math.sin(facing) * HALL_SCALE;
+          hallInst[1] = spot.z + mesh.finialZ * Math.cos(facing) * HALL_SCALE;
+          hallInst[2] = FINIAL_SCALE;
+          hallInst[3] = FINIAL_SCALE;
+          hallInst[8] = hy - 1.5 + mesh.topY * HALL_SCALE;
+          hallInst[10] = nowSec * 0.45 + i;
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, hallInst);
+          gl.bindVertexArray(fMesh.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, fMesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
+        }
+        gl.disable(gl.STENCIL_TEST);
+
+        // ---- Pass 4b: Solid 3D Figurines & City Halls ----
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        if (idxF > 0 || idxM > 0) {
+          gl.useProgram(this.figProg);
+          gl.uniformMatrix4fv(this.figLoc.vp, false, this.vp);
+          gl.uniform3fv(this.figLoc.camPos, this.camPos);
+
+          if (idxF > 0) {
+            gl.bindVertexArray(this.figFemaleVao);
+            gl.drawElementsInstanced(gl.TRIANGLES, this.figFemaleIndexCount, gl.UNSIGNED_SHORT, 0, idxF);
+          }
+
+          if (idxM > 0) {
+            gl.bindVertexArray(this.figMaleVao);
+            gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleIndexCount, gl.UNSIGNED_SHORT, 0, idxM);
+          }
+        }
+
+        if (sim.hotspots.length > 0) {
+          gl.useProgram(this.hallProg);
+          gl.uniformMatrix4fv(this.hallLoc.vp, false, this.vp);
+          gl.uniform3fv(this.hallLoc.camPos, this.camPos);
+          gl.uniform1f(this.hallLoc.time, nowSec);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.hallInstVbo);
+
+          for (let i = 0; i < sim.hotspots.length; i++) {
+            const spot = sim.hotspots[i];
+            const mesh = this.hallMeshes[i % this.hallMeshes.length];
+            const fMesh = this.finialMeshes[spot.faithBias % this.finialMeshes.length];
+            const facing = this._getHallFacing(i);
+            const polCol = this.hallPolRgb[i] || [0.7, 0.7, 0.75];
+            const faithCol = this.hallFaithRgb[i] || [0.9, 0.8, 0.4];
+            const hy = sim.getTerrainHeight ? sim.getTerrainHeight(spot.x, spot.z) : 0;
+
+            gl.uniform3f(this.hallLoc.polCol, polCol[0], polCol[1], polCol[2]);
+            gl.uniform3f(this.hallLoc.faithCol, faithCol[0], faithCol[1], faithCol[2]);
+
+            hallInst[0] = spot.x;
+            hallInst[1] = spot.z;
+            hallInst[2] = HALL_SCALE;
+            hallInst[3] = HALL_SCALE;
+            hallInst[8] = hy - 1.5;
+            hallInst[10] = facing;
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, hallInst);
+            gl.bindVertexArray(mesh.vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
+
+            hallInst[0] = spot.x + mesh.finialZ * Math.sin(facing) * HALL_SCALE;
+            hallInst[1] = spot.z + mesh.finialZ * Math.cos(facing) * HALL_SCALE;
+            hallInst[2] = FINIAL_SCALE;
+            hallInst[3] = FINIAL_SCALE;
+            hallInst[8] = hy - 1.5 + mesh.topY * HALL_SCALE;
+            hallInst[10] = nowSec * 0.45 + i;
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, hallInst);
+            gl.bindVertexArray(fMesh.vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, fMesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
+          }
+        }
+
+        gl.bindVertexArray(null);
+        gl.enable(gl.BLEND);
+      }
+
+      // ---- Pass 4b: Deceased Ghosts/Souls & Joyful Descending Birth Hearts ----
+      let gIdxF = 0;
+      let gIdxM = 0;
+      let gIdxH = 0;
+      const instH = this.heartInstData;
+      for (let i = 0; i < sim.fx.length; i++) {
+        const f = sim.fx[i];
+        if (!f.snap) continue;
+        const snap = f.snap;
+        const t = Math.min(1, f.age / f.duration);
+        const isHero = selectedId !== null && f.personId === selectedId;
+        const isFemale = snap.sex === "F";
+        const buf = isFemale ? instF : instM;
+        const maxInst = isFemale ? this.maxFigInstancesF : this.maxFigInstancesM;
+        const rgb = getAgentRgb(snap, lens);
+        const baseH = (snap.height || 22) * (isFemale ? 0.97 : 1.06);
+        const baseR = snap.r || 6.5;
+        const fty = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
+
+        if (f.type === "death") {
+          // 1) Fading semi-transparent body on the base plate
+          if (t < 0.65) {
+            const bodyAlpha = 0.58 * Math.pow(1 - t / 0.65, 1.4);
+            const curIdx = isFemale ? gIdxF : gIdxM;
+            if (bodyAlpha > 0.01 && curIdx < maxInst) {
+              const o = (isFemale ? gIdxF++ : gIdxM++) * this.figInstStride;
+              buf[o] = f.x;
+              buf[o + 1] = f.z;
+              buf[o + 2] = baseR;
+              buf[o + 3] = baseH;
+              buf[o + 4] = rgb[0] / 255;
+              buf[o + 5] = rgb[1] / 255;
+              buf[o + 6] = rgb[2] / 255;
+              buf[o + 7] = snap.health || 0.2;
+              buf[o + 8] = fty;
+              buf[o + 9] = 0.0;
+              buf[o + 10] = snap.facing || 0;
+              buf[o + 11] = -bodyAlpha;
+              buf[o + 12] = 0;
+              buf[o + 13] = 0;
+            }
+          }
+
+          // 2) Elevating luminous 3D soul spinning gracefully around itself (disappears sooner at t = 0.78)
+          if (t >= 0.05 && t < 0.78) {
+            const st = (t - 0.05) / 0.73;
+            const soulAlpha = Math.sin(Math.min(1, st * 4.5) * Math.PI * 0.5) * Math.pow(1 - st, 1.85) * (isHero ? 0.88 : 0.72);
+            const curIdx = isFemale ? gIdxF : gIdxM;
+            if (soulAlpha > 0.01 && curIdx < maxInst) {
+              const yOff = Math.pow(st, 0.88) * (isHero ? 108 : 78);
+              const sx = f.x + Math.sin(st * 5.2 + (f.personId || 0)) * 1.1;
+              const sz = f.z + Math.cos(st * 4.4 + (f.personId || 0)) * 1.1;
+              const o = (isFemale ? gIdxF++ : gIdxM++) * this.figInstStride;
+              buf[o] = sx;
+              buf[o + 1] = sz;
+              buf[o + 2] = baseR * (0.96 - st * 0.14);
+              buf[o + 3] = baseH * (1 + st * 0.12);
+              buf[o + 4] = rgb[0] / 255;
+              buf[o + 5] = rgb[1] / 255;
+              buf[o + 6] = rgb[2] / 255;
+              buf[o + 7] = 1.0;
+              buf[o + 8] = fty + yOff;
+              buf[o + 9] = 2.0;
+              const spinDir = ((f.personId || 0) & 1) ? 1 : -1;
+              buf[o + 10] = (snap.facing || 0) + spinDir * Math.pow(st, 1.12) * Math.PI * 6.0;
+              buf[o + 11] = -soulAlpha;
+              buf[o + 12] = 0;
+              buf[o + 13] = 0;
+            }
+          }
+        } else if (f.type === "birth") {
+          const pc = this._getBirthParentColors(sim, f, lens);
+          // Straight vertical solid 3D heart falling directly onto the newborn's live spot
+          if (t < BIRTH_LAND_T && gIdxH < this.maxHeartInstances) {
+            const lt = t / BIRTH_LAND_T;
+            const drop = Math.pow(1 - lt, 1.75) * 66;
+            const scale = 0.65 + 0.45 * Math.sin(lt * Math.PI * 0.5);
+            const o = gIdxH++ * this.figInstStride;
+            instH[o] = f.x;
+            instH[o + 1] = f.z;
+            instH[o + 2] = baseR * 1.45 * scale;
+            instH[o + 3] = baseR * 2.4 * scale;
+            instH[o + 4] = pc.aR;
+            instH[o + 5] = pc.aG;
+            instH[o + 6] = pc.aB;
+            instH[o + 7] = 1.0;
+            instH[o + 8] = fty + drop;
+            instH[o + 9] = 4.0;
+            instH[o + 10] = (snap.facing || 0) + lt * Math.PI * 3.0;
+            instH[o + 11] = -1.0;
+            instH[o + 12] = 0;
+            instH[o + 13] = 0;
+          }
+        }
+      }
+
+      if (gIdxH > 0 || gIdxF > 0 || gIdxM > 0) {
+        gl.useProgram(this.figProg);
+        gl.uniformMatrix4fv(this.figLoc.vp, false, this.vp);
+        gl.uniform3fv(this.figLoc.camPos, this.camPos);
+
+        if (gIdxH > 0) {
+          gl.disable(gl.BLEND);
+          gl.depthMask(true);
+          gl.bindVertexArray(this.heartVao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.heartInstVbo);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instH.subarray(0, gIdxH * this.figInstStride));
+          gl.drawElementsInstanced(gl.TRIANGLES, this.heartIndexCount, gl.UNSIGNED_SHORT, 0, gIdxH);
+        }
+
+        if (gIdxF > 0 || gIdxM > 0) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(false);
+
+          if (gIdxF > 0) {
+            gl.bindVertexArray(this.figFemaleVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, instF.subarray(0, gIdxF * this.figInstStride));
+            gl.drawElementsInstanced(gl.TRIANGLES, this.figFemaleIndexCount, gl.UNSIGNED_SHORT, 0, gIdxF);
+          }
+
+          if (gIdxM > 0) {
+            gl.bindVertexArray(this.figMaleVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, instM.subarray(0, gIdxM * this.figInstStride));
+            gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleIndexCount, gl.UNSIGNED_SHORT, 0, gIdxM);
+          }
+        }
+
+        gl.bindVertexArray(null);
+        gl.enable(gl.BLEND);
+        gl.depthMask(true);
+      }
+
+      // ---- Pass 5: Crisp 2D Overlay (Health Badges, Birth Flashes & Hero Death Marker) ----
+      if (this.labelCtx) {
+        const lctx = this.labelCtx;
+        lctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        lctx.clearRect(0, 0, this.viewW, this.viewH);
+
+        // Zoom-proportional subtle medical micro-badge (hidden in distant views except for selected citizen)
+        let badgeCount = 0;
+        if (selected && selected.alive && selected.health < 0.28) {
+          const gy = sim.getTerrainHeight ? sim.getTerrainHeight(selected.x, selected.z) : 0;
+          const topY = gy + (selected.height || 22) * (selected.sex === "M" ? 1.06 : 0.97) + 3.2 + Math.sin(nowSec * 4.5 + selected.id) * 0.7;
+          const pt = this.worldToScreen(selected.x, topY, selected.z);
+          if (pt.visible && pt.x >= -24 && pt.x <= this.viewW + 24 && pt.y >= -24 && pt.y <= this.viewH + 24) {
+            const pxR = this.worldRadiusToScreen(selected.x, topY, selected.z, 6.5);
+            const sc = clamp(pxR / 9.5, 0.48, 1.0);
+            const pulse = 0.5 + 0.5 * Math.sin(nowSec * (selected.health < 0.18 ? 9.5 : 5.5) + selected.id);
+            this._drawHealthPackage(lctx, pt.x, pt.y, sc, pulse, selected.health, 0.92);
+            badgeCount++;
+          }
+        }
+        for (let i = 0; i < n && badgeCount < 24; i++) {
+          const p = people[i];
+          if (!p.alive || p.health >= 0.25 || (selected && p.id === selected.id)) continue;
+          const gy = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
+          const topY = gy + (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97) + 3.2 + Math.sin(nowSec * 4.5 + p.id) * 0.7;
+          const pt = this.worldToScreen(p.x, topY, p.z);
+          if (!pt.visible || pt.x < -24 || pt.x > this.viewW + 24 || pt.y < -24 || pt.y > this.viewH + 24) continue;
+          const pxR = this.worldRadiusToScreen(p.x, topY, p.z, 6.5);
+          if (pxR < 3.6) continue;
+          const fade = clamp((pxR - 3.6) / 3.8, 0, 1) * 0.82;
+          const sc = clamp(pxR / 11.5, 0.36, 0.90);
+          const pulse = 0.5 + 0.5 * Math.sin(nowSec * (p.health < 0.18 ? 9.5 : 5.5) + p.id);
+          this._drawHealthPackage(lctx, pt.x, pt.y, sc, pulse, p.health, fade);
+          badgeCount++;
+        }
+
+        // Crisp local starburst flash glint right at heart touchdown (capped at 48)
+        let birthFlashCount = 0;
+        for (let i = 0; i < sim.fx.length && birthFlashCount < 48; i++) {
+          const f = sim.fx[i];
+          if (f.type !== "birth") continue;
+          const t = Math.min(1, f.age / f.duration);
+          if (t < BIRTH_LAND_T - 0.02 || t >= BIRTH_LAND_T + 0.28) continue;
+          const fy = (sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0) + 10;
+          const pt = this.worldToScreen(f.x, fy, f.z);
+          if (!pt.visible || pt.x < -60 || pt.x > this.viewW + 60 || pt.y < -60 || pt.y > this.viewH + 60) continue;
+          const sc = clamp(this.worldRadiusToScreen(f.x, fy, f.z, 6.5) / 8.5, 0.28, 1.35);
+          const ft = (t - (BIRTH_LAND_T - 0.02)) / 0.30;
+          const pop = Math.min(1, ft / 0.08) * Math.pow(1 - ft, 1.85);
+          if (pop <= 0.02) continue;
+          birthFlashCount++;
+
+          const r = (22 + ft * 28) * sc;
+          lctx.save();
+          lctx.globalCompositeOperation = "lighter";
+          const grad = lctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, r);
+          grad.addColorStop(0, `rgba(255, 252, 232, ${(pop * 0.96).toFixed(3)})`);
+          grad.addColorStop(0.38, `rgba(255, 214, 102, ${(pop * 0.50).toFixed(3)})`);
+          grad.addColorStop(1, "rgba(255, 196, 68, 0)");
+          lctx.fillStyle = grad;
+          lctx.beginPath();
+          lctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+          lctx.fill();
+
+          if (ft < 0.72) {
+            const len = (24 + ft * 16) * sc;
+            const core = 2.6 * sc;
+            lctx.fillStyle = `rgba(255, 253, 240, ${(pop * 0.92).toFixed(3)})`;
+            lctx.beginPath();
+            lctx.moveTo(pt.x, pt.y - len);
+            lctx.lineTo(pt.x + core, pt.y - core);
+            lctx.lineTo(pt.x + len, pt.y);
+            lctx.lineTo(pt.x + core, pt.y + core);
+            lctx.lineTo(pt.x, pt.y + len);
+            lctx.lineTo(pt.x - core, pt.y + core);
+            lctx.lineTo(pt.x - len, pt.y);
+            lctx.lineTo(pt.x - core, pt.y - core);
+            lctx.closePath();
+            lctx.fill();
+          }
+          lctx.restore();
+        }
+
+        // Twinkling 4-point celebration stars rising gently above newborn after heart touchdown (capped at 36)
+        let starFxCount = 0;
+        for (let i = 0; i < sim.fx.length && starFxCount < 36; i++) {
+          const f = sim.fx[i];
+          if (f.type !== "birth") continue;
+          const t = Math.min(1, f.age / f.duration);
+          if (t < BIRTH_LAND_T || t >= 0.98) continue;
+          const fty = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
+          const pxR = this.worldRadiusToScreen(f.x, fty + 8, f.z, 6.5);
+          if (pxR < 2.2) continue;
+          const sc = clamp(pxR / 9.0, 0.45, 1.15);
+          const u = (t - BIRTH_LAND_T) / (0.98 - BIRTH_LAND_T);
+          const fade = Math.sin(u * Math.PI);
+          const pc = this._getBirthParentColors(sim, f, lens);
+          const mStar = `rgb(${Math.round(pc.mR * 255)}, ${Math.round(pc.mG * 255)}, ${Math.round(pc.mB * 255)})`;
+          const fStar = `rgb(${Math.round(pc.fR * 255)}, ${Math.round(pc.fG * 255)}, ${Math.round(pc.fB * 255)})`;
+          starFxCount++;
+          lctx.save();
+          for (let s = 0; s < 3; s++) {
+            const ang = (s / 3) * Math.PI * 2 + nowSec * 1.4 + (f.personId || 0);
+            const sx = f.x + Math.cos(ang) * (4 + u * 10);
+            const sz = f.z + Math.sin(ang) * (4 + u * 10);
+            const sy = fty + 14 + u * 28 + s * 6 + Math.sin(nowSec * 7 + s * 2.1) * 2.2;
+            const pt = this.worldToScreen(sx, sy, sz);
+            if (!pt.visible) continue;
+            const sr = (2.8 + 1.4 * Math.sin(nowSec * 9 + s)) * sc;
+            lctx.globalAlpha = fade * (0.72 + 0.28 * Math.sin(nowSec * 8 + s));
+            lctx.fillStyle = s % 2 === 0 ? mStar : fStar;
+            lctx.beginPath();
+            lctx.moveTo(pt.x, pt.y - sr * 1.5);
+            lctx.lineTo(pt.x + sr * 0.38, pt.y - sr * 0.38);
+            lctx.lineTo(pt.x + sr * 1.5, pt.y);
+            lctx.lineTo(pt.x + sr * 0.38, pt.y + sr * 0.38);
+            lctx.lineTo(pt.x, pt.y + sr * 1.5);
+            lctx.lineTo(pt.x - sr * 0.38, pt.y + sr * 0.38);
+            lctx.lineTo(pt.x - sr * 1.5, pt.y);
+            lctx.lineTo(pt.x - sr * 0.38, pt.y - sr * 0.38);
+            lctx.closePath();
+            lctx.fill();
+          }
+          lctx.restore();
+        }
+
+        if (selectedId !== null) {
+          for (let i = 0; i < sim.fx.length; i++) {
+            const f = sim.fx[i];
+            if (f.type !== "death" || f.personId !== selectedId) continue;
+            const t = Math.min(1, f.age / f.duration);
+            if (t >= 0.78) continue;
+            const st = t >= 0.05 ? (t - 0.05) / 0.73 : 0;
+            const yOff = st > 0 ? Math.pow(st, 0.88) * 108 : 0;
+            const sx = f.x + (st > 0 ? Math.sin(st * 5.2 + (f.personId || 0)) * 1.1 : 0);
+            const sz = f.z + (st > 0 ? Math.cos(st * 4.4 + (f.personId || 0)) * 1.1 : 0);
+            const fty = sim.getTerrainHeight ? sim.getTerrainHeight(sx, sz) : 0;
+            const pt = this.worldToScreen(sx, fty + 22 + yOff * 0.75, sz);
+            if (!pt.visible) continue;
+            const fade = Math.max(0, 1 - st);
+            lctx.save();
+            lctx.globalAlpha = fade;
+            lctx.strokeStyle = "#e2f1ff";
+            lctx.lineWidth = 1.5;
+            lctx.setLineDash([4, 3]);
+            lctx.beginPath();
+            lctx.arc(pt.x, pt.y, 11 + t * 24, 0, Math.PI * 2);
+            lctx.stroke();
+            lctx.setLineDash([]);
+            lctx.font = "700 14px system-ui, sans-serif";
+            lctx.fillStyle = "#e2f1ff";
+            lctx.textBaseline = "middle";
+            lctx.fillText("†", pt.x, pt.y - 1);
+            lctx.restore();
+          }
+        }
+
+        // Camera-proximity conversation speech balloons (capped at 4 simultaneous non-overlapping)
+        this._drawConversationBalloons(lctx, sim, selectedId, nowSec);
+      }
+    }
+
+    _isOccludedByHall(px, py, pz, sim) {
+      const spots = sim && sim.hotspots;
+      if (!spots || !spots.length) return false;
+      const cx = this.camPos[0];
+      const cy = this.camPos[1];
+      const cz = this.camPos[2];
+      const dx = px - cx;
+      const dy = py - cy;
+      const dz = pz - cz;
+      const a = dx * dx + dz * dz;
+      if (a < 1e-4) return false;
+
+      const testCyl = (hx, hz, radius, yMin, yMax) => {
+        const ocx = cx - hx;
+        const ocz = cz - hz;
+        const b = 2 * (ocx * dx + ocz * dz);
+        const c = ocx * ocx + ocz * ocz - radius * radius;
+        const disc = b * b - 4 * a * c;
+        if (disc < 0) return false;
+        const sq = Math.sqrt(disc);
+        let t1 = (-b - sq) / (2 * a);
+        let t2 = (-b + sq) / (2 * a);
+        if (t2 < 0.02 || t1 > 0.98) return false;
+        if (t1 < 0.02) t1 = 0.02;
+        if (t2 > 0.98) t2 = 0.98;
+        const y1 = cy + dy * t1;
+        const y2 = cy + dy * t2;
+        const loY = Math.min(y1, y2);
+        const hiY = Math.max(y1, y2);
+        return hiY >= yMin && loY <= yMax;
+      };
+
+      for (let i = 0; i < spots.length; i++) {
+        const s = spots[i];
+        const hy = (sim.getTerrainHeight ? sim.getTerrainHeight(s.x, s.z) : 0) - 1.5;
+        if (
+          testCyl(s.x, s.z, 56, hy, hy + 52) ||
+          testCyl(s.x, s.z, 40, hy + 40, hy + 106) ||
+          testCyl(s.x, s.z, 18, hy + 96, hy + 128)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    _drawConversationBalloons(lctx, sim, selectedId, nowSec) {
+      if (this.distance > 960 || !sim || !sim.people) {
+        this._visibleChatIds.clear();
+        this.visibleChatBalloons = [];
+        return;
+      }
+      const people = sim.people;
+      const n = people.length;
+
+      // Prune expired ambient banter
+      for (let i = this._ambientChats.length - 1; i >= 0; i--) {
+        const ac = this._ambientChats[i];
+        const owner = sim.getPerson(ac.personId);
+        if (!owner || !owner.alive || nowSec >= ac.expiresAt) {
+          this._ambientChats.splice(i, 1);
+        }
+      }
+
+      const activeIds = new Set();
+      const eventChats = sim.chatBalloons || [];
+      for (let i = 0; i < eventChats.length; i++) {
+        activeIds.add(eventChats[i].personId);
+      }
+      for (let i = 0; i < this._ambientChats.length; i++) {
+        activeIds.add(this._ambientChats[i].personId);
+      }
+
+      // Gently spawn diverse ambient conversations & paired replies whenever zoomed near citizens
+      if (this._ambientChats.length < 5 && nowSec >= this._ambientChatNextSec) {
+        this._ambientChatNextSec = nowSec + 1.2;
+        const closePool = [];
+        for (let i = 0; i < n; i++) {
+          const p = people[i];
+          if (!p || !p.alive || p.id === selectedId || activeIds.has(p.id) || (p._chatCooldownUntil || 0) > nowSec) continue;
+          const gy = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
+          const camD = Math.hypot(p.x - this.camPos[0], gy - this.camPos[1], p.z - this.camPos[2]);
+          if (camD > 600) continue;
+          const topY = gy + (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97) + 4;
+          const pxR = this.worldRadiusToScreen(p.x, topY, p.z, 6.5);
+          if (pxR < 4.8) continue;
+          if (this._isOccludedByHall(p.x, topY, p.z, sim)) continue;
+          closePool.push({ p, camD });
+        }
+        closePool.sort((a, b) => a.camD - b.camD);
+
+        let spawned = 0;
+        for (let c = 0; c < closePool.length && spawned < 2 && this._ambientChats.length < 5; c++) {
+          const { p } = closePool[c];
+          if (activeIds.has(p.id)) continue;
+          let msg = null;
+          let listener = null;
+
+          // 1) Bonded couple or parent-child interactions (balanced so neighbors/elders also speak often)
+          if (p.partner && p.partner.alive && Math.hypot(p.x - p.partner.x, p.z - p.partner.z) < 48 && Math.random() < 0.38) {
+            listener = p.partner;
+            msg = this._buildAmbientLine(p, listener, "couple", sim);
+          } else if (p.age >= 18 && p.childrenIds && p.childrenIds.length > 0 && Math.random() < 0.52) {
+            for (let k = 0; k < p.childrenIds.length; k++) {
+              const ch = sim.getPerson(p.childrenIds[k]);
+              if (ch && ch.alive && ch.age < 16 && Math.hypot(p.x - ch.x, p.z - ch.z) < 42) {
+                listener = ch;
+                msg = this._buildAmbientLine(p, listener, "child", sim);
+                break;
+              }
+            }
+          }
+
+          // 2) Nearby socializing neighbors or courting singles
+          if (!msg) {
+            for (let j = 0; j < closePool.length; j++) {
+              const other = closePool[j].p;
+              if (other.id === p.id || activeIds.has(other.id)) continue;
+              const d = Math.hypot(p.x - other.x, p.z - other.z);
+              if (d < 52) {
+                const relKind = (p.partner === null && other.partner === null && p.sex !== other.sex && p.age >= 18 && other.age >= 18)
+                  ? "courting"
+                  : "neighbor";
+                listener = other;
+                msg = this._buildAmbientLine(p, listener, relKind, sim);
+                break;
+              }
+            }
+          }
+
+          // 3) Solo elder, struggling/affluent, or active-shock commentary near camera
+          if (!msg && (p.age >= 68 || p.wealth < 15 || p.wealth > 180 || (sim.shock && sim.shock.remaining > 0))) {
+            msg = this._buildAmbientLine(p, null, "neighbor", sim);
+          }
+
+          if (msg) {
+            this._ambientChats.push({
+              kind: "ambient",
+              category: msg.category,
+              personId: p.id,
+              listenerId: listener ? listener.id : null,
+              text: msg.text,
+              accent: msg.accent,
+              icon: msg.icon,
+              priority: 1,
+              createdAt: nowSec,
+              expiresAt: nowSec + 7.6,
+              duration: 7.6
+            });
+            if (sim.recordAmbientChat) sim.recordAmbientChat(msg.category);
+            if (this.ambientChatCounts && msg.category) {
+              this.ambientChatCounts[msg.category] = (this.ambientChatCounts[msg.category] || 0) + 1;
+              this.ambientChatTotal = (this.ambientChatTotal || 0) + 1;
+            }
+            activeIds.add(p.id);
+            p._chatCooldownUntil = nowSec + 20;
+            spawned++;
+
+            // Occasional 2-person back-and-forth reply 2.0s later from listener
+            if (
+              listener &&
+              listener.alive &&
+              listener.age >= 6 &&
+              listener.id !== selectedId &&
+              !activeIds.has(listener.id) &&
+              (listener._chatCooldownUntil || 0) <= nowSec &&
+              this._ambientChats.length < 5 &&
+              Math.random() < 0.55
+            ) {
+              const reply = this._buildAmbientReply(msg.category, p, listener, sim);
+              this._ambientChats.push({
+                kind: "ambient",
+                category: msg.category,
+                personId: listener.id,
+                listenerId: p.id,
+                replyToId: p.id,
+                text: reply.text,
+                accent: reply.accent || msg.accent,
+                icon: reply.icon || msg.icon,
+                priority: 2,
+                createdAt: nowSec + 2.0,
+                expiresAt: nowSec + 8.6,
+                duration: 6.6
+              });
+              activeIds.add(listener.id);
+              listener._chatCooldownUntil = nowSec + 20;
+            }
+          }
+        }
+      }
+
+      // Score and filter all live event + close ambient balloons (wall-clock reading lifetime + stickiness)
+      const candidates = [];
+      const pushCandidate = (b, lifeT) => {
+        if (lifeT >= 1.0) return;
+        const p = sim.getPerson(b.personId);
+        if (!p || !p.alive || p.id === selectedId) return;
+        const gy = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
+        const camD = Math.hypot(p.x - this.camPos[0], gy - this.camPos[1], p.z - this.camPos[2]);
+        if (camD > 760) return;
+        const topY = gy + (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97) + 4.5;
+        const pt = this.worldToScreen(p.x, topY, p.z);
+        if (!pt.visible || pt.x < 72 || pt.x > this.viewW - 72 || pt.y < 52 || pt.y > this.viewH - 96) return;
+        const pxR = this.worldRadiusToScreen(p.x, topY, p.z, 6.5);
+        if (pxR < 4.2) return;
+        if (this._isOccludedByHall(p.x, topY, p.z, sim)) return;
+
+        const fadeIn = Math.min(1, lifeT / 0.08);
+        const fadeOut = lifeT > 0.84 ? Math.max(0, 1 - (lifeT - 0.84) / 0.16) : 1;
+        const distFade = clamp(1 - (camD - 540) / 220, 0, 1);
+        const alpha = fadeIn * fadeOut * distFade;
+        if (alpha <= 0.04) return;
+
+        const isAlreadyShown = this._visibleChatIds.has(b.personId);
+        const stickyBonus = isAlreadyShown ? 160 : 0;
+        const recentPenalty = (!isAlreadyShown && this._recentlyShownTexts && this._recentlyShownTexts.includes(b.text)) ? -240 : 0;
+        candidates.push({
+          utterKey: `${b.personId}:${b.text}`,
+          personId: b.personId,
+          listenerId: b.listenerId || null,
+          replyToId: b.replyToId || null,
+          isAmbient: b.kind === "ambient",
+          kind: b.kind,
+          cat: b.category || b.kind,
+          text: b.text,
+          accent: b.accent,
+          icon: b.icon,
+          camD,
+          sex: p.sex,
+          age: p.age,
+          priority: b.priority || 1,
+          ptX: pt.x,
+          ptY: pt.y,
+          lifeT,
+          alpha,
+          score: (b.priority || 1) * 220 + stickyBonus + recentPenalty - camD * 0.45
+        });
+      };
+
+      for (let i = 0; i < eventChats.length; i++) {
+        const b = eventChats[i];
+        if (b._seenSec === undefined) b._seenSec = nowSec;
+        const wallElapsed = nowSec - b._seenSec;
+        if (wallElapsed >= 8.0) continue;
+        pushCandidate(b, clamp(wallElapsed / 8.0, 0, 1));
+      }
+      for (let i = 0; i < this._ambientChats.length; i++) {
+        const b = this._ambientChats[i];
+        if (nowSec < b.createdAt) continue;
+        pushCandidate(b, clamp((nowSec - b.createdAt) / Math.max(0.1, b.duration), 0, 1));
+      }
+      if (candidates.length === 0) {
+        this._visibleChatIds.clear();
+        this.visibleChatBalloons = [];
+        return;
+      }
+
+      candidates.sort((a, b) => b.score - a.score);
+
+      const MAX_BALLOONS = 4;
+      const placed = [];
+      const visiblePlaced = [];
+      const nextVisibleIds = new Set();
+      const placedCands = new Set();
+      const placedTexts = new Set();
+      const drawnLinks = new Set();
+      lctx.save();
+      lctx.font = "600 11px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+
+      const boxOverlaps = (bx, by, boxW, boxH) => {
+        for (let k = 0; k < placed.length; k++) {
+          const r = placed[k];
+          if (bx < r.x + r.w + 10 && bx + boxW + 10 > r.x && by < r.y + r.h + 10 && by + boxH + 10 > r.y) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const tryPlace = (c) => {
+        if (placed.length >= MAX_BALLOONS || placedCands.has(c) || placedTexts.has(c.text)) return false;
+        const tw = lctx.measureText(c.text).width;
+        const boxW = Math.ceil(tw + 30);
+        const boxH = 24;
+        const driftY = (1 - Math.pow(1 - c.lifeT, 2)) * 6;
+        const bx = clamp(Math.round(c.ptX - boxW * 0.5), 10, Math.max(10, this.viewW - boxW - 10));
+        let by = Math.max(10, Math.round(c.ptY - 34 - driftY - boxH));
+
+        if (boxOverlaps(bx, by, boxW, boxH)) {
+          const byAlt = Math.max(10, by - boxH - 8);
+          if (byAlt === by || boxOverlaps(bx, byAlt, boxW, boxH)) {
+            return false;
+          }
+          by = byAlt;
+        }
+
+        if (c.listenerId) {
+          const listener = sim.getPerson(c.listenerId);
+          if (listener && listener.alive && listener.id !== selectedId) {
+            const pairKey = `${Math.min(c.personId, c.listenerId)}:${Math.max(c.personId, c.listenerId)}`;
+            if (!drawnLinks.has(pairKey)) {
+              const lgy = sim.getTerrainHeight ? sim.getTerrainHeight(listener.x, listener.z) : 0;
+              const lTopY = lgy + (listener.height || 22) * (listener.sex === "M" ? 1.06 : 0.97) + 4.5;
+              const lPt = this.worldToScreen(listener.x, lTopY, listener.z);
+              if (lPt.visible && !this._isOccludedByHall(listener.x, lTopY, listener.z, sim)) {
+                this._drawConversationLink(lctx, c.ptX, c.ptY + 4, lPt.x, lPt.y + 4, c.accent, c.alpha);
+                drawnLinks.add(pairKey);
+              }
+            }
+          }
+        }
+
+        const popScale = 0.88 + 0.12 * Math.min(1, c.lifeT / 0.10);
+        const isSpeaking = Boolean(this.speakingChatKey && c.utterKey === this.speakingChatKey);
+        this._drawSpeechBalloon(lctx, c.ptX, c.ptY, bx, by, boxW, boxH, c.text, c.accent, c.icon, c.alpha, popScale, isSpeaking);
+        placed.push({ x: bx, y: by, w: boxW, h: boxH });
+        visiblePlaced.push({
+          key: c.utterKey,
+          personId: c.personId,
+          replyToId: c.replyToId,
+          text: c.text,
+          sex: c.sex,
+          age: c.age,
+          camD: c.camD,
+          lifeT: c.lifeT,
+          isAmbient: c.isAmbient,
+          priority: c.priority,
+          score: c.score
+        });
+        nextVisibleIds.add(c.personId);
+        placedCands.add(c);
+        placedTexts.add(c.text);
+        if (!this._visibleChatIds.has(c.personId)) {
+          const rec = this._recentlyShownTexts || (this._recentlyShownTexts = []);
+          rec.push(c.text);
+          if (rec.length > 24) rec.shift();
+        }
+        return true;
+      };
+
+      const ambientCands = [];
+      const eventCands = [];
+      for (let i = 0; i < candidates.length; i++) {
+        if (candidates[i].isAmbient) ambientCands.push(candidates[i]);
+        else eventCands.push(candidates[i]);
+      }
+
+      // Pass 1: Reserve up to 2 Ambient (diverse categories or paired opener + reply) + 2 diverse Event balloons
+      let ambPlaced = 0;
+      const seenAmbCats = new Set();
+      for (let i = 0; i < ambientCands.length && ambPlaced < 2 && placed.length < MAX_BALLOONS; i++) {
+        const c = ambientCands[i];
+        const isPairedReply = Boolean(c.replyToId && nextVisibleIds.has(c.replyToId));
+        if (!isPairedReply && seenAmbCats.has(c.cat)) continue;
+        if (tryPlace(c)) {
+          seenAmbCats.add(c.cat);
+          ambPlaced++;
+        }
+      }
+
+      let evPlaced = 0;
+      const seenEvKinds = new Set();
+      for (let i = 0; i < eventCands.length && evPlaced < 2 && placed.length < MAX_BALLOONS; i++) {
+        const c = eventCands[i];
+        if (seenEvKinds.has(c.kind)) continue;
+        if (tryPlace(c)) {
+          seenEvKinds.add(c.kind);
+          evPlaced++;
+        }
+      }
+
+      // Pass 2: Fill remaining slots up to MAX_BALLOONS in priority order
+      for (let i = 0; i < candidates.length && placed.length < MAX_BALLOONS; i++) {
+        tryPlace(candidates[i]);
+      }
+
+      this._visibleChatIds = nextVisibleIds;
+      this.visibleChatBalloons = visiblePlaced;
+      lctx.restore();
+    }
+
+    _drawConversationLink(lctx, ax, ay, bx, by, accent, alpha) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 14 || dist > 340) return;
+
+      const midX = (ax + bx) * 0.5;
+      const midY = (ay + by) * 0.5 - Math.min(24, dist * 0.16);
+      const col = accent || "#93c5d8";
+
+      lctx.save();
+      lctx.globalAlpha = alpha * 0.44;
+      lctx.lineCap = "round";
+      lctx.strokeStyle = col;
+      lctx.lineWidth = 1.25;
+      lctx.setLineDash([3, 4]);
+      lctx.beginPath();
+      lctx.moveTo(ax, ay);
+      lctx.quadraticCurveTo(midX, midY, bx, by);
+      lctx.stroke();
+
+      lctx.setLineDash([]);
+      lctx.fillStyle = col;
+      lctx.beginPath();
+      lctx.arc(bx, by, 2.0, 0, Math.PI * 2);
+      lctx.fill();
+      lctx.restore();
+    }
+
+    _drawSpeechBalloon(lctx, headX, headY, bx, by, bw, bh, text, accent, icon, alpha, scale, isSpeaking = false) {
+      const cx = bx + bw * 0.5;
+      const cy = by + bh * 0.5;
+      const lineCol = accent || "#93c5d8";
+      const tx = clamp(headX, bx + 12, bx + bw - 12);
+      const ty = by + bh;
+
+      lctx.save();
+      lctx.globalAlpha = alpha;
+
+      // Callout connector line linking speaker head anchor directly to balloon pill
+      lctx.lineCap = "round";
+      lctx.strokeStyle = "rgba(4, 8, 20, 0.62)";
+      lctx.lineWidth = 2.8;
+      lctx.beginPath();
+      lctx.moveTo(tx, ty);
+      lctx.lineTo(headX, headY);
+      lctx.stroke();
+
+      lctx.strokeStyle = lineCol;
+      lctx.lineWidth = 1.35;
+      lctx.beginPath();
+      lctx.moveTo(tx, ty);
+      lctx.lineTo(headX, headY);
+      lctx.stroke();
+
+      // Speaker head anchor halo & center dot
+      lctx.fillStyle = lineCol;
+      lctx.globalAlpha = alpha * 0.35;
+      lctx.beginPath();
+      lctx.arc(headX, headY, 4.6, 0, Math.PI * 2);
+      lctx.fill();
+
+      lctx.globalAlpha = alpha;
+      lctx.fillStyle = "rgba(9, 14, 28, 0.92)";
+      lctx.beginPath();
+      lctx.arc(headX, headY, 3.2, 0, Math.PI * 2);
+      lctx.fill();
+
+      lctx.fillStyle = lineCol;
+      lctx.beginPath();
+      lctx.arc(headX, headY, 2.2, 0, Math.PI * 2);
+      lctx.fill();
+
+      // Attachment dot on balloon bottom edge
+      lctx.beginPath();
+      lctx.arc(tx, ty, 2.0, 0, Math.PI * 2);
+      lctx.fill();
+
+      // Pop-scaled frosted obsidian-glass pill body
+      lctx.translate(cx, cy);
+      lctx.scale(scale, scale);
+      lctx.translate(-cx, -cy);
+
+      const r = 10;
+      if (isSpeaking) {
+        lctx.shadowColor = lineCol;
+        lctx.shadowBlur = 16;
+        lctx.shadowOffsetY = 0;
+        lctx.fillStyle = "rgba(14, 22, 42, 0.96)";
+      } else {
+        lctx.shadowColor = "rgba(2, 6, 18, 0.58)";
+        lctx.shadowBlur = 12;
+        lctx.shadowOffsetY = 3;
+        lctx.fillStyle = "rgba(9, 14, 28, 0.90)";
+      }
+      lctx.beginPath();
+      if (lctx.roundRect) {
+        lctx.roundRect(bx, by, bw, bh, r);
+      } else {
+        lctx.rect(bx, by, bw, bh);
+      }
+      lctx.fill();
+      lctx.shadowColor = "transparent";
+
+      // Crisp accent-tinted glass border
+      lctx.strokeStyle = accent || "rgba(148, 163, 184, 0.55)";
+      lctx.lineWidth = isSpeaking ? 1.85 : 1.15;
+      lctx.beginPath();
+      if (lctx.roundRect) {
+        lctx.roundRect(bx, by, bw, bh, r);
+      } else {
+        lctx.rect(bx, by, bw, bh);
+      }
+      lctx.stroke();
+
+      // Event glyph on left + legible label
+      lctx.textBaseline = "middle";
+      lctx.textAlign = "center";
+      lctx.font = "700 10.5px system-ui, sans-serif";
+      lctx.fillStyle = lineCol;
+      lctx.fillText(icon || "•", bx + 12, cy + 0.5);
+
+      lctx.textAlign = "left";
+      lctx.font = "600 11px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+      lctx.fillStyle = "#f1f5f9";
+      lctx.fillText(text, bx + 21, cy + 0.5);
+      lctx.restore();
+    }
+
+    _getHallFacing(i) {
+      return ((i % 3) - 1) * 0.16 + (i >= 3 ? -0.05 : 0.05);
+    }
+
+    _ensureCitySignTextures(sim) {
+      const spots = sim.hotspots;
+      const key = spots.map((s) => `${s.id}:${s.name}`).join("|");
+      if (this.citySignKey === key && this.citySignTextures.length === spots.length) return;
+
+      const gl = this.gl;
+      for (let i = 0; i < this.citySignTextures.length; i++) {
+        if (this.citySignTextures[i]) gl.deleteTexture(this.citySignTextures[i]);
+      }
+      this.citySignTextures = [];
+      this.citySignKey = key;
+
+      const canvas = this._signCanvas || (this._signCanvas = document.createElement("canvas"));
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext("2d");
+
+      const drawBottomArcText = (label, radius, maxArcRad) => {
+        let fontSize = 40;
+        let tracking = 3;
+        let widths = [];
+        let totalArc = 0;
+        const measureArc = (fs) => {
+          ctx.font = `700 ${fs}px system-ui, sans-serif`;
+          widths = new Array(label.length);
+          let pxLen = 0;
+          for (let k = 0; k < label.length; k++) {
+            const cw = ctx.measureText(label[k]).width;
+            widths[k] = cw;
+            pxLen += cw + (k < label.length - 1 ? tracking : 0);
+          }
+          totalArc = pxLen / radius;
+        };
+        measureArc(fontSize);
+        while (totalArc > maxArcRad && fontSize > 24) {
+          fontSize -= 2;
+          tracking = Math.max(1.5, tracking - 0.3);
+          measureArc(fontSize);
+        }
+
+        ctx.save();
+        ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "rgba(236, 246, 255, 0.96)";
+        ctx.shadowColor = "rgba(2, 6, 16, 0.85)";
+        ctx.shadowBlur = 6;
+
+        let theta = Math.PI * 0.5 + totalArc * 0.5;
+        for (let k = 0; k < label.length; k++) {
+          const stepPx = widths[k] + (k < label.length - 1 ? tracking : 0);
+          const charCenterTheta = theta - (widths[k] * 0.5) / radius;
+          const gx = 256 + Math.cos(charCenterTheta) * radius;
+          const gy = 256 + Math.sin(charCenterTheta) * radius;
+          ctx.save();
+          ctx.translate(gx, gy);
+          ctx.rotate(charCenterTheta - Math.PI * 0.5);
+          ctx.fillText(label[k], 0, 0);
+          ctx.restore();
+          theta -= stepPx / radius;
+        }
+        ctx.restore();
+      };
+
+      for (let i = 0; i < spots.length; i++) {
+        const spot = spots[i];
+        ctx.clearRect(0, 0, 512, 512);
+
+        const rIn = 156;
+        const rOut = 242;
+        const rMid = (rIn + rOut) * 0.5;
+
+        // Annular engraved inlaid medallion ring around the City Hall
+        ctx.save();
+        ctx.fillStyle = "rgba(7, 12, 26, 0.22)";
+        ctx.beginPath();
+        ctx.arc(256, 256, rOut, 0, Math.PI * 2, false);
+        ctx.arc(256, 256, rIn, 0, Math.PI * 2, true);
+        ctx.fill("evenodd");
+
+        ctx.strokeStyle = "rgba(154, 206, 232, 0.32)";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(256, 256, rOut, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(256, 256, rIn, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Subtle rear compass-diamond ornament behind building
+        ctx.fillStyle = "rgba(186, 224, 244, 0.45)";
+        ctx.beginPath();
+        ctx.moveTo(256, 256 - rMid - 8);
+        ctx.lineTo(256 + 6, 256 - rMid);
+        ctx.lineTo(256, 256 - rMid + 8);
+        ctx.lineTo(256 - 6, 256 - rMid);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        const label = spot.name.toUpperCase();
+        // Front camera-facing arc centered at bottom (+Z toward viewer)
+        drawBottomArcText(label, rMid, 1.55);
+
+        // Symmetrical front-left & front-right heraldic city flags on the visible semicircle
+        if (spot.flag) {
+          const flagW = 60;
+          const flagH = 38;
+          const drawFramedFlag = (fx, fy) => {
+            ctx.save();
+            ctx.strokeStyle = "rgba(226, 238, 250, 0.55)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            if (ctx.roundRect) {
+              ctx.roundRect(fx - 1, fy - 1, flagW + 2, flagH + 2, 6);
+            } else {
+              ctx.rect(fx - 1, fy - 1, flagW + 2, flagH + 2);
+            }
+            ctx.stroke();
+            ctx.restore();
+            this._drawCityFlag(ctx, spot.flag, fx, fy, flagW, flagH);
+          };
+          const leftTh = Math.PI * 0.5 + 1.16;
+          const rightTh = Math.PI * 0.5 - 1.16;
+          drawFramedFlag(256 + Math.cos(leftTh) * rMid - flagW * 0.5, 256 + Math.sin(leftTh) * rMid - flagH * 0.5);
+          drawFramedFlag(256 + Math.cos(rightTh) * rMid - flagW * 0.5, 256 + Math.sin(rightTh) * rMid - flagH * 0.5);
+        }
+
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (this.anisoExt && this.maxAniso > 1) {
+          gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+        }
+        this.citySignTextures.push(tex);
+      }
+    }
+
+    _drawCityFlag(ctx, flag, x, y, w, h) {
+      ctx.save();
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(x, y, w, h, Math.max(2, h * 0.14));
+      } else {
+        ctx.rect(x, y, w, h);
+      }
+      ctx.clip();
+
+      ctx.fillStyle = flag.c1;
+      ctx.fillRect(x, y, w, h);
+
+      if (flag.pattern === "bicolor-sun") {
+        ctx.fillStyle = flag.c2;
+        ctx.fillRect(x, y + h * 0.5, w, h * 0.5);
+        ctx.fillStyle = flag.c3;
+        ctx.beginPath();
+        ctx.arc(x + w * 0.5, y + h * 0.5, h * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (flag.pattern === "triband-diamond") {
+        ctx.fillStyle = flag.c2;
+        ctx.fillRect(x, y + h * 0.3, w, h * 0.4);
+        ctx.fillStyle = flag.c3;
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.5, y + h * 0.18);
+        ctx.lineTo(x + w * 0.66, y + h * 0.5);
+        ctx.lineTo(x + w * 0.5, y + h * 0.82);
+        ctx.lineTo(x + w * 0.34, y + h * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      } else if (flag.pattern === "sash-chevron") {
+        ctx.fillStyle = flag.c2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + w * 0.52, y + h * 0.5);
+        ctx.lineTo(x, y + h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = flag.c3;
+        ctx.beginPath();
+        ctx.arc(x + w * 0.22, y + h * 0.5, h * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (flag.pattern === "cross-star") {
+        ctx.fillStyle = flag.c2;
+        ctx.fillRect(x + w * 0.38, y, w * 0.24, h);
+        ctx.fillRect(x, y + h * 0.36, w, h * 0.28);
+        ctx.fillStyle = flag.c3;
+        ctx.beginPath();
+        ctx.arc(x + w * 0.5, y + h * 0.5, h * 0.15, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (flag.pattern === "bicolor-crescent") {
+        ctx.fillStyle = flag.c2;
+        ctx.fillRect(x + w * 0.45, y, w * 0.55, h);
+        ctx.fillStyle = flag.c3;
+        ctx.beginPath();
+        ctx.arc(x + w * 0.46, y + h * 0.5, h * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = flag.c2;
+        ctx.beginPath();
+        ctx.arc(x + w * 0.54, y + h * 0.44, h * 0.23, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = flag.c2;
+        ctx.fillRect(x, y + h * 0.22, w, h * 0.18);
+        ctx.fillRect(x, y + h * 0.60, w, h * 0.18);
+        ctx.strokeStyle = flag.c3;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(x + w * 0.5, y + h * 0.5, h * 0.22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(x, y, w, h, Math.max(2, h * 0.14));
+      } else {
+        ctx.rect(x, y, w, h);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  SocietyRenderer._buildMaleFigurineGeometry = buildMaleFigurineGeometry;
+  SocietyRenderer._buildFemaleFigurineGeometry = buildFemaleFigurineGeometry;
+  globalScope.SocietyRenderer = SocietyRenderer;
+  globalScope.getAgentRgb = getAgentRgb;
+})(typeof window !== "undefined" ? window : globalThis);

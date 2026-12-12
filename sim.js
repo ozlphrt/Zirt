@@ -1,0 +1,3403 @@
+(function (globalScope) {
+  "use strict";
+
+  const WORLD_W = 4200;
+  const WORLD_H = 0;
+  const WORLD_D = 2900;
+  const START_POP = 3000;
+  const CARRY_CAP = 3750;
+  const CELL_SIZE = 44;
+  const COLL_CELL = 22;
+  const TERRAIN_COLS = 129;
+  const TERRAIN_ROWS = 91;
+  const YEAR_SECONDS = 7.5;
+  const TRAIL_LEN = 5;
+
+  const RELIGIONS = [
+    { id: 0, name: "Solari", color: "#e5b244", icon: "☀", iconKey: "solari" },
+    { id: 1, name: "Aetheri", color: "#4298c9", icon: "✦", iconKey: "aetheri" },
+    { id: 2, name: "Verdant", color: "#47ab6c", icon: "✿", iconKey: "verdant" },
+    { id: 3, name: "Vesper", color: "#c45c8a", icon: "☾", iconKey: "vesper" },
+    { id: 4, name: "Secular", color: "#8d99a6", icon: "◯", iconKey: "secular" }
+  ];
+
+  const CITY_FLAGS = [
+    { id: 0, pattern: "bicolor-sun", c1: "#e5b244", c2: "#1e293b", c3: "#fef08a", emblem: "sun" },
+    { id: 1, pattern: "triband-diamond", c1: "#0f172a", c2: "#38bdf8", c3: "#e0f2fe", emblem: "diamond" },
+    { id: 2, pattern: "sash-chevron", c1: "#14532d", c2: "#47ab6c", c3: "#bbf7d0", emblem: "chevron" },
+    { id: 3, pattern: "cross-star", c1: "#1e1b4b", c2: "#fbbf24", c3: "#fde68a", emblem: "star" },
+    { id: 4, pattern: "bicolor-crescent", c1: "#4c1d45", c2: "#c45c8a", c3: "#fbcfe8", emblem: "crescent" },
+    { id: 5, pattern: "stripes-ring", c1: "#991b1b", c2: "#f59e0b", c3: "#fef3c7", emblem: "ring" }
+  ];
+
+  const COALITIONS = [
+    { id: 0, name: "Egalitarian", color: "#d94e4e" },
+    { id: 1, name: "Liberal", color: "#e6a73c" },
+    { id: 2, name: "Centrist", color: "#ece9df" },
+    { id: 3, name: "Conservative", color: "#3b82c4" },
+    { id: 4, name: "Traditionalist", color: "#a35bb5" }
+  ];
+
+  const FIRST_NAMES_F = [
+    "Lyra", "Sora", "Nadia", "Elena", "Mina", "Aria", "Zara", "Kira",
+    "Talia", "Iris", "Selene", "Nora", "Maya", "Vera", "Cora", "Leila",
+    "Freya", "Yara", "Ayla", "Dalia", "Hana", "Juno", "Mira", "Rhea"
+  ];
+
+  const FIRST_NAMES_M = [
+    "Orion", "Kael", "Soren", "Tariq", "Jude", "Milo", "Elias", "Cyrus",
+    "Ronan", "Atlas", "Dorian", "Ezra", "Julian", "Nolan", "Kian", "Leo",
+    "Theo", "Idris", "Aris", "Gideon", "Lucas", "Rafael", "Silas", "Zane"
+  ];
+
+  const LAST_NAMES = [
+    "Vance", "Solis", "Kerr", "Noor", "Vale", "Chen", "Mercer", "Hale",
+    "Sato", "Khoury", "Lind", "Moreau", "Okafor", "Reyes", "Vega", "Ward",
+    "Yilmaz", "Silva", "Rowe", "Tanner", "Kovac", "Farah", "Alder", "Bryn"
+  ];
+
+  const HOTSPOT_NAMES = [
+    "Aurelia Basin",
+    "Cyan Spire",
+    "Verdant Reach",
+    "Lumen Oasis",
+    "Vesper Crossing",
+    "Helios Harbor"
+  ];
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function randRange(lo, hi) {
+    return lo + Math.random() * (hi - lo);
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function pick(arr) {
+    return arr[(Math.random() * arr.length) | 0];
+  }
+
+  function agentRadius(age) {
+    if (age < 3) return 4.2 + (age / 3) * 0.6;
+    if (age < 12) return 4.8 + ((age - 3) / 9) * 1.1;
+    if (age < 18) return 5.9 + ((age - 12) / 6) * 1.1;
+    if (age <= 65) return 7.0;
+    return clamp(7.0 - ((age - 65) / 30) * 0.75, 6.2, 7.0);
+  }
+
+  function agentHeight(age) {
+    if (age < 3) return 12.0 + (age / 3) * 3.0;
+    if (age < 12) return 15.0 + ((age - 3) / 9) * 5.0;
+    if (age < 18) return 20.0 + ((age - 12) / 6) * 4.0;
+    if (age <= 65) return 24.0;
+    return clamp(24.0 - ((age - 65) / 30) * 3.5, 20.2, 24.0);
+  }
+
+  class SocietySim {
+    constructor(dims) {
+      this.worldW = dims && dims.worldW ? Math.max(1200, Math.round(dims.worldW)) : WORLD_W;
+      this.worldH = WORLD_H;
+      this.worldD = dims && dims.worldD ? Math.max(900, Math.round(dims.worldD)) : WORLD_D;
+      this.religions = RELIGIONS;
+      this.coalitions = COALITIONS;
+      this.cityFlags = CITY_FLAGS;
+      this._localPol = new Float32Array(COALITIONS.length);
+      this._localRel = new Int32Array(RELIGIONS.length);
+      this._globalPolShare = new Float32Array(COALITIONS.length);
+      this._globalRelShare = new Float32Array(RELIGIONS.length);
+      this._wealthSample = [];
+      this._lastCollisions = 0;
+      this.terrainVersion = 0;
+      this.terrainCols = TERRAIN_COLS;
+      this.terrainRows = TERRAIN_ROWS;
+      this.terrainGrid = new Float32Array(TERRAIN_COLS * TERRAIN_ROWS);
+      this.terrainMinY = -20;
+      this.terrainMaxY = 65;
+      this.reset(dims);
+    }
+
+    reset(dims) {
+      if (dims && dims.worldW && dims.worldD) {
+        this.worldW = Math.max(1200, Math.round(dims.worldW));
+        this.worldD = Math.max(900, Math.round(dims.worldD));
+      }
+      this.year = 0;
+      this.startYear = 0;
+      this.nextId = 1;
+      this.eventSeq = 1;
+      this.people = [];
+      this.archive = new Map();
+      this.fx = [];
+      this.chatBalloons = [];
+      this._recentChatByKind = Object.create(null);
+      this.chatCounts = {
+        bond: 0,
+        birth: 0,
+        politics: 0,
+        faith: 0,
+        secular: 0,
+        divorce: 0,
+        migration: 0,
+        coming_of_age: 0,
+        elderhood: 0,
+        illness: 0,
+        outbreak: 0,
+        caregiving: 0,
+        recovery: 0,
+        inherit: 0,
+        loss: 0
+      };
+      this.chatTotal = 0;
+      this.ambientChatCounts = {
+        couple: 0,
+        toddler: 0,
+        youth: 0,
+        courting: 0,
+        debate: 0,
+        coalition: 0,
+        interfaith: 0,
+        elder: 0,
+        struggle: 0,
+        affluent: 0,
+        civic: 0,
+        shock_boom: 0,
+        shock_famine: 0,
+        shock_plague: 0
+      };
+      this.ambientChatTotal = 0;
+      this._ambientSampleAccum = 0;
+      this.recentActions = [];
+      this.totalBirths = 0;
+      this.totalDeaths = 0;
+      this.maxGen = 1;
+      this.shock = null;
+      this.history = [];
+      this._histAccum = 0;
+      this._tickCount = 0;
+
+      // Cultural & political era waves
+      this.polWave = new Float32Array(COALITIONS.length);
+      this.faithWave = new Float32Array(RELIGIONS.length);
+      this.activePolEra = (Math.random() * COALITIONS.length) | 0;
+      this.activeFaithEra = (Math.random() * RELIGIONS.length) | 0;
+      this.polEraTimer = randRange(10, 18);
+      this.faithEraTimer = randRange(14, 24);
+      this.polWave[this.activePolEra] = 0.9;
+      this.faithWave[this.activeFaithEra] = 0.85;
+
+      this.cols = Math.ceil(this.worldW / CELL_SIZE);
+      this.slices = Math.ceil(this.worldD / CELL_SIZE);
+      this.cellHead = new Int32Array(this.cols * this.slices);
+      this.nextInCell = new Int32Array(12288);
+      this.collCols = Math.ceil(this.worldW / COLL_CELL);
+      this.collSlices = Math.ceil(this.worldD / COLL_CELL);
+      this.collHead = new Int32Array(this.collCols * this.collSlices);
+      this.collHead.fill(-1);
+      this.collNext = new Int32Array(12288);
+      this.collActive = new Int32Array(12288);
+      this.collActiveCount = 0;
+
+      this.hotspots = this._createHotspots();
+      this._buildTerrain();
+      this._seedPopulation();
+      this._recordHistory();
+    }
+
+    _buildTerrain() {
+      const cols = this.terrainCols;
+      const rows = this.terrainRows;
+      const W = this.worldW;
+      const D = this.worldD;
+      const grid = this.terrainGrid;
+      const baseSeed = ((Math.random() * 0x7fffffff) | 0) ^ 0x9e3779b9;
+
+      const quintic = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+      const hash2 = (ix, iz, seed) => {
+        let h = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
+        h = (h ^ (h >>> 13)) | 0;
+        h = Math.imul(h, 1274126177);
+        h = h ^ (h >>> 16);
+        return (h >>> 0) / 4294967295;
+      };
+      const valueNoise = (x, z, scale, seed) => {
+        const gx = x / scale;
+        const gz = z / scale;
+        const fx = Math.floor(gx);
+        const fz = Math.floor(gz);
+        const ux = quintic(gx - fx);
+        const uz = quintic(gz - fz);
+        const n00 = hash2(fx, fz, seed);
+        const n10 = hash2(fx + 1, fz, seed);
+        const n01 = hash2(fx, fz + 1, seed);
+        const n11 = hash2(fx + 1, fz + 1, seed);
+        return lerp(lerp(n00, n10, ux), lerp(n01, n11, ux), uz);
+      };
+
+      const octaves = [
+        { scale: 1300, amp: 22, seed: baseSeed + 17 },
+        { scale: 650, amp: 11, seed: baseSeed + 53 },
+        { scale: 310, amp: 5.5, seed: baseSeed + 97 },
+        { scale: 155, amp: 2.6, seed: baseSeed + 193 }
+      ];
+
+      // Seed 4 gentle valley basins & 3 minor frontier knolls clear of city hills
+      const features = [];
+      let fAttempts = 0;
+      while (features.length < 7 && fAttempts < 120) {
+        fAttempts++;
+        const fx = randRange(240, W - 240);
+        const fz = randRange(220, D - 220);
+        let clear = true;
+        for (let h = 0; h < this.hotspots.length; h++) {
+          const s = this.hotspots[h];
+          if (Math.hypot(fx - s.x, fz - s.z) < s.radius * 0.92) {
+            clear = false;
+            break;
+          }
+        }
+        if (!clear) continue;
+        const isValley = features.length < 4;
+        features.push({
+          x: fx,
+          z: fz,
+          amp: isValley ? -randRange(18, 26) : randRange(14, 21),
+          sigma: isValley ? randRange(220, 290) : randRange(180, 240)
+        });
+      }
+
+      for (let i = 0; i < this.hotspots.length; i++) {
+        this.hotspots[i].hillHeight = randRange(46, 62);
+      }
+
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (let rz = 0; rz < rows; rz++) {
+        const z = (rz / (rows - 1)) * D;
+        const edgeZ = Math.min(z, D - z);
+        for (let cx = 0; cx < cols; cx++) {
+          const x = (cx / (cols - 1)) * W;
+          const edgeX = Math.min(x, W - x);
+
+          let h = 0;
+          for (let o = 0; o < octaves.length; o++) {
+            const oct = octaves[o];
+            h += (valueNoise(x, z, oct.scale, oct.seed) - 0.5) * 2 * oct.amp;
+          }
+
+          for (let f = 0; f < features.length; f++) {
+            const feat = features[f];
+            const d2 = (x - feat.x) * (x - feat.x) + (z - feat.z) * (z - feat.z);
+            h += feat.amp * Math.exp(-d2 / (2 * feat.sigma * feat.sigma));
+          }
+
+          let minCityD = Infinity;
+          for (let sIdx = 0; sIdx < this.hotspots.length; sIdx++) {
+            const s = this.hotspots[sIdx];
+            const d = Math.hypot(x - s.x, z - s.z);
+            if (d < minCityD) minCityD = d;
+          }
+          if (minCityD > 340 && minCityD < 900) {
+            const vT = Math.sin(((minCityD - 340) / 560) * Math.PI);
+            h -= 13.5 * vT * vT;
+          }
+
+          const edgeDist = Math.min(edgeX, edgeZ);
+          if (edgeDist < 110) {
+            const eb = quintic(clamp(edgeDist / 110, 0, 1));
+            h *= 0.30 + 0.70 * eb;
+          }
+
+          for (let sIdx = 0; sIdx < this.hotspots.length; sIdx++) {
+            const s = this.hotspots[sIdx];
+            const r = Math.hypot(x - s.x, z - s.z);
+            const rFlat = 58;
+            const rHill = s.radius * 0.90;
+            if (r <= rFlat) {
+              h = s.hillHeight;
+            } else if (r < rHill) {
+              const w = quintic(1 - (r - rFlat) / (rHill - rFlat));
+              h = lerp(h, s.hillHeight, w);
+            }
+          }
+
+          grid[rz * cols + cx] = h;
+          if (h < minY) minY = h;
+          if (h > maxY) maxY = h;
+        }
+      }
+
+      this.terrainMinY = minY;
+      this.terrainMaxY = Math.max(minY + 1, maxY);
+      for (let i = 0; i < this.hotspots.length; i++) {
+        const s = this.hotspots[i];
+        s.y = this.getTerrainHeight(s.x, s.z);
+      }
+      this.terrainVersion++;
+    }
+
+    getTerrainHeight(x, z) {
+      if (!this.terrainGrid) return 0;
+      const cols = this.terrainCols;
+      const rows = this.terrainRows;
+      const fx = clamp(x / this.worldW, 0, 1) * (cols - 1);
+      const fz = clamp(z / this.worldD, 0, 1) * (rows - 1);
+      const c0 = Math.min(cols - 2, fx | 0);
+      const r0 = Math.min(rows - 2, fz | 0);
+      const tx = fx - c0;
+      const tz = fz - r0;
+      const g = this.terrainGrid;
+      const rowA = r0 * cols + c0;
+      const rowB = (r0 + 1) * cols + c0;
+      return lerp(lerp(g[rowA], g[rowA + 1], tx), lerp(g[rowB], g[rowB + 1], tx), tz);
+    }
+
+    _createHotspots() {
+      const spots = [];
+      const polBiases = [0, 1, 2, 3, 4];
+      const faithBiases = [0, 1, 2, 3, 4];
+      for (let i = polBiases.length - 1; i > 0; i--) {
+        const j = (Math.random() * (i + 1)) | 0;
+        const t = polBiases[i]; polBiases[i] = polBiases[j]; polBiases[j] = t;
+      }
+      for (let i = faithBiases.length - 1; i > 0; i--) {
+        const j = (Math.random() * (i + 1)) | 0;
+        const t = faithBiases[i]; faithBiases[i] = faithBiases[j]; faithBiases[j] = t;
+      }
+
+      const anchors = [
+        [this.worldW * 0.195, this.worldD * 0.27],
+        [this.worldW * 0.500, this.worldD * 0.27],
+        [this.worldW * 0.805, this.worldD * 0.27],
+        [this.worldW * 0.195, this.worldD * 0.73],
+        [this.worldW * 0.500, this.worldD * 0.73],
+        [this.worldW * 0.805, this.worldD * 0.73]
+      ];
+      for (let i = 0; i < HOTSPOT_NAMES.length; i++) {
+        const anchor = anchors[i];
+        const x = clamp(anchor[0] + randRange(-65, 65), 480, this.worldW - 480);
+        const z = clamp(anchor[1] + randRange(-55, 55), 440, this.worldD - 440);
+        spots.push({
+          id: i,
+          name: HOTSPOT_NAMES[i],
+          flag: CITY_FLAGS[i % CITY_FLAGS.length],
+          x,
+          y: 0,
+          z,
+          vx: 0,
+          vz: 0,
+          radius: randRange(390, 460),
+          hallRadius: 48,
+          baseRichness: randRange(1.0, 1.38),
+          richness: 1.0,
+          crowdMult: 1.0,
+          pop: 0,
+          polCounts: new Int32Array(COALITIONS.length),
+          relCounts: new Int32Array(RELIGIONS.length),
+          phase: randRange(0, Math.PI * 2),
+          polBias: i < 5 ? polBiases[i] : (Math.random() * COALITIONS.length) | 0,
+          faithBias: i < 5 ? faithBiases[i] : (Math.random() * RELIGIONS.length) | 0
+        });
+      }
+      return spots;
+    }
+
+    _seedPopulation() {
+      for (let i = 0; i < START_POP; i++) {
+        const spot = this.hotspots[i % this.hotspots.length];
+        const nearHotspot = Math.random() < 0.65;
+        let x, z;
+        if (nearHotspot) {
+          const g = Math.sqrt(-2 * Math.log(Math.max(1e-4, Math.random())));
+          const r = g * spot.radius * 0.56;
+          const a = randRange(0, Math.PI * 2);
+          x = clamp(spot.x + Math.cos(a) * r, 24, this.worldW - 24);
+          z = clamp(spot.z + Math.sin(a) * r, 24, this.worldD - 24);
+        } else {
+          x = randRange(24, this.worldW - 24);
+          z = randRange(24, this.worldD - 24);
+        }
+
+        for (let h = 0; h < this.hotspots.length; h++) {
+          const s = this.hotspots[h];
+          const dx = x - s.x;
+          const dz = z - s.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < s.hallRadius + 12) {
+            const ang = dist > 1e-3 ? Math.atan2(dz, dx) : randRange(0, Math.PI * 2);
+            const pushR = s.hallRadius + randRange(14, 34);
+            x = clamp(s.x + Math.cos(ang) * pushR, 24, this.worldW - 24);
+            z = clamp(s.z + Math.sin(ang) * pushR, 24, this.worldD - 24);
+          }
+        }
+
+        const sex = Math.random() < 0.5 ? "F" : "M";
+        const age = randRange(2, 68);
+        const lifespan = randRange(74, 98);
+        const health = clamp(randRange(0.70, 1.0) - (age > 50 ? 0.06 : 0), 0.40, 1.0);
+        const wealth = Math.exp(randRange(1.3, 4.1));
+        const religion =
+          nearHotspot && Math.random() < 0.35
+            ? spot.faithBias
+            : (Math.random() * RELIGIONS.length) | 0;
+        const politics = this._pickInitialCoalition(wealth, age, religion, nearHotspot ? spot.polBias : -1);
+        const surname = pick(LAST_NAMES);
+
+        let originSpot = null;
+        let bestOriginD2 = Infinity;
+        for (let h = 0; h < this.hotspots.length; h++) {
+          const s = this.hotspots[h];
+          const d2 = (x - s.x) * (x - s.x) + (z - s.z) * (z - s.z);
+          if (d2 <= s.radius * s.radius * 1.16 && d2 < bestOriginD2) {
+            bestOriginD2 = d2;
+            originSpot = s;
+          }
+        }
+
+        this._spawnPerson({
+          x,
+          z,
+          sex,
+          age,
+          lifespan,
+          health,
+          wealth,
+          politics,
+          religion,
+          generation: 1,
+          surname,
+          parentIds: [],
+          primaryParent: null,
+          originCityId: originSpot ? originSpot.id : -1,
+          originName: originSpot ? originSpot.name : "Frontier",
+          logMsg: `Year 0: Settled near ${originSpot ? originSpot.name : "the open frontier"}`
+        });
+      }
+      let maxAge = 0;
+      for (let i = 0; i < this.people.length; i++) {
+        if (this.people[i].age > maxAge) maxAge = this.people[i].age;
+      }
+      this.startYear = Math.ceil(maxAge);
+      this.year = this.startYear;
+      for (let i = 0; i < this.people.length; i++) {
+        const sp = this.people[i];
+        sp.birthYear = this.startYear - sp.age;
+        if (sp.lifeLog.length > 0) {
+          sp.lifeLog[0] = sp.lifeLog[0].replace(/^Year 0:/, `Year ${this.startYear}:`);
+        }
+      }
+      this._resolveSolidCollisions(false, 24, true);
+    }
+
+    _pickInitialCoalition(wealth, age, religion, spotBias = -1) {
+      const w = [
+        1.0 + (wealth < 10 ? 0.8 : 0) + (age < 30 ? 0.3 : 0),
+        1.0 + (age < 36 ? 0.5 : 0) + (religion === 4 || religion === 1 ? 0.4 : 0),
+        1.1 + (wealth >= 8 && wealth <= 35 ? 0.5 : 0),
+        1.0 + (wealth > 28 ? 0.9 : 0) + (age > 34 ? 0.35 : 0),
+        0.95 + (age > 40 ? 0.55 : 0) + (religion !== 4 ? 0.45 : -0.45)
+      ];
+      if (spotBias >= 0 && spotBias < w.length) {
+        w[spotBias] += 0.65;
+      }
+      let sum = 0;
+      for (let i = 0; i < w.length; i++) sum += w[i];
+      let r = Math.random() * sum;
+      for (let i = 0; i < w.length; i++) {
+        r -= w[i];
+        if (r <= 0) return i;
+      }
+      return 2;
+    }
+
+    _spawnPerson(opts) {
+      const id = this.nextId++;
+      const namePool = opts.sex === "F" ? FIRST_NAMES_F : FIRST_NAMES_M;
+      let first;
+      if (opts.parentIds && opts.parentIds.length > 0 && this.archive) {
+        const takenFirst = new Set();
+        for (let i = 0; i < opts.parentIds.length; i++) {
+          const par = this.archive.get(opts.parentIds[i]);
+          if (!par) continue;
+          if (par.name) takenFirst.add(par.name.split(" ")[0]);
+          if (par.childrenIds) {
+            for (let k = 0; k < par.childrenIds.length; k++) {
+              const sib = this.archive.get(par.childrenIds[k]);
+              if (sib && sib.name) takenFirst.add(sib.name.split(" ")[0]);
+            }
+          }
+        }
+        const avail = namePool.filter((fn) => !takenFirst.has(fn));
+        first = pick(avail.length > 0 ? avail : namePool);
+      } else {
+        first = pick(namePool);
+      }
+      const name = `${first} ${opts.surname}`;
+      const angle = randRange(0, Math.PI * 2);
+      const speed = randRange(12, 24);
+      const vx = Math.cos(angle) * speed;
+      const vz = Math.sin(angle) * speed;
+
+      let polStrength = clamp(opts.polStrength !== undefined ? opts.polStrength : randRange(0.28, 0.96), 0.15, 1.0);
+      let faithStrength = clamp(opts.faithStrength !== undefined ? opts.faithStrength : randRange(0.28, 0.96), 0.15, 1.0);
+      if (opts.age < 15) {
+        polStrength = clamp(polStrength * 0.45, 0.16, 0.45);
+        faithStrength = clamp(faithStrength * 0.45, 0.16, 0.45);
+      } else if (opts.age < 26) {
+        const youthRamp = 0.55 + ((opts.age - 15) / 11) * 0.45;
+        polStrength = clamp(polStrength * youthRamp, 0.18, 0.92);
+        faithStrength = clamp(faithStrength * youthRamp, 0.18, 0.92);
+      }
+
+      const person = {
+        id,
+        name,
+        surname: opts.surname,
+        sex: opts.sex,
+        age: opts.age,
+        r: agentRadius(opts.age),
+        height: agentHeight(opts.age),
+        lifespan: opts.lifespan,
+        health: opts.health,
+        wealth: opts.wealth,
+        politics: opts.politics,
+        religion: opts.religion,
+        polStrength,
+        faithStrength,
+        generation: opts.generation,
+        originCityId: opts.originCityId !== undefined ? opts.originCityId : -1,
+        originName: opts.originName || "Frontier",
+        alive: true,
+        birthYear: this.year - opts.age,
+        deathYear: null,
+        partnerId: null,
+        partner: null,
+        parentIds: opts.parentIds || [],
+        primaryParent: opts.primaryParent || null,
+        childrenIds: [],
+        x: opts.x,
+        y: 0,
+        z: opts.z,
+        prevX: opts.x,
+        prevZ: opts.z,
+        vx,
+        vz,
+        wanderAngle: angle,
+        facing: Math.atan2(vx, vz),
+        dirX: vx,
+        dirZ: vz,
+        socAx: 0,
+        socAz: 0,
+        lastNbrCount: 0,
+        trailX: new Float32Array(TRAIL_LEN),
+        trailZ: new Float32Array(TRAIL_LEN),
+        trailCount: 0,
+        trailHead: 0,
+        infected: 0,
+        immune: 0,
+        birthCooldown: randRange(0, 1.2),
+        bondCooldown: opts.bondCooldown || 0,
+        religionCooldown: 0,
+        politicsCooldown: 0,
+        migrateSpotId: -1,
+        migrateTimer: 0,
+        conversions: 0,
+        polShifts: 0,
+        widowed: false,
+        events: [],
+        lifeLog: [opts.logMsg || `Year ${Math.floor(this.year)}: Born`]
+      };
+
+      this.people.push(person);
+      this.archive.set(id, person);
+      if (person.generation > this.maxGen) {
+        this.maxGen = person.generation;
+      }
+      return person;
+    }
+
+    _distributeHeirlessEstate(deadPerson, estate) {
+      if (estate <= 0.5 || this.people.length <= 1) return;
+      const nearby = [];
+      for (let i = 0; i < this.people.length; i++) {
+        const cand = this.people[i];
+        if (!cand.alive || cand.id === deadPerson.id) continue;
+        const dx = cand.x - deadPerson.x;
+        const dz = cand.z - deadPerson.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= 360000) {
+          nearby.push({ cand, d2 });
+        }
+      }
+      if (nearby.length === 0) return;
+      nearby.sort((a, b) => a.d2 - b.d2);
+      const count = Math.min(5, nearby.length);
+      const share = estate / count;
+      for (let k = 0; k < count; k++) {
+        nearby[k].cand.wealth += share;
+      }
+    }
+
+    _pushLog(person, msg, ev = null) {
+      person.lifeLog.unshift(msg);
+      if (person.lifeLog.length > 8) {
+        person.lifeLog.length = 8;
+      }
+      if (ev) {
+        person.events.unshift({
+          seq: this.eventSeq++,
+          type: ev.type,
+          badge: ev.badge,
+          text: ev.text,
+          color: ev.color,
+          year: Math.floor(this.year)
+        });
+        if (person.events.length > 6) {
+          person.events.length = 6;
+        }
+      }
+    }
+
+    _isCloseKin(a, b) {
+      if (!a || !b || a.id === b.id) return true;
+      for (let i = 0; i < a.parentIds.length; i++) {
+        if (a.parentIds[i] === b.id) return true;
+      }
+      for (let i = 0; i < b.parentIds.length; i++) {
+        if (b.parentIds[i] === a.id) return true;
+      }
+      if (a.parentIds.length > 0 && b.parentIds.length > 0) {
+        for (let i = 0; i < a.parentIds.length; i++) {
+          for (let j = 0; j < b.parentIds.length; j++) {
+            if (a.parentIds[i] === b.parentIds[j]) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    _nearestSpotInfo(x, z) {
+      let bestSpot = null;
+      let bestD2 = Infinity;
+      for (let h = 0; h < this.hotspots.length; h++) {
+        const s = this.hotspots[h];
+        const dx = s.x - x;
+        const dz = s.z - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= s.radius * s.radius * 1.16 && d2 < bestD2) {
+          bestD2 = d2;
+          bestSpot = s;
+        }
+      }
+      return bestSpot;
+    }
+
+    _emitFx(type, x, y, z, color, radius = 26, personId = null, snap = null) {
+      this.fx.push({
+        type,
+        x,
+        y,
+        z,
+        color,
+        age: 0,
+        duration: type === "death" ? 2.1 : type === "birth" ? 2.6 : (type === "pair" || type === "shift" || type === "convert" || type === "illness") ? 2.0 : 0.9,
+        maxRadius: radius,
+        personId,
+        snap
+      });
+      if (this.fx.length > 360) {
+        this.fx.shift();
+      }
+    }
+
+    _recordAction(type, x, z, label, personId = null) {
+      this.recentActions.push({ type, x, z, label, personId, year: this.year });
+      if (this.recentActions.length > 48) {
+        this.recentActions.shift();
+      }
+    }
+
+    _pickFreshChat(pool, kind = "default") {
+      if (!pool || !pool.length) return "";
+      const byKind = this._recentChatByKind || (this._recentChatByKind = Object.create(null));
+      const recent = byKind[kind] || (byKind[kind] = []);
+      const fresh = pool.filter((s) => !recent.includes(s));
+      const chosen = pick(fresh.length ? fresh : pool);
+      const maxKeep = Math.min(Math.max(1, pool.length - 1), 12);
+      recent.push(chosen);
+      while (recent.length > maxKeep) recent.shift();
+      return chosen;
+    }
+
+    _eventChatLine(kind, ctx = {}) {
+      const target = ctx.target || "";
+      const faith = ctx.faith || "";
+      const pol = ctx.pol || "";
+      const child = ctx.child || "little one";
+      switch (kind) {
+        case "bond":
+          return this._pickFreshChat([
+            target ? `${target}, walk with me?` : "Stay by my side",
+            target ? `Forever with ${target}` : "Found my true partner!",
+            "Let's build a home together",
+            "Two paths become one!",
+            "My heart is yours",
+            target ? `Glad I met ${target}` : "Our story starts today",
+            "Through every season together",
+            "Finally found my match!",
+            target ? `${target} & I, side by side` : "Let's share this journey",
+            target ? `You're home to me, ${target}` : "You feel like home",
+            "Hand in hand from today",
+            "Never walking alone again",
+            "Cheers to our new life!",
+            target ? `Lucky I spotted ${target}` : "Met at the right hour",
+            "Counting years together now"
+          ], "bond");
+        case "divorce":
+          return this._pickFreshChat([
+            target ? `Goodbye, ${target}...` : "We've drifted apart...",
+            "Time to walk my own path",
+            "Our roads divide here",
+            target ? `${target}, we grew too far` : "Best we go separate ways",
+            "Needing a fresh start alone",
+            "We tried, it wasn't meant",
+            "Wishing you peace, farewell",
+            "Better apart than together",
+            "Two lives pulling opposite ways",
+            "Packing up for a quiet start",
+            "Too many storms between us",
+            target ? `Go gently, ${target}` : "Parting with heavy hearts",
+            "Turning a lonely new page"
+          ], "divorce");
+        case "birth":
+          return this._pickFreshChat([
+            `Welcome, ${child}!`,
+            `Look at little ${child}!`,
+            `Our ${child} is finally here!`,
+            `Hold ${child} close!`,
+            `So tiny and bright, ${child}!`,
+            `Blessings on little ${child}`,
+            "A new heartbeat joins us!",
+            `Meet our newborn, ${child}!`,
+            `Dream big, little ${child}`,
+            `Safe in our arms, ${child}`,
+            `First breath of ${child}!`,
+            `Here's to your life, ${child}`,
+            `Look at those tiny hands, ${child}`,
+            `Our family just grew, ${child}!`,
+            `What a bright morning, ${child}!`
+          ], "birth");
+        case "politics":
+          return this._pickFreshChat([
+            `Joining ${pol}!`,
+            `${pol} speaks for us`,
+            `Time for ${pol} leadership`,
+            `Standing with ${pol} now`,
+            `${pol} has my full voice`,
+            `Better future with ${pol}`,
+            `Proud to back ${pol}`,
+            `${pol} makes real sense`,
+            `New chapter under ${pol}`,
+            `Signing up with ${pol}`,
+            `${pol} earns my trust`,
+            `Ready for the ${pol} vision`,
+            `Put ${pol} on the council!`,
+            `Changing sides for ${pol}`,
+            `${pol} fits tomorrow best`
+          ], "politics");
+        case "faith":
+          if (faith === "Secular") {
+            return this._pickFreshChat([
+              "Charting my own path",
+              "Reason guides my steps",
+              "Finding truth in inquiry",
+              "Stepping beyond old dogma",
+              "Questioning with open eyes",
+              "Science & conscience first",
+              "Peace in a secular mind",
+              "Evidence lights the way",
+              "Thinking freely at last",
+              "Grounded in what I observe",
+              "Ethics without the temples",
+              "Curious about this world"
+            ], "secular");
+          }
+          return this._pickFreshChat([
+            `Embracing ${faith} today`,
+            `${faith} brings inner peace`,
+            faith && ctx.shared ? `Following ${faith} together` : `${faith} speaks to my soul`,
+            `Found light in ${faith}`,
+            `Walking in ${faith}'s grace`,
+            `${faith} answers my doubts`,
+            `My heart turns to ${faith}`,
+            faith && target ? `${target} showed me ${faith}` : `Renewed by ${faith}`,
+            `Quiet strength in ${faith}`,
+            `${faith} gave me clarity`,
+            `Lighting a lamp for ${faith}`,
+            `Stepping into ${faith} life`,
+            `At home among ${faith}`,
+            `Honoring ${faith} tonight`
+          ], "faith");
+        case "illness":
+          return this._pickFreshChat([
+            "I don't feel well...",
+            "Keep back, I'm feverish!",
+            "Caught a heavy chill...",
+            "Need rest, legs feel weak",
+            "Someone fetch a healer...",
+            "Can barely catch my breath",
+            "My head is spinning...",
+            "Stay clear, don't catch this!",
+            "Shivering in this warm air...",
+            "Every step feels uphill...",
+            "Throat burns like embers...",
+            "Please keep your distance...",
+            "Weakness hit me fast..."
+          ], "illness");
+        case "recovery":
+          return this._pickFreshChat([
+            "Feeling much better!",
+            "Recovered and stronger!",
+            "Finally broke the fever!",
+            "Good to breathe clear again",
+            "Back on my feet at last!",
+            "Dark days are behind me",
+            "Grateful to be healthy again",
+            "Strength is returning fast!",
+            "Food finally tastes sweet!",
+            "Walking without swaying now!",
+            "Glad I pulled right through",
+            "Color's back in my cheeks!",
+            "Morning sun hits different now"
+          ], "recovery");
+        case "outbreak":
+          return this._pickFreshChat([
+            "Outbreak! Stay clear!",
+            "Fever is hitting hard...",
+            "Warn the neighbors — plague!",
+            "Need healers right away!",
+            "Quarantine this street!",
+            "Caught the outbreak fever...",
+            "Spreading down the plaza!",
+            "Bring clean water quickly!",
+            "Keep the children indoors!",
+            "This wave hit half the block",
+            "Sound the clinic bell!",
+            "Too many sick all at once..."
+          ], "outbreak");
+        case "caregiving":
+          return this._pickFreshChat([
+            target ? `Rest up, ${target}, I've got you` : "Rest up, I've got you",
+            "Don't push yourself today",
+            "Stay warm, I'll watch over you",
+            "You'll pull through this",
+            "Fetching medicine right now",
+            "Take it slow beside me",
+            "Lean on my shoulder today",
+            "Made warm broth for you",
+            "Not leaving till you mend",
+            target ? `Just breathe, ${target}` : "Just breathe easy now",
+            "Sit down, let me carry this",
+            "Healer says you're turning",
+            "One quiet hour at a time"
+          ], "caregiving");
+        case "loss":
+          return this._pickFreshChat([
+            target ? `Rest in peace, ${target}...` : "Rest in peace, dear...",
+            "I'll carry your memory always",
+            "Gone far too soon...",
+            "The house feels so quiet now",
+            target ? `Farewell, dear ${target}...` : "Forever in my heart",
+            "Never forgotten, always missed",
+            "Half my shadow left today...",
+            "Hard waking without you...",
+            target ? `Peace to your soul, ${target}` : "Peace to your soul...",
+            "Till we meet beyond hills",
+            "Every corner recalls your laugh",
+            "Keeping your lantern lit...",
+            "Our bench feels empty now"
+          ], "loss");
+        case "inherit":
+          return this._pickFreshChat([
+            target ? `Honoring ${target}'s legacy` : "Honoring their legacy",
+            "I'll steward this wisely",
+            "Carrying our family forward",
+            "Grateful for what they built",
+            "A solemn gift to protect",
+            "Their hard work lives on",
+            "Keeping the household steady",
+            "Passing roots down intact",
+            "Using this for our kin's good",
+            target ? `${target} left us standing strong` : "Standing on steady shoulders",
+            "Heavy trust in my hands now",
+            "Remembering every sacrifice"
+          ], "inherit");
+        case "coming_of_age":
+          return this._pickFreshChat([
+            "Finally 18 — my own chapter!",
+            "Ready to make my mark!",
+            "Time to build my future",
+            "Grown up and stepping out!",
+            "New adulthood begins today",
+            "Charting my own destiny",
+            "Old enough for the guild hall!",
+            "Time to earn my own bread",
+            "Watching no one hold me back",
+            "Eighteen winters behind me!",
+            "Stepping into the wider city",
+            "Whose voice joins the council?",
+            "First year as my own master!"
+          ], "coming_of_age");
+        case "elderhood":
+          return this._pickFreshChat([
+            "Sixty-eight years flew by...",
+            "Entering my golden years",
+            "Time to pass on wisdom",
+            "Proud of the life I lived",
+            "Watching the next gen rise",
+            "Earned a slower pace now",
+            "Seen six mayors come and go",
+            "Gray hair suits the basin",
+            "More stories left to tell!",
+            "Younger boots walk faster now",
+            "Counting grandchildren's steps",
+            "Still here for dusk strolls",
+            "Long road, worth every mile"
+          ], "elderhood");
+        case "migration": {
+          const city = ctx.city || "a new city";
+          return this._pickFreshChat([
+            `Arrived in ${city}!`,
+            `Starting fresh at ${city}`,
+            `New horizons in ${city}`,
+            `Hoping ${city} feels like home`,
+            `Finally reached ${city}!`,
+            `Settling into ${city} life`,
+            `Long walk to reach ${city}`,
+            `${city} skyline looks bright`,
+            `Seeking fortune in ${city}`,
+            `First morning here in ${city}`,
+            `Time to meet ${city} folk`,
+            `${city} felt worth the trek`,
+            `Making roots inside ${city}`
+          ], "migration");
+        }
+        default:
+          return this._pickFreshChat(["Quiet day in town", "Keep moving forward"], "default");
+      }
+    }
+
+    _emitChat(kind, person, text, accent, icon = "•", priority = 3, duration = 12.0, listenerId = null) {
+      if (!person || !person.alive || !this.chatBalloons) return;
+      if (this.chatCounts) {
+        if (Object.prototype.hasOwnProperty.call(this.chatCounts, kind)) {
+          this.chatCounts[kind]++;
+        } else {
+          this.chatCounts[kind] = 1;
+        }
+        this.chatTotal = (this.chatTotal || 0) + 1;
+      }
+      for (let i = this.chatBalloons.length - 1; i >= 0; i--) {
+        if (this.chatBalloons[i].personId === person.id) {
+          this.chatBalloons.splice(i, 1);
+        }
+      }
+      this.chatBalloons.push({
+        kind,
+        personId: person.id,
+        listenerId,
+        x: person.x,
+        z: person.z,
+        text,
+        accent: accent || "#93c5d8",
+        icon,
+        priority,
+        age: 0,
+        duration
+      });
+      if (this.chatBalloons.length > 512) {
+        this.chatBalloons.shift();
+      }
+    }
+
+    recordAmbientChat(category) {
+      if (!category || !this.ambientChatCounts) return;
+      if (Object.prototype.hasOwnProperty.call(this.ambientChatCounts, category)) {
+        this.ambientChatCounts[category]++;
+      } else {
+        this.ambientChatCounts[category] = 1;
+      }
+      this.ambientChatTotal = (this.ambientChatTotal || 0) + 1;
+    }
+
+    _sampleCityAmbientChats(dt) {
+      if (!this.people || this.people.length === 0) return;
+      this._ambientSampleAccum = (this._ambientSampleAccum || 0) + dt;
+      let loops = 0;
+      while (this._ambientSampleAccum >= 0.42 && loops < 2) {
+        this._ambientSampleAccum -= 0.42;
+        loops++;
+        const n = this.people.length;
+        const shockCat = (this.shock && this.shock.remaining > 0) ? `shock_${this.shock.type}` : null;
+        for (let s = 0; s < 3; s++) {
+          const p = this.people[(Math.random() * n) | 0];
+          if (!p || !p.alive || p.age < 16) continue;
+          const eligible = [];
+          if (shockCat) {
+            eligible.push(shockCat, shockCat);
+          }
+          if (p.partner && p.partner.alive && Math.hypot(p.x - p.partner.x, p.z - p.partner.z) < 48) {
+            eligible.push("couple");
+          }
+          if (p.age >= 18 && p.childrenIds && p.childrenIds.length > 0) {
+            let hasToddler = false;
+            let hasYouth = false;
+            for (let k = 0; k < p.childrenIds.length; k++) {
+              const ch = this.archive.get(p.childrenIds[k]);
+              if (ch && ch.alive && ch.age < 16 && Math.hypot(p.x - ch.x, p.z - ch.z) < 42) {
+                if (ch.age < 4) hasToddler = true;
+                else hasYouth = true;
+              }
+            }
+            if (hasToddler) eligible.push("toddler");
+            if (hasYouth) eligible.push("youth");
+          }
+          const cx = clamp((p.x / CELL_SIZE) | 0, 0, this.cols - 1);
+          const cz = clamp((p.z / CELL_SIZE) | 0, 0, this.slices - 1);
+          let other = null;
+          let bestD2 = 48 * 48;
+          let idx = this.cellHead[cz * this.cols + cx];
+          let hops = 0;
+          while (idx !== -1 && hops < 12) {
+            const cand = this.people[idx];
+            idx = this.nextInCell[idx];
+            hops++;
+            if (!cand || cand.id === p.id) continue;
+            const dx = p.x - cand.x;
+            const dz = p.z - cand.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              other = cand;
+            }
+          }
+          if (other) {
+            if (!p.partner && !other.partner && p.sex !== other.sex && p.age >= 18 && other.age >= 18) {
+              eligible.push("courting");
+            }
+            if (other.politics !== p.politics) eligible.push("debate");
+            else eligible.push("coalition");
+            if (other.religion !== p.religion) eligible.push("interfaith");
+          }
+          if (p.age >= 68) eligible.push("elder");
+          if (p.wealth < 15) eligible.push("struggle");
+          if (p.wealth > 180) eligible.push("affluent");
+          if (other || eligible.length === 0) eligible.push("civic");
+          if (eligible.length > 0) {
+            this.recordAmbientChat(pick(eligible));
+          }
+        }
+      }
+    }
+
+    triggerShock(type) {
+      const durations = { boom: 14, famine: 12, plague: 13 };
+      const dur = durations[type] || 12;
+      this.shock = { type, remaining: dur, duration: dur };
+
+      if (type === "plague" && this.people.length > 0) {
+        const patientCount = Math.min(35, Math.max(6, Math.floor(this.people.length * 0.015)));
+        for (let i = 0; i < patientCount; i++) {
+          const p = this.people[(Math.random() * this.people.length) | 0];
+          if (p.immune <= 0) {
+            p.infected = randRange(5, 8);
+            this._pushLog(p, `Year ${Math.floor(this.year)}: Contracted outbreak illness`, {
+              type: "illness",
+              badge: "Outbreak",
+              text: "Contracted outbreak illness",
+              color: "#c9645b"
+            });
+            this._emitChat("outbreak", p, this._eventChatLine("outbreak"), "#fb7185", "!", 4, 12.0);
+          }
+        }
+      }
+    }
+
+    getPerson(id) {
+      return this.archive.get(id) || null;
+    }
+
+    _rebuildGrid() {
+      const n = this.people.length;
+      if (n > this.nextInCell.length) {
+        this.nextInCell = new Int32Array(Math.max(n * 2, this.nextInCell.length * 2));
+      }
+      this.cellHead.fill(-1);
+      const cols = this.cols;
+      const slices = this.slices;
+      const cellHead = this.cellHead;
+      const nextInCell = this.nextInCell;
+
+      for (let i = 0; i < n; i++) {
+        const p = this.people[i];
+        const cx = clamp((p.x / CELL_SIZE) | 0, 0, cols - 1);
+        const cz = clamp((p.z / CELL_SIZE) | 0, 0, slices - 1);
+        const cellIdx = cz * cols + cx;
+        nextInCell[i] = cellHead[cellIdx];
+        cellHead[cellIdx] = i;
+      }
+    }
+
+    _rebuildCollGrid() {
+      const n = this.people.length;
+      if (n > this.collNext.length) {
+        const cap = Math.max(n * 2, this.collNext.length * 2);
+        this.collNext = new Int32Array(cap);
+        this.collActive = new Int32Array(cap);
+      }
+      const cols = this.collCols;
+      const slices = this.collSlices;
+      const cellHead = this.collHead;
+      const nextInCell = this.collNext;
+      const active = this.collActive;
+      for (let a = 0; a < this.collActiveCount; a++) {
+        cellHead[active[a]] = -1;
+      }
+      let actCount = 0;
+
+      for (let i = 0; i < n; i++) {
+        const p = this.people[i];
+        const cx = clamp((p.x / COLL_CELL) | 0, 0, cols - 1);
+        const cz = clamp((p.z / COLL_CELL) | 0, 0, slices - 1);
+        const cellIdx = cz * cols + cx;
+        if (cellHead[cellIdx] === -1) active[actCount++] = cellIdx;
+        nextInCell[i] = cellHead[cellIdx];
+        cellHead[cellIdx] = i;
+      }
+      this.collActiveCount = actCount;
+    }
+
+    _resolveSolidCollisions(applyBounce = true, maxIters = 2, rebuildEachIter = false) {
+      const people = this.people;
+      const n = people.length;
+      if (n < 2) return;
+
+      const margin = 24;
+      const maxX = this.worldW - margin;
+      const maxZ = this.worldD - margin;
+      const cols = this.collCols;
+      const slices = this.collSlices;
+
+      this._rebuildCollGrid();
+
+      for (let iter = 0; iter < maxIters; iter++) {
+        const cellHead = this.collHead;
+        const nextInCell = this.collNext;
+        const active = this.collActive;
+        const activeCount = this.collActiveCount;
+        const doBounce = applyBounce && iter === 0;
+        let anyOverlap = false;
+
+        for (let a = 0; a < activeCount; a++) {
+          const cellIdx = active[a];
+          let i = cellHead[cellIdx];
+          if (i === -1) continue;
+
+          const cz = (cellIdx / cols) | 0;
+          const cx = cellIdx - cz * cols;
+          const nextRow = cz + 1 < slices ? cellIdx - cx + cols : -1;
+          const hE = cx + 1 < cols ? cellHead[cellIdx + 1] : -1;
+          const hSW = nextRow !== -1 && cx > 0 ? cellHead[nextRow + cx - 1] : -1;
+          const hS = nextRow !== -1 ? cellHead[nextRow + cx] : -1;
+          const hSE = nextRow !== -1 && cx + 1 < cols ? cellHead[nextRow + cx + 1] : -1;
+
+          while (i !== -1) {
+            const p = people[i];
+            const pr = p.r;
+
+            for (let pass = 0; pass < 5; pass++) {
+              let j;
+              if (pass === 0) j = nextInCell[i];
+              else if (pass === 1) j = hE;
+              else if (pass === 2) j = hSW;
+              else if (pass === 3) j = hS;
+              else j = hSE;
+
+              while (j !== -1) {
+                const other = people[j];
+                const isHuddlePair = (p._birthHuddle && p._birthHuddle.father === other) || (other._birthHuddle && other._birthHuddle.father === p);
+                const minDist = (pr + other.r) * (isHuddlePair ? 0.58 : 1.14);
+                const dx = other.x - p.x;
+                const dz = other.z - p.z;
+                const d2 = dx * dx + dz * dz;
+                if (d2 < minDist * minDist) {
+                  const d = Math.sqrt(d2);
+                  if (minDist - d > 0.25) anyOverlap = true;
+                  const nx = d > 1e-4 ? dx / d : Math.cos((p.id * 1.618 + iter) * 3.1);
+                  const nz = d > 1e-4 ? dz / d : Math.sin((p.id * 1.618 + iter) * 3.1);
+                  const invSumR = 1 / (pr + other.r);
+                  let wP = other.r * invSumR;
+                  let wO = pr * invSumR;
+                  if (!isHuddlePair) {
+                    const pHuddle = Boolean(p._birthHuddle || p._birthHuddlePartner);
+                    const oHuddle = Boolean(other._birthHuddle || other._birthHuddlePartner);
+                    if (pHuddle && !oHuddle) {
+                      wP = 0.12;
+                      wO = 0.88;
+                    } else if (oHuddle && !pHuddle) {
+                      wP = 0.88;
+                      wO = 0.12;
+                    }
+                  }
+                  const overlap = (minDist - d) * 1.002;
+                  p.x -= nx * overlap * wP;
+                  p.z -= nz * overlap * wP;
+                  other.x += nx * overlap * wO;
+                  other.z += nz * overlap * wO;
+
+                  const rvn = (other.vx - p.vx) * nx + (other.vz - p.vz) * nz;
+                  if (doBounce && !isHuddlePair) {
+                    this._lastCollisions++;
+                    if (rvn < 0) {
+                      const restitution = -rvn > 10.0 ? 0.52 : 0.0;
+                      const imp = -(1 + restitution) * rvn;
+                      p.vx -= imp * wP * nx;
+                      p.vz -= imp * wP * nz;
+                      other.vx += imp * wO * nx;
+                      other.vz += imp * wO * nz;
+                    }
+                  } else if (rvn < 0) {
+                    const imp = -rvn;
+                    p.vx -= imp * wP * nx;
+                    p.vz -= imp * wP * nz;
+                    other.vx += imp * wO * nx;
+                    other.vz += imp * wO * nz;
+                  }
+                }
+                j = nextInCell[j];
+              }
+            }
+
+            i = nextInCell[i];
+          }
+        }
+
+        for (let i = 0; i < n; i++) {
+          const p = people[i];
+          for (let h = 0; h < this.hotspots.length; h++) {
+            const s = this.hotspots[h];
+            const minD = s.hallRadius + p.r;
+            const dx = p.x - s.x;
+            const dz = p.z - s.z;
+            if (Math.abs(dx) < minD && Math.abs(dz) < minD) {
+              const d2 = dx * dx + dz * dz;
+              if (d2 < minD * minD) {
+                const d = Math.sqrt(d2);
+                const nx = d > 1e-4 ? dx / d : Math.cos(p.id * 1.7);
+                const nz = d > 1e-4 ? dz / d : Math.sin(p.id * 1.7);
+                p.x = s.x + nx * minD;
+                p.z = s.z + nz * minD;
+                const vn = p.vx * nx + p.vz * nz;
+                if (vn < 0) {
+                  p.vx -= vn * 1.3 * nx;
+                  p.vz -= vn * 1.3 * nz;
+                }
+                anyOverlap = true;
+              }
+            }
+          }
+          if (p.x < margin) {
+            p.x = margin;
+            if (p.vx < 0) p.vx = -p.vx * 0.5;
+          } else if (p.x > maxX) {
+            p.x = maxX;
+            if (p.vx > 0) p.vx = -p.vx * 0.5;
+          }
+          if (p.z < margin) {
+            p.z = margin;
+            if (p.vz < 0) p.vz = -p.vz * 0.5;
+          } else if (p.z > maxZ) {
+            p.z = maxZ;
+            if (p.vz > 0) p.vz = -p.vz * 0.5;
+          }
+        }
+
+        if (!anyOverlap) break;
+        if (rebuildEachIter && iter < maxIters - 1) {
+          this._rebuildCollGrid();
+        }
+      }
+    }
+
+    step(dtSec) {
+      const dt = clamp(dtSec, 0.001, 0.06);
+      const dYears = dt / YEAR_SECONDS;
+      this.year += dYears;
+      this._tickCount++;
+
+      // Update drifting cultural & political era waves
+      this.polEraTimer -= dYears;
+      if (this.polEraTimer <= 0) {
+        this.activePolEra = (this.activePolEra + 1 + ((Math.random() * 4) | 0)) % COALITIONS.length;
+        this.polEraTimer = randRange(12, 22);
+      }
+      const polLerp = Math.min(1, dYears * 0.35);
+      for (let c = 0; c < COALITIONS.length; c++) {
+        const target = c === this.activePolEra ? 0.95 : Math.abs(c - this.activePolEra) >= 3 ? -0.30 : -0.05;
+        this.polWave[c] += (target - this.polWave[c]) * polLerp;
+      }
+
+      this.faithEraTimer -= dYears;
+      if (this.faithEraTimer <= 0) {
+        this.activeFaithEra = (this.activeFaithEra + 1 + ((Math.random() * 4) | 0)) % RELIGIONS.length;
+        this.faithEraTimer = randRange(16, 26);
+      }
+      const faithLerp = Math.min(1, dYears * 0.28);
+      for (let r = 0; r < RELIGIONS.length; r++) {
+        const target = r === this.activeFaithEra ? 0.90 : -0.10;
+        this.faithWave[r] += (target - this.faithWave[r]) * faithLerp;
+      }
+
+      // Update world shock
+      let shockMult = 1.0;
+      let plagueActive = false;
+      if (this.shock) {
+        this.shock.remaining -= dt;
+        if (this.shock.type === "boom") shockMult = 1.85;
+        else if (this.shock.type === "famine") shockMult = 0.28;
+        else if (this.shock.type === "plague") plagueActive = true;
+        if (this.shock.remaining <= 0) {
+          this.shock = null;
+        }
+      }
+
+      // Anchored places pulse in richness without wandering across the base plate
+      const spots = this.hotspots;
+      const spotCount = spots.length;
+      for (let i = 0; i < spotCount; i++) {
+        const s = spots[i];
+        s.phase += dt * 0.55;
+        s.richness = s.baseRichness * (0.86 + 0.14 * Math.sin(s.phase)) * shockMult;
+      }
+
+      // Update FX particles
+      for (let i = this.fx.length - 1; i >= 0; i--) {
+        this.fx[i].age += dt;
+        if (this.fx[i].age >= this.fx[i].duration) {
+          this.fx.splice(i, 1);
+        }
+      }
+
+      // Age live conversation balloons & track speaker coordinates
+      for (let i = this.chatBalloons.length - 1; i >= 0; i--) {
+        const b = this.chatBalloons[i];
+        b.age += dt;
+        const owner = this.archive.get(b.personId);
+        if (!owner || !owner.alive || b.age >= b.duration) {
+          this.chatBalloons.splice(i, 1);
+        } else {
+          b.x = owner.x;
+          b.z = owner.z;
+        }
+      }
+
+      this._rebuildGrid();
+      this._sampleCityAmbientChats(dt);
+
+      const people = this.people;
+      const n = people.length;
+      const newBirths = [];
+      const deaths = [];
+      const popRatio = n / CARRY_CAP;
+      const crowdPressure = Math.max(0, popRatio - 0.88);
+      const damp = Math.pow(0.45, dt);
+      const influenceProb = 0.08 * dt * 60;
+      const contagionBase = (plagueActive ? 0.45 : 0.14) * dt;
+      const capFactor = Math.max(0.08, 1 - Math.pow(popRatio, 4.0));
+      const birthProb = 0.68 * capFactor * dYears;
+      const shockType = this.shock ? this.shock.type : null;
+      const realignProb = (shockType ? 0.55 : 0.28) * dYears;
+      this._lastCollisions = 0;
+
+      // Living city culture & crowding update (every 60 ticks)
+      if (this._tickCount % 60 === 0 && spotCount > 0) {
+        for (let h = 0; h < spotCount; h++) {
+          const s = spots[h];
+          s.pop = 0;
+          s.polCounts.fill(0);
+          s.relCounts.fill(0);
+        }
+        for (let i = 0; i < n; i++) {
+          const p = people[i];
+          const near = this._nearestSpotInfo(p.x, p.z);
+          if (near) {
+            near.pop++;
+            near.polCounts[p.politics]++;
+            near.relCounts[p.religion]++;
+          }
+        }
+        for (let h = 0; h < spotCount; h++) {
+          const s = spots[h];
+          s.crowdMult = 1 / (1 + Math.max(0, s.pop - 650) / 1400);
+          if (s.pop >= 40) {
+            let maxPol = -1, maxPolC = s.polBias;
+            for (let c = 0; c < COALITIONS.length; c++) {
+              if (s.polCounts[c] > maxPol) {
+                maxPol = s.polCounts[c];
+                maxPolC = c;
+              }
+            }
+            if (maxPol / s.pop > 0.30) s.polBias = maxPolC;
+
+            let maxRel = -1, maxRelR = s.faithBias;
+            for (let r = 0; r < RELIGIONS.length; r++) {
+              if (s.relCounts[r] > maxRel) {
+                maxRel = s.relCounts[r];
+                maxRelR = r;
+              }
+            }
+            if (maxRel / s.pop > 0.30) s.faithBias = maxRelR;
+          }
+        }
+      }
+
+      // Global coalition & faith shares for thermostatic pluralism
+      const globalPolShare = this._globalPolShare;
+      const globalRelShare = this._globalRelShare;
+      globalPolShare.fill(0);
+      globalRelShare.fill(0);
+      if (n > 0) {
+        const invN = 1 / n;
+        for (let i = 0; i < n; i++) {
+          globalPolShare[people[i].politics] += invN;
+          globalRelShare[people[i].religion] += invN;
+        }
+      }
+
+      // Approximate wealth quartiles from a fast sample of up to 256 citizens
+      let q25 = 10, q50 = 20, q75 = 40;
+      if (n >= 4) {
+        const sample = this._wealthSample;
+        sample.length = 0;
+        const step = Math.max(1, (n / 256) | 0);
+        for (let i = 0; i < n; i += step) {
+          sample.push(people[i].wealth);
+        }
+        sample.sort((a, b) => a - b);
+        const m = sample.length;
+        q25 = sample[(m * 0.25) | 0];
+        q50 = sample[(m * 0.50) | 0];
+        q75 = sample[(m * 0.75) | 0];
+      }
+
+      const cols = this.cols;
+      const slices = this.slices;
+      const cellHead = this.cellHead;
+      const nextInCell = this.nextInCell;
+      const localPol = this._localPol;
+      const localRel = this._localRel;
+
+      for (let i = 0; i < n; i++) {
+        const p = people[i];
+        const prevAge = p.age;
+        p.age += dYears;
+        if (p._careChatCd > 0) p._careChatCd -= dt;
+        if (p._migChatCd > 0) p._migChatCd -= dt;
+        if (prevAge < 18 && p.age >= 18) {
+          this._emitChat("coming_of_age", p, this._eventChatLine("coming_of_age"), "#a78bfa", "★", 3, 11.5);
+        } else if (prevAge < 68 && p.age >= 68) {
+          this._emitChat("elderhood", p, this._eventChatLine("elderhood"), "#e2e8f0", "✦", 3, 11.5);
+        }
+        p.r = agentRadius(p.age);
+        p.height = agentHeight(p.age);
+        if (p.birthCooldown > 0) p.birthCooldown -= dYears;
+        if (p.bondCooldown > 0) p.bondCooldown -= dYears;
+        if (p.religionCooldown > 0) p.religionCooldown -= dYears;
+        if (p.politicsCooldown > 0) p.politicsCooldown -= dYears;
+        if (p.immune > 0) p.immune -= dt;
+        if (p.age >= 15 && p.age < 35) {
+          if (p.polStrength < 0.72) p.polStrength = Math.min(0.72, p.polStrength + 0.018 * dYears);
+          if (p.faithStrength < 0.72) p.faithStrength = Math.min(0.72, p.faithStrength + 0.018 * dYears);
+        }
+
+        let relOpenness = 0;
+        if (p.religionCooldown <= 0 && p.age >= 15 && p.conversions < 2) {
+          const ageFactor = p.age <= 32 ? 1.0 : p.age <= 50 ? 0.25 : 0.08;
+          const convInertia = p.conversions === 0 ? 1.0 : 0.2;
+          relOpenness = ageFactor * convInertia * clamp(1.32 - p.faithStrength, 0.15, 1.15);
+        }
+
+        // Hotspot harvesting & cultural/economic attraction on the XZ base plate
+        let bestSpot = null;
+        let bestDx = 0;
+        let bestDz = 0;
+        let bestD2 = 0;
+        let bestPull = -1;
+        let inSpotRichness = 0;
+        let curCityId = -1;
+        let curCityD2 = Infinity;
+
+        for (let h = 0; h < spotCount; h++) {
+          const s = spots[h];
+          const dx = s.x - p.x;
+          const dz = s.z - p.z;
+          const d2 = dx * dx + dz * dz;
+          const rad = s.radius;
+          const rInner2 = rad * rad * 0.64;
+          const rMax2 = rad * rad * 1.5625;
+          if (d2 <= rInner2) {
+            inSpotRichness += s.richness;
+            if (d2 < curCityD2) {
+              curCityD2 = d2;
+              curCityId = h;
+            }
+          } else if (d2 < rMax2) {
+            const u = 1 - (d2 - rInner2) / (rMax2 - rInner2);
+            inSpotRichness += s.richness * u * u;
+          }
+          const polMatchBonus = s.polBias === p.politics ? 1 + 0.24 * p.polStrength : 1.0;
+          const faithMatchBonus = s.faithBias === p.religion ? 1 + 0.22 * p.faithStrength : 1.0;
+          const originBonus = s.id === p.originCityId ? 1.14 : 1.0;
+          const score = (s.richness * s.richness * s.crowdMult * polMatchBonus * faithMatchBonus * originBonus) / (d2 + 18000);
+          if (score > bestPull) {
+            bestPull = score;
+            bestSpot = s;
+            bestDx = dx;
+            bestDz = dz;
+            bestD2 = d2;
+          }
+        }
+        inSpotRichness = Math.max(0.30, inSpotRichness);
+
+        p.wanderAngle += randRange(-2.2, 2.2) * dt;
+        let ax = Math.cos(p.wanderAngle) * 18;
+        let az = Math.sin(p.wanderAngle) * 18;
+
+        if (p.migrateTimer > 0 && p.migrateSpotId >= 0 && p.migrateSpotId < spotCount) {
+          p.migrateTimer -= dt;
+          const ms = spots[p.migrateSpotId];
+          const mdx = ms.x - p.x;
+          const mdz = ms.z - p.z;
+          const md = Math.hypot(mdx, mdz);
+          if (md < ms.radius * 0.45) {
+            p.migrateTimer = 0;
+            p.migrateSpotId = -1;
+            if (p._lastCityId !== ms.id && (p._migChatCd || 0) <= 0) {
+              this._emitChat("migration", p, this._eventChatLine("migration", { city: ms.name }), "#2dd4bf", "➤", 3, 11.5);
+              p._migChatCd = 24;
+            }
+            p._lastCityId = ms.id;
+          } else if (md > 1) {
+            ax += (mdx / md) * 24;
+            az += (mdz / md) * 24;
+          }
+        } else if (bestSpot && bestD2 > 1) {
+          const d = Math.sqrt(bestD2);
+          const normD = d / bestSpot.radius;
+          if (normD >= 0.78) {
+            const over = normD - 0.78;
+            const needFactor = clamp(1.25 - p.wealth * 0.015, 0.25, 1.3) * (p.health < 0.6 ? 1.3 : 1.0);
+            const pull = 26 * needFactor * (over / (over + 0.35));
+            ax += (bestDx / d) * pull;
+            az += (bestDz / d) * pull;
+          }
+        }
+        if (curCityId >= 0) {
+          if (p._lastCityId === undefined) {
+            p._lastCityId = curCityId;
+          } else if (p._lastCityId !== curCityId && p.age >= 16 && (p._migChatCd || 0) <= 0) {
+            p._lastCityId = curCityId;
+            p._migChatCd = 26;
+            this._emitChat("migration", p, this._eventChatLine("migration", { city: spots[curCityId].name }), "#2dd4bf", "➤", 3, 11.5);
+          }
+        }
+
+        // Partner cohesion, caregiving, interfaith influence & household sharing
+        const partner = p.partner;
+        let hasCaregiver = false;
+        if (partner !== null) {
+          if (partner.alive) {
+            const dx = partner.x - p.x;
+            const dz = partner.z - p.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > 1156) {
+              const d = Math.sqrt(d2);
+              ax += (dx / d) * 30;
+              az += (dz / d) * 30;
+            }
+            if (d2 < 2500 && partner.health > 0.55 && (p.health < 0.75 || p.infected > 0)) {
+              hasCaregiver = true;
+              if ((partner._careChatCd || 0) <= 0) {
+                partner._careChatCd = 18;
+                this._emitChat("caregiving", partner, this._eventChatLine("caregiving", { target: p.name.split(" ")[0] }), "#67e8f9", "♥", 3, 11.0, p.id);
+              }
+            }
+            if (d2 < 3600 && p.id < partner.id) {
+              const eqDelta = (partner.wealth - p.wealth) * 0.06 * dt;
+              p.wealth = Math.max(0, p.wealth + eqDelta);
+              partner.wealth = Math.max(0, partner.wealth - eqDelta);
+            }
+            if (
+              relOpenness > 0 &&
+              p.religion !== partner.religion &&
+              d2 < 4096 &&
+              Math.random() < 0.05 * relOpenness * (0.35 + partner.faithStrength * 1.15) * dYears
+            ) {
+              p.religion = partner.religion;
+              p.religionCooldown = 18;
+              p.conversions++;
+              p.faithStrength = clamp(randRange(0.68, 0.96), 0.15, 1.0);
+              relOpenness = 0;
+              this._pushLog(p, `Year ${Math.floor(this.year)}: Adopted ${RELIGIONS[partner.religion].name} with ${partner.name}`, {
+                type: "faith",
+                badge: "Faith",
+                text: `Adopted ${RELIGIONS[partner.religion].name} with ${partner.name}`,
+                color: RELIGIONS[partner.religion].color
+              });
+              const relObj = RELIGIONS[partner.religion];
+              this._emitChat("faith", p, this._eventChatLine("faith", { faith: relObj.name, target: partner.name.split(" ")[0], shared: true }), relObj.color, "✧", 3, 11.5, partner.id);
+            }
+          } else {
+            p.partner = null;
+            p.partnerId = null;
+          }
+        }
+
+        // Child cohesion toward living parent (with father fallback + teen 12-18 independence ramp)
+        if (p.age < 18) {
+          let parent = p.primaryParent;
+          if ((!parent || !parent.alive) && p.parentIds.length > 0) {
+            parent = null;
+            for (let pi = 0; pi < p.parentIds.length; pi++) {
+              const candP = this.archive.get(p.parentIds[pi]);
+              if (candP && candP.alive) {
+                parent = candP;
+                p.primaryParent = candP;
+                break;
+              }
+            }
+            if (!parent) p.primaryParent = null;
+          }
+          if (parent && parent.alive) {
+            const dx = parent.x - p.x;
+            const dz = parent.z - p.z;
+            const d2 = dx * dx + dz * dz;
+            if (p.age < 2.2) {
+              ax *= 0.22;
+              az *= 0.22;
+              if (d2 > 182) {
+                const d = Math.sqrt(d2);
+                const pull = Math.min(220, 90 + (d - 13.5) * 12);
+                ax += (dx / d) * pull;
+                az += (dz / d) * pull;
+              }
+              ax += (parent.vx - p.vx) * 4.5;
+              az += (parent.vz - p.vz) * 4.5;
+            } else if (d2 > 676) {
+              const teenFactor = p.age < 12 ? 1.0 : clamp((18 - p.age) / 6, 0, 1);
+              if (teenFactor > 0.02) {
+                const d = Math.sqrt(d2);
+                ax += (dx / d) * 36 * teenFactor;
+                az += (dz / d) * 36 * teenFactor;
+              }
+            }
+            if (p.age < 16 && p.wealth < 12 && parent.wealth > 15 && d2 < 3600) {
+              const allowance = Math.min(parent.wealth - 15, 0.35 * dt);
+              parent.wealth -= allowance;
+              p.wealth += allowance;
+            }
+          }
+        }
+
+        // XZ Neighbor interactions staggered across 3 interleaved phases (20 Hz social, 60 Hz movement/collisions)
+        const doSocial = (i + this._tickCount) % 3 === 0;
+        let neighborCount = p.lastNbrCount;
+        let localPolTotal = 0;
+        if (doSocial) {
+          neighborCount = 0;
+          localPol.fill(0);
+          localRel.fill(0);
+          let sAx = 0;
+          let sAz = 0;
+          const huddleMate = p._birthHuddle ? p._birthHuddle.father : p._birthHuddlePartner || null;
+          const convScale = 0.45 + 0.85 * Math.max(p.polStrength, p.faithStrength);
+          const cx0 = clamp(((p.x - 42) / CELL_SIZE) | 0, 0, cols - 1);
+          const cx1 = clamp(((p.x + 42) / CELL_SIZE) | 0, 0, cols - 1);
+          const cz0 = clamp(((p.z - 42) / CELL_SIZE) | 0, 0, slices - 1);
+          const cz1 = clamp(((p.z + 42) / CELL_SIZE) | 0, 0, slices - 1);
+
+          neighborLoop:
+          for (let cz = cz0; cz <= cz1; cz++) {
+            const rowOff = cz * cols;
+            for (let cx = cx0; cx <= cx1; cx++) {
+              let j = cellHead[rowOff + cx];
+              while (j !== -1) {
+                if (j !== i) {
+                  const other = people[j];
+                  const dx = other.x - p.x;
+                  const dz = other.z - p.z;
+                  const d2 = dx * dx + dz * dz;
+                  if (d2 <= 1764) {
+                    neighborCount++;
+                    const minDist = p.r + other.r;
+                    const minDist2 = minDist * minDist;
+                    const polDist = Math.abs(p.politics - other.politics) * 0.25;
+                    const polWeight = 0.4 + other.polStrength * 1.1;
+
+                    localPol[other.politics] += polWeight;
+                    localPolTotal += polWeight;
+                    localRel[other.religion]++;
+
+                    // Social attraction/repulsion & soft personal-space cushion when outside solid contact
+                    if (d2 >= minDist2) {
+                      const d = Math.sqrt(d2);
+                      if (other !== huddleMate) {
+                        const softSpace = (p.r + other.r) * (other === partner ? 1.45 : 2.15);
+                        if (d < softSpace) {
+                          const push = (1 - d / softSpace) * 28;
+                          sAx -= (dx / d) * push;
+                          sAz -= (dz / d) * push;
+                        }
+                        if (p.infected <= 0 && p.immune <= 0 && other.infected > 0) {
+                          sAx -= (dx / d) * 14;
+                          sAz -= (dz / d) * 14;
+                        }
+                        const polMatch = 1 - polDist;
+                        const relMatch = p.religion === other.religion ? 1.0 : 0.25;
+                        const affinity = (polMatch * 0.6 + relMatch * 0.4) - 0.52;
+                        if (affinity > 0) {
+                          sAx += (dx / d) * affinity * 11 * convScale;
+                          sAz += (dz / d) * affinity * 11 * convScale;
+                        } else if (polDist >= 0.75) {
+                          sAx -= (dx / d) * 5.0 * convScale;
+                          sAz -= (dz / d) * 5.0 * convScale;
+                        }
+                      }
+
+                      // Courtship pull between compatible unpartnered non-kin adults
+                      if (
+                        p.partner === null &&
+                        other.partner === null &&
+                        p.bondCooldown <= 0 &&
+                        other.bondCooldown <= 0 &&
+                        p.sex !== other.sex &&
+                        p.age >= 18 && p.age <= 54 &&
+                        other.age >= 18 && other.age <= 54 &&
+                        !this._isCloseKin(p, other)
+                      ) {
+                        sAx += (dx / d) * 13;
+                        sAz += (dz / d) * 13;
+                      }
+                    }
+
+                    // Neighborhood religion drift (weighted by persuader devotion + crisis revival)
+                    if (d2 < 1600 && Math.random() < influenceProb * 3) {
+                      if (relOpenness > 0 && other.religion !== p.religion) {
+                        const sat = Math.max(0.15, 1 - Math.max(0, globalRelShare[other.religion] - 0.32) * 3.5);
+                        const waveBoost = 1 + Math.max(0, this.faithWave[other.religion]) * 1.1;
+                        const crisisFaithBoost = (shockType === "famine" || shockType === "plague") && other.religion !== 4 ? 1.55 : 1.0;
+                        const persuaderBoost = 0.35 + other.faithStrength * 1.15;
+                        if (Math.random() < 0.00042 * relOpenness * persuaderBoost * waveBoost * crisisFaithBoost * sat) {
+                          p.religion = other.religion;
+                          p.religionCooldown = 18;
+                          p.conversions++;
+                          p.faithStrength = clamp(randRange(0.68, 0.96), 0.15, 1.0);
+                          relOpenness = 0;
+                          this._pushLog(p, `Year ${Math.floor(this.year)}: Adopted ${RELIGIONS[other.religion].name}`, {
+                            type: "faith",
+                            badge: "Faith",
+                            text: `Adopted ${RELIGIONS[other.religion].name}`,
+                            color: RELIGIONS[other.religion].color
+                          });
+                          this._recordAction("faith", p.x, p.z, `${p.name} adopted ${RELIGIONS[other.religion].name}`, p.id);
+                          const relObj = RELIGIONS[other.religion];
+                          this._emitChat("faith", p, this._eventChatLine("faith", { faith: relObj.name, target: other.name.split(" ")[0] }), relObj.color, "✧", 3, 11.5, other.id);
+                        }
+                      }
+                    }
+
+                    // Plague contagion
+                    if (p.infected > 0 && other.infected <= 0 && other.immune <= 0 && d2 < 1600) {
+                      if (Math.random() < contagionBase * 3) {
+                        other.infected = randRange(4.5, 7.5);
+                        this._pushLog(other, `Year ${Math.floor(this.year)}: Contracted illness`, {
+                          type: "illness",
+                          badge: "Illness",
+                          text: "Contracted illness",
+                          color: "#c9645b"
+                        });
+                        this._recordAction("illness", other.x, other.z, `Outbreak cluster (${other.name})`, other.id);
+                        this._emitChat("illness", other, this._eventChatLine("illness"), "#f87171", "✚", 3, 11.0);
+                      }
+                    }
+
+                    // Pairing between compatible non-kin unpartnered adults (age-gap & conviction weighted)
+                    if (
+                      p.id < other.id &&
+                      p.partner === null &&
+                      other.partner === null &&
+                      p.bondCooldown <= 0 &&
+                      other.bondCooldown <= 0 &&
+                      p.sex !== other.sex &&
+                      p.age >= 18 && p.age <= 54 &&
+                      other.age >= 18 && other.age <= 54 &&
+                      p.health > 0.40 && other.health > 0.40 &&
+                      d2 < 1764 &&
+                      !this._isCloseKin(p, other)
+                    ) {
+                      const ageGap = Math.abs(p.age - other.age);
+                      const ageCompat = ageGap <= 8 ? 1.0 : clamp(1 - (ageGap - 8) / 14, 0.15, 1.0);
+                      const avgPolStr = (p.polStrength + other.polStrength) * 0.5;
+                      const avgFaithStr = (p.faithStrength + other.faithStrength) * 0.5;
+                      const polCompat = clamp(1 - polDist * (0.25 + avgPolStr * 0.55), 0.18, 1.0);
+                      const relCompat = p.religion === other.religion ? 1.0 : clamp(1.05 - avgFaithStr * 0.72, 0.20, 0.92);
+                      if (Math.random() < 6.0 * ageCompat * polCompat * relCompat * dt) {
+                        p.partnerId = other.id;
+                        p.partner = other;
+                        p.widowed = false;
+                        other.partnerId = p.id;
+                        other.partner = p;
+                        other.widowed = false;
+                        this._pushLog(p, `Year ${Math.floor(this.year)}: Bonded with ${other.name}`, {
+                          type: "bond",
+                          badge: "Bonded",
+                          text: `Bonded with ${other.name}`,
+                          color: "#d4a259"
+                        });
+                        this._pushLog(other, `Year ${Math.floor(this.year)}: Bonded with ${p.name}`, {
+                          type: "bond",
+                          badge: "Bonded",
+                          text: `Bonded with ${p.name}`,
+                          color: "#d4a259"
+                        });
+                        this._emitFx("pair", (p.x + other.x) * 0.5, 0, (p.z + other.z) * 0.5, "#d4a259", 26, p.id);
+                        this._recordAction("bond", (p.x + other.x) * 0.5, (p.z + other.z) * 0.5, `${p.name} & ${other.name} bonded`, p.id);
+                        this._emitChat("bond", p, this._eventChatLine("bond", { target: other.name.split(" ")[0] }), "#f4b860", "♥", 4, 12.5, other.id);
+                      }
+                    }
+
+                    if (neighborCount >= 8) break neighborLoop;
+                  }
+                }
+                j = nextInCell[j];
+              }
+            }
+          }
+          p.socAx = sAx;
+          p.socAz = sAz;
+          p.lastNbrCount = neighborCount;
+          ax += sAx;
+          az += sAz;
+
+          // Echo-chamber & isolation dynamic conviction updates
+          if (localPolTotal > 0) {
+            const samePolShare = localPol[p.politics] / localPolTotal;
+            if (samePolShare > 0.45) {
+              p.polStrength = clamp(p.polStrength + 0.015 * dYears * 3, 0.15, 0.98);
+            } else if (samePolShare < 0.25) {
+              p.polStrength = clamp(p.polStrength - 0.020 * dYears * 3, 0.15, 0.98);
+            }
+          }
+          if (neighborCount > 0) {
+            const sameRelShare = localRel[p.religion] / neighborCount;
+            if (sameRelShare > 0.45) {
+              p.faithStrength = clamp(p.faithStrength + 0.014 * dYears * 3, 0.15, 0.98);
+            } else if (sameRelShare < 0.20) {
+              p.faithStrength = clamp(p.faithStrength - 0.014 * dYears * 3, 0.15, 0.98);
+            }
+          }
+
+          // Young-adult economic & cultural migration wave between cities
+          if (
+            p.migrateTimer <= 0 &&
+            p.age >= 18 && p.age <= 35 &&
+            (inSpotRichness < 0.85 || neighborCount >= 6) &&
+            spotCount > 1 &&
+            Math.random() < 0.04 * dYears * 3
+          ) {
+            let bestTarget = -1;
+            let bestTargetScore = -1;
+            const curId = bestSpot ? bestSpot.id : -1;
+            for (let h = 0; h < spotCount; h++) {
+              if (h === curId) continue;
+              const s = spots[h];
+              const cult = (s.polBias === p.politics ? 1.2 : 1.0) * (s.faithBias === p.religion ? 1.15 : 1.0);
+              const ts = s.richness * s.crowdMult * cult;
+              if (ts > bestTargetScore) {
+                bestTargetScore = ts;
+                bestTarget = h;
+              }
+            }
+            if (bestTarget >= 0) {
+              p.migrateSpotId = bestTarget;
+              p.migrateTimer = randRange(8, 14);
+              if (partner && partner.alive) {
+                partner.migrateSpotId = bestTarget;
+                partner.migrateTimer = p.migrateTimer;
+              }
+            }
+          }
+
+          // Rare high-conviction ideological separation when partners drift onto extremes with no young child
+          if (partner && partner.alive && p.id < partner.id) {
+            const polGap = Math.abs(p.politics - partner.politics) * 0.25;
+            const polClash = polGap >= 0.75 && p.polStrength > 0.75 && partner.polStrength > 0.75;
+            const faithClash = p.religion !== partner.religion && p.faithStrength > 0.75 && partner.faithStrength > 0.75;
+            if ((polClash || faithClash) && Math.random() < 0.025 * dYears * 3) {
+              let hasYoungChild = false;
+              for (let k = 0; k < p.childrenIds.length; k++) {
+                const kc = this.archive.get(p.childrenIds[k]);
+                if (kc && kc.alive && kc.age < 10) {
+                  hasYoungChild = true;
+                  break;
+                }
+              }
+              if (!hasYoungChild) {
+                p.partner = null;
+                p.partnerId = null;
+                p.bondCooldown = 1.0;
+                partner.partner = null;
+                partner.partnerId = null;
+                partner.bondCooldown = 1.0;
+                this._pushLog(p, `Year ${Math.floor(this.year)}: Parted ways with ${partner.name}`, {
+                  type: "bond",
+                  badge: "Separated",
+                  text: `Parted ways with ${partner.name}`,
+                  color: "#94a3b8"
+                });
+                this._pushLog(partner, `Year ${Math.floor(this.year)}: Parted ways with ${p.name}`, {
+                  type: "bond",
+                  badge: "Separated",
+                  text: `Parted ways with ${p.name}`,
+                  color: "#94a3b8"
+                });
+                this._emitChat("divorce", p, this._eventChatLine("divorce", { target: partner.name.split(" ")[0] }), "#e07a72", "✕", 4, 12.5, partner.id);
+              }
+            }
+          }
+        } else {
+          ax += p.socAx;
+          az += p.socAz;
+        }
+
+        // Crisis revival & Boom/wealth secularization nudges
+        if ((shockType === "famine" || shockType === "plague") && p.religion !== 4) {
+          p.faithStrength = clamp(p.faithStrength + 0.03 * dYears, 0.15, 0.98);
+        } else if (
+          (shockType === "boom" || p.wealth > q75) &&
+          relOpenness > 0 &&
+          p.religion !== 4 &&
+          p.faithStrength < 0.45 &&
+          Math.random() < 0.018 * relOpenness * dYears
+        ) {
+          p.religion = 4;
+          p.religionCooldown = 18;
+          p.conversions++;
+          p.faithStrength = clamp(randRange(0.55, 0.85), 0.15, 1.0);
+          this._pushLog(p, `Year ${Math.floor(this.year)}: Adopted Secular`, {
+            type: "faith",
+            badge: "Faith",
+            text: "Adopted Secular",
+            color: RELIGIONS[4].color
+          });
+          this._recordAction("faith", p.x, p.z, `${p.name} adopted Secular`, p.id);
+          this._emitChat("secular", p, this._eventChatLine("faith", { faith: "Secular" }), RELIGIONS[4].color, "✧", 3, 11.5);
+        }
+
+        // Reproduction for bonded pairs (age fertility curve + family-size taper + shock multiplier)
+        if (
+          p.partner !== null &&
+          p.sex === "F" &&
+          p.age >= 18 && p.age <= 47 &&
+          p.health > 0.45 &&
+          p.birthCooldown <= 0 &&
+          n + newBirths.length < CARRY_CAP * 1.15
+        ) {
+          const prt = p.partner;
+          if (prt.alive && prt.age >= 18 && prt.age <= 56 && prt.health > 0.40) {
+            const dx = prt.x - p.x;
+            const dz = prt.z - p.z;
+            const relFert = p.religion === 2 ? 1.14 : p.religion === 0 ? 1.07 : p.religion === 4 ? 0.92 : 1.0;
+            const ageFert = p.age < 20 ? 0.75 + (p.age - 18) * 0.125 : p.age <= 34 ? 1.0 : clamp(1 - (p.age - 34) / 14.5, 0.12, 1.0);
+            const famTaper = 1 / (1 + 0.35 * p.childrenIds.length);
+            const shockFert = shockType === "boom" ? 1.35 : shockType === "famine" ? 0.55 : shockType === "plague" ? 0.72 : 1.0;
+            if (
+              !p._birthHuddle &&
+              !prt._birthHuddlePartner &&
+              dx * dx + dz * dz < 6400 &&
+              Math.random() < birthProb * relFert * ageFert * famTaper * shockFert
+            ) {
+              p.birthCooldown = randRange(1.8, 3.2);
+              prt.birthCooldown = p.birthCooldown;
+              p._birthHuddle = { father: prt, timer: 3.5, closeTime: 0, cued: false };
+              prt._birthHuddlePartner = p;
+            }
+          }
+        }
+
+        // Pre-birth huddle: expecting parents walk right up next to each other and face each other until delivery
+        if (p._birthHuddle || p._birthHuddlePartner) {
+          const isMotherHuddle = Boolean(p._birthHuddle);
+          const mate = isMotherHuddle ? p._birthHuddle.father : p._birthHuddlePartner;
+          if (!mate || !mate.alive || p.partner !== mate || (!isMotherHuddle && (!mate._birthHuddle || mate._birthHuddle.father !== p))) {
+            if (isMotherHuddle && mate && mate._birthHuddlePartner === p) mate._birthHuddlePartner = null;
+            if (isMotherHuddle) p._birthHuddle = null;
+            else p._birthHuddlePartner = null;
+          } else {
+            const dx = mate.x - p.x;
+            const dz = mate.z - p.z;
+            const d = Math.hypot(dx, dz);
+            const touchD = (p.r + mate.r) * 0.60;
+            ax *= 0.03;
+            az *= 0.03;
+            if (d > touchD && d > 0.01) {
+              const ux = dx / d;
+              const uz = dz / d;
+              const pull = Math.min(160, (d - touchD) * 11.0 + 38);
+              ax += ux * pull;
+              az += uz * pull;
+              const perp = p.vx * (-uz) + p.vz * ux;
+              const perpDamp = Math.min(1, 7.5 * dt);
+              p.vx -= (-uz) * perp * perpDamp;
+              p.vz -= ux * perp * perpDamp;
+            } else {
+              p.vx *= 0.35;
+              p.vz *= 0.35;
+            }
+            if (isMotherHuddle) {
+              const h = p._birthHuddle;
+              h.timer -= dt;
+              let momErr = Math.atan2(dx, dz) - p.facing;
+              while (momErr > Math.PI) momErr -= Math.PI * 2;
+              while (momErr < -Math.PI) momErr += Math.PI * 2;
+              let dadErr = Math.atan2(-dx, -dz) - mate.facing;
+              while (dadErr > Math.PI) dadErr -= Math.PI * 2;
+              while (dadErr < -Math.PI) dadErr += Math.PI * 2;
+              if (d <= (p.r + mate.r) * 0.80 && Math.abs(momErr) < 0.38 && Math.abs(dadErr) < 0.38) {
+                h.closeTime = (h.closeTime || 0) + dt;
+              }
+              if (!h.cued) {
+                if (h.closeTime >= 0.85 || h.timer <= 0) {
+                  p._birthHuddle = null;
+                  mate._birthHuddlePartner = null;
+                  newBirths.push({ mother: p, father: mate });
+                }
+              } else if (h.timer < -3.0) {
+                p._birthHuddle = null;
+                mate._birthHuddlePartner = null;
+              }
+            }
+          }
+        }
+
+        // Integrate velocity & XZ position on the base plate
+        p.vx = (p.vx + ax * dt) * damp;
+        p.vz = (p.vz + az * dt) * damp;
+        const maxSpeed = p.age < 3 ? 28 : p.age < 15 ? 45 : p.age <= 65 ? 42 : clamp(42 - (p.age - 65) * 0.65, 24, 42);
+        const spd2 = p.vx * p.vx + p.vz * p.vz;
+        if (spd2 > maxSpeed * maxSpeed) {
+          const inv = maxSpeed / Math.sqrt(spd2);
+          p.vx *= inv;
+          p.vz *= inv;
+        }
+        const fx = Math.sin(p.facing);
+        const fz = Math.cos(p.facing);
+        const fwd = p.vx * fx + p.vz * fz;
+        if (fwd > 0 && !p._birthHuddle && !p._birthHuddlePartner) {
+          const latKeep = Math.max(0, 1 - 3.2 * dt);
+          const latX = p.vx - fwd * fx;
+          const latZ = p.vz - fwd * fz;
+          p.vx = fwd * fx + latX * latKeep;
+          p.vz = fwd * fz + latZ * latKeep;
+        }
+        p.prevX = p.x;
+        p.prevZ = p.z;
+        p.x += p.vx * dt;
+        p.z += p.vz * dt;
+
+        // Infant proximity leash during first ~2 years so crowd bumps don't carry newborns away from mom
+        if (p.age < 2.2 && p.primaryParent !== null && p.primaryParent.alive) {
+          const dx = p.primaryParent.x - p.x;
+          const dz = p.primaryParent.z - p.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > 484) {
+            const d = Math.sqrt(d2);
+            const pull = (d - 18) * 0.45;
+            p.x += (dx / d) * pull;
+            p.z += (dz / d) * pull;
+          }
+        }
+
+        // Soft plate-edge turnback
+        const margin = 24;
+        if (p.x < margin) {
+          p.x = margin;
+          p.vx = Math.abs(p.vx) + 10;
+        } else if (p.x > this.worldW - margin) {
+          p.x = this.worldW - margin;
+          p.vx = -Math.abs(p.vx) - 10;
+        }
+        if (p.z < margin) {
+          p.z = margin;
+          p.vz = Math.abs(p.vz) + 10;
+        } else if (p.z > this.worldD - margin) {
+          p.z = this.worldD - margin;
+          p.vz = -Math.abs(p.vz) - 10;
+        }
+
+        // Economy (city policy + progressive upkeep) & Health (lifespan resilience + elder frailty + partner care)
+        const adultWork = p.age >= 16 && p.age <= 72 ? 1.0 : 0.25;
+        const crowdFloor = p.religion === 3 ? 0.38 : 0.28;
+        const crowdPenalty = Math.max(crowdFloor, 1 - neighborCount * 0.022);
+        const relIncomeMult = p.religion === 1 ? 1.08 : 1.0;
+        let cityEconMult = 1.0;
+        let civicTax = 0;
+        if (bestSpot && inSpotRichness > 0.45) {
+          if (bestSpot.polBias <= 1) {
+            if (p.wealth < q25) cityEconMult = 1.18;
+            else if (p.wealth > q75) civicTax = 0.0025 * p.wealth * dt;
+          } else if (bestSpot.polBias >= 3 && p.wealth > q50) {
+            cityEconMult = 1.12;
+          }
+        }
+        const income = inSpotRichness * 7.4 * adultWork * crowdPenalty * relIncomeMult * cityEconMult * dt;
+        const progUpkeep = Math.max(0, p.wealth - 80) * 0.0032;
+        const upkeep = (1.25 + crowdPressure * 2.1 + progUpkeep) * dt + civicTax;
+        p.wealth = Math.max(0, p.wealth + income - upkeep);
+
+        // Dynamic political coalition realignment (spectrum inertia + conviction persuasion + softer waves)
+        if (doSocial && p.age >= 16 && p.politicsCooldown <= 0 && Math.random() < realignProb * 3) {
+          const isCrisis = shockType === "famine" || shockType === "plague";
+          const isBoom = shockType === "boom";
+          const loyalty = 0.70 + p.polStrength * 1.15 + (p.age > 35 ? 0.35 : 0);
+          const nbrDenom = localPolTotal > 0 ? localPolTotal : 1;
+          const prtPol = partner !== null && partner.alive ? partner.politics : -1;
+          const prtWeight = partner !== null && partner.alive ? 0.30 + partner.polStrength * 0.55 : 0;
+          const originBiasPol = p.originCityId >= 0 && spots[p.originCityId] ? spots[p.originCityId].polBias : -1;
+          const leapPenalty = isCrisis ? 0.18 : 0.42;
+
+          let bestC = p.politics;
+          let bestScore = -1e9;
+
+          for (let c = 0; c < 5; c++) {
+            const antiMonopoly =
+              -Math.max(0, globalPolShare[c] - 0.38) * 1.3 +
+              Math.max(0, 0.10 - globalPolShare[c]) * 2.6;
+            let s = (c === p.politics ? loyalty : -Math.abs(c - p.politics) * leapPenalty)
+              + (localPol[c] / nbrDenom) * 1.05
+              + this.polWave[c] * 0.42
+              + (bestSpot && bestSpot.polBias === c ? 0.35 : 0)
+              + (originBiasPol === c ? 0.16 : 0)
+              + (prtPol === c ? prtWeight : 0)
+              + antiMonopoly
+              + randRange(-0.42, 0.42);
+
+            if (c === 0) {
+              s += (p.wealth < q25 ? 0.90 : p.wealth < q50 ? 0.30 : -0.25) + (p.age < 32 ? 0.30 : 0) + (isCrisis ? 0.95 : 0);
+            } else if (c === 1) {
+              s += (p.age < 38 ? 0.45 : -0.1) + (p.wealth >= q25 && p.wealth <= q75 ? 0.30 : 0) + (p.religion === 4 || p.religion === 1 ? 0.30 : 0) + (isBoom ? 0.75 : 0);
+            } else if (c === 2) {
+              s += (p.wealth >= q25 && p.wealth <= q75 ? 0.55 : 0) + (p.health > 0.7 ? 0.25 : -0.2) + (isBoom ? 0.45 : 0) + (isCrisis ? -0.75 : 0);
+            } else if (c === 3) {
+              s += (p.wealth > q75 ? 0.95 : p.wealth > q50 ? 0.35 : -0.25) + (p.age > 34 ? 0.30 : 0) + (isBoom ? 0.75 : 0);
+            } else {
+              s += (p.age > 42 ? 0.50 : 0) + (p.religion !== 4 ? 0.45 : -0.45) + (isCrisis ? 0.85 : 0);
+            }
+
+            if (s > bestScore) {
+              bestScore = s;
+              bestC = c;
+            }
+          }
+
+          if (bestC !== p.politics) {
+            p.politics = bestC;
+            p.politicsCooldown = 6;
+            p.polShifts++;
+            p.polStrength = clamp(randRange(0.45, 0.88), 0.15, 1.0);
+            this._pushLog(p, `Year ${Math.floor(this.year)}: Joined ${COALITIONS[bestC].name}`, {
+              type: "politics",
+              badge: "Coalition",
+              text: `Joined ${COALITIONS[bestC].name}`,
+              color: COALITIONS[bestC].color
+            });
+            this._recordAction("politics", p.x, p.z, `${p.name} joined ${COALITIONS[bestC].name}`, p.id);
+            const polObj = COALITIONS[bestC];
+            this._emitChat("politics", p, this._eventChatLine("politics", { pol: polObj.name }), polObj.color, "▲", 3, 11.5);
+          }
+        }
+
+        const vit = clamp((p.lifespan - 70) / 32, 0, 1);
+        const resMult = 1.18 - vit * 0.36;
+        let healthDelta = (inSpotRichness * 0.052 - 0.008 - crowdPressure * 0.028) * dt;
+        if (p.wealth < 1.5) healthDelta -= 0.025 * dt;
+        else if (p.wealth > 25) healthDelta += 0.018 * dt;
+        if (hasCaregiver) healthDelta += 0.028 * dt;
+
+        // Rare natural seasonal illness flare-up in crowded zones
+        if (!plagueActive && p.infected <= 0 && p.immune <= 0 && neighborCount >= 7 && Math.random() < 0.00018 * resMult * dt) {
+          p.infected = randRange(3.5, 5.5);
+          this._pushLog(p, `Year ${Math.floor(this.year)}: Contracted seasonal illness`, {
+            type: "illness",
+            badge: "Illness",
+            text: "Contracted seasonal illness",
+            color: "#c9645b"
+          });
+          this._emitChat("illness", p, this._eventChatLine("illness"), "#f87171", "✚", 3, 11.0);
+        }
+
+        if (p.infected > 0) {
+          p.infected -= dt;
+          const ageVuln = (p.age > 65 || p.age < 4) ? 1.28 : 1.0;
+          healthDelta -= (0.11 - Math.min(0.05, p.wealth * 0.0012)) * ageVuln * resMult * dt;
+          if (p.infected <= 0) {
+            p.infected = 0;
+            p.immune = 25;
+            this._pushLog(p, `Year ${Math.floor(this.year)}: Recovered from illness`, {
+              type: "recovery",
+              badge: "Recovered",
+              text: "Recovered & gained immunity",
+              color: "#6ca887"
+            });
+            this._emitChat("recovery", p, this._eventChatLine("recovery"), "#4ade80", "✚", 3, 11.0);
+          }
+        }
+
+        const lifeRatio = p.age / Math.max(1, p.lifespan);
+        if (lifeRatio > 0.80) {
+          const overFrailty = (lifeRatio - 0.80) / 0.20;
+          healthDelta -= (0.045 + 0.14 * overFrailty) * resMult * dYears;
+        }
+        const maxVitalityCap = lifeRatio > 0.85 ? clamp(1.0 - (lifeRatio - 0.85) * 1.4, 0.55, 1.0) : 1.0;
+        p.health = clamp(p.health + healthDelta, 0, Math.max(p.health > maxVitalityCap ? p.health - 0.02 * dYears : 0, maxVitalityCap));
+
+        // Mortality check
+        let dies = p.health <= 0.02;
+        if (!dies && p.age > p.lifespan * 0.80) {
+          const over = (p.age - p.lifespan * 0.80) / (p.lifespan * 0.20);
+          if (Math.random() < (0.025 + 0.42 * over * over) * dYears) dies = true;
+        }
+        if (dies) {
+          deaths.push(p);
+        }
+      }
+
+      // Process births before collision resolution so one pass resolves both movement and newborn spacing
+      for (let i = 0; i < newBirths.length; i++) {
+        const { mother, father } = newBirths[i];
+        const mGift = Math.min(mother.wealth * 0.16, 12);
+        const fGift = Math.min(father.wealth * 0.16, 12);
+        mother.wealth = Math.max(0, mother.wealth - mGift);
+        father.wealth = Math.max(0, father.wealth - fGift);
+
+        let nearSpot = null;
+        if (spotCount > 0) nearSpot = this._nearestSpotInfo(mother.x, mother.z);
+        const fallbackSpot = nearSpot || (spotCount > 0 ? spots[0] : null);
+
+        let childPol = Math.random() < 0.5 ? mother.politics : father.politics;
+        if (Math.random() < 0.16) {
+          childPol = Math.random() < 0.35 ? this.activePolEra : clamp(childPol + (Math.random() < 0.5 ? -1 : 1), 0, COALITIONS.length - 1);
+        }
+
+        let childRel = Math.random() < 0.5 ? mother.religion : father.religion;
+        if (Math.random() < 0.16 && fallbackSpot) {
+          const secWeight = shockType === "boom" ? 0.38 : (shockType === "famine" || shockType === "plague") ? 0.14 : 0.30;
+          const r = Math.random();
+          if (r < 0.40) {
+            childRel = globalRelShare[this.activeFaithEra] < 0.38 ? this.activeFaithEra : fallbackSpot.faithBias;
+          } else if (r < 0.40 + secWeight) {
+            childRel = 4;
+          } else {
+            childRel = fallbackSpot.faithBias;
+          }
+        }
+
+        mother._birthHuddle = null;
+        father._birthHuddlePartner = null;
+        const bAng = randRange(0, Math.PI * 2);
+        const mx = (mother.x + father.x) * 0.5;
+        const mz = (mother.z + father.z) * 0.5;
+        const child = this._spawnPerson({
+          x: clamp(mx + Math.cos(bAng) * 11, 24, this.worldW - 24),
+          z: clamp(mz + Math.sin(bAng) * 11, 24, this.worldD - 24),
+          sex: Math.random() < 0.5 ? "F" : "M",
+          age: 0,
+          lifespan: clamp((mother.lifespan + father.lifespan) * 0.5 + randRange(-7, 7), 70, 102),
+          health: clamp((mother.health + father.health) * 0.5 + 0.1, 0.68, 1.0),
+          wealth: 5 + mGift + fGift,
+          politics: childPol,
+          religion: childRel,
+          polStrength: clamp((mother.polStrength + father.polStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
+          faithStrength: clamp((mother.faithStrength + father.faithStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
+          generation: Math.max(mother.generation, father.generation) + 1,
+          surname: Math.random() < 0.5 ? father.surname : mother.surname,
+          parentIds: [mother.id, father.id],
+          primaryParent: mother,
+          originCityId: nearSpot ? nearSpot.id : -1,
+          originName: nearSpot ? nearSpot.name : "Frontier",
+          logMsg: `Year ${Math.floor(this.year)}: Born to ${mother.name} & ${father.name}`
+        });
+
+        mother.childrenIds.push(child.id);
+        father.childrenIds.push(child.id);
+        this._pushLog(mother, `Year ${Math.floor(this.year)}: Child ${child.name} born`, {
+          type: "birth",
+          badge: "New Child",
+          text: `Had child ${child.name} with ${father.name}`,
+          color: "#6ea4b8"
+        });
+        this._pushLog(father, `Year ${Math.floor(this.year)}: Child ${child.name} born`, {
+          type: "birth",
+          badge: "New Child",
+          text: `Had child ${child.name} with ${mother.name}`,
+          color: "#6ea4b8"
+        });
+        this.totalBirths++;
+        this._emitFx("birth", child.x, 0, child.z, "#ffd86b", 44, child.id, {
+          sex: child.sex,
+          r: child.r || 4.0,
+          height: child.height || 10.0,
+          facing: child.facing || 0,
+          politics: child.politics,
+          religion: child.religion,
+          wealth: child.wealth,
+          age: 0,
+          health: 1.0
+        });
+        this._recordAction("birth", child.x, child.z, `Newborn ${child.name}`, child.id);
+        const cFirst = child.name.split(" ")[0];
+        this._emitChat("birth", mother, this._eventChatLine("birth", { child: cFirst }), "#fde047", "✦", 4, 13.0);
+      }
+
+      // Post-integration solid-body collision & elastic bounce resolution
+      this._resolveSolidCollisions(true, 5, true);
+
+      // Face-forward displacement EMA smoothing & zero-allocation ground trail ring buffer
+      const invDt = 1 / dt;
+      for (let i = 0; i < n; i++) {
+        const p = people[i];
+        const instVx = (p.x - p.prevX) * invDt;
+        const instVz = (p.z - p.prevZ) * invDt;
+        const instSpd2 = instVx * instVx + instVz * instVz;
+        const dot = instVx * p.dirX + instVz * p.dirZ;
+        const dirAlpha = Math.min(1, (dot < 0 && instSpd2 > 64 ? 15.0 : 9.0) * dt);
+        p.dirX += (instVx - p.dirX) * dirAlpha;
+        p.dirZ += (instVz - p.dirZ) * dirAlpha;
+
+        const dirSpd2 = p.dirX * p.dirX + p.dirZ * p.dirZ;
+        const huddleMate = p._birthHuddle ? p._birthHuddle.father : p._birthHuddlePartner || null;
+        if (huddleMate && huddleMate.alive) {
+          const hdx = huddleMate.x - p.x;
+          const hdz = huddleMate.z - p.z;
+          const hd2 = hdx * hdx + hdz * hdz;
+          if (hd2 > 1e-4) {
+            const targetFacing = Math.atan2(hdx, hdz);
+            let diff = targetFacing - p.facing;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const maxTurn = 18.0 * dt;
+            p.facing += clamp(diff, -maxTurn, maxTurn);
+            if (p.facing > Math.PI) p.facing -= Math.PI * 2;
+            else if (p.facing < -Math.PI) p.facing += Math.PI * 2;
+            const closeLimit = (p.r + huddleMate.r) * 0.80;
+            if (hd2 <= closeLimit * closeLimit) {
+              p.dirX *= 0.45;
+              p.dirZ *= 0.45;
+            }
+          }
+        } else if (dirSpd2 > 3.24) {
+          const targetFacing = Math.atan2(p.dirX, p.dirZ);
+          let diff = targetFacing - p.facing;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const maxTurn = (dirSpd2 > 36 ? 12.5 : 7.5) * dt;
+          p.facing += clamp(diff, -maxTurn, maxTurn);
+          if (p.facing > Math.PI) p.facing -= Math.PI * 2;
+          else if (p.facing < -Math.PI) p.facing += Math.PI * 2;
+        }
+
+        let recordTrail = p.trailCount === 0;
+        if (!recordTrail) {
+          const prevIdx = (p.trailHead + TRAIL_LEN - 1) % TRAIL_LEN;
+          const tdx = p.x - p.trailX[prevIdx];
+          const tdz = p.z - p.trailZ[prevIdx];
+          recordTrail = tdx * tdx + tdz * tdz > 28;
+        }
+        if (recordTrail) {
+          p.trailX[p.trailHead] = p.x;
+          p.trailZ[p.trailHead] = p.z;
+          p.trailHead = (p.trailHead + 1) % TRAIL_LEN;
+          if (p.trailCount < TRAIL_LEN) p.trailCount++;
+        }
+      }
+
+      // Process deaths & inheritance
+      if (deaths.length > 0) {
+        const deadSet = new Set(deaths.map((d) => d.id));
+        for (let i = 0; i < deaths.length; i++) {
+          const p = deaths[i];
+          p.alive = false;
+          p.health = 0;
+          p.deathYear = this.year;
+          this.totalDeaths++;
+          this._pushLog(p, `Year ${Math.floor(this.year)}: Passed away at age ${Math.floor(p.age)}`, {
+            type: "death",
+            badge: "Deceased",
+            text: `Passed away at age ${Math.floor(p.age)}`,
+            color: "#8b9bb4"
+          });
+          this._emitFx("death", p.x, 0, p.z, "#a8d5e5", 42, p.id, {
+            sex: p.sex,
+            r: p.r || 6.5,
+            height: p.height || 22,
+            facing: p.facing || 0,
+            politics: p.politics,
+            religion: p.religion,
+            wealth: p.wealth,
+            age: p.age,
+            health: 0.2
+          });
+          this._recordAction("death", p.x, p.z, `${p.name} passed away`, p.id);
+
+          let estate = p.wealth;
+          const partner = p.partner;
+          const pFirst = p.name.split(" ")[0];
+          if (estate > 0.5) {
+            const livingKids = p.childrenIds
+              .map((cid) => this.archive.get(cid))
+              .filter((c) => c && c.alive);
+
+            if (partner && partner.alive) {
+              const partnerShare = livingKids.length > 0 ? estate * 0.5 : estate;
+              partner.wealth += partnerShare;
+              estate -= partnerShare;
+              partner.partner = null;
+              partner.partnerId = null;
+              partner.widowed = true;
+              partner.bondCooldown = 1.5;
+              this._pushLog(partner, `Year ${Math.floor(this.year)}: Inherited ${partnerShare.toFixed(1)} from ${p.name}`, {
+                type: "inherit",
+                badge: "Inherited",
+                text: `Inherited ${partnerShare.toFixed(1)} cr from ${p.name}`,
+                color: "#d4a259"
+              });
+              if (livingKids.length === 0 && partnerShare >= 20 && Math.random() < 0.45) {
+                this._emitChat("inherit", partner, this._eventChatLine("inherit", { target: pFirst }), "#f59e0b", "◈", 3, 11.5);
+              } else {
+                this._emitChat("loss", partner, this._eventChatLine("loss", { target: pFirst }), "#94a3b8", "†", 4, 12.5);
+              }
+            }
+            if (livingKids.length > 0 && estate > 0.1) {
+              const each = estate / livingKids.length;
+              estate = 0;
+              for (let k = 0; k < livingKids.length; k++) {
+                livingKids[k].wealth += each;
+                this._pushLog(livingKids[k], `Year ${Math.floor(this.year)}: Inherited ${each.toFixed(1)} from ${p.name}`, {
+                  type: "inherit",
+                  badge: "Inherited",
+                  text: `Inherited ${each.toFixed(1)} cr from ${p.name}`,
+                  color: "#d4a259"
+                });
+              }
+              this._emitChat("inherit", livingKids[0], this._eventChatLine("inherit", { target: pFirst }), "#f59e0b", "◈", 3, 11.5);
+            }
+            if (estate > 0.5) {
+              this._distributeHeirlessEstate(p, estate);
+            }
+          } else if (partner) {
+            if (partner.alive) {
+              partner.widowed = true;
+              partner.bondCooldown = 1.5;
+              this._pushLog(partner, `Year ${Math.floor(this.year)}: Partner ${p.name} passed away`, {
+                type: "loss",
+                badge: "Loss",
+                text: `Partner ${p.name} passed away`,
+                color: "#8b9bb4"
+              });
+              this._emitChat("loss", partner, this._eventChatLine("loss", { target: pFirst }), "#94a3b8", "†", 4, 12.5);
+            }
+            partner.partner = null;
+            partner.partnerId = null;
+          }
+          p.partner = null;
+          p.wealth = 0;
+          p.trailCount = 0;
+        }
+        this.people = this.people.filter((p) => !deadSet.has(p.id));
+      }
+
+      // Rescue guard
+      if (this.people.length < 120 && Math.random() < 1.5 * dt) {
+        const spot = pick(this.hotspots);
+        this._spawnPerson({
+          x: clamp(spot.x + randRange(-80, 80), 40, this.worldW - 40),
+          z: clamp(spot.z + randRange(-80, 80), 40, this.worldD - 40),
+          sex: Math.random() < 0.5 ? "F" : "M",
+          age: randRange(20, 32),
+          lifespan: randRange(76, 94),
+          health: 0.9,
+          wealth: 15,
+          politics: (Math.random() * COALITIONS.length) | 0,
+          religion: (Math.random() * RELIGIONS.length) | 0,
+          generation: 1,
+          surname: pick(LAST_NAMES),
+          parentIds: [],
+          primaryParent: null,
+          logMsg: `Year ${Math.floor(this.year)}: Arrived as migrant`
+        });
+        this._resolveSolidCollisions(false, 6);
+      }
+
+      this._histAccum += dt;
+      if (this._histAccum >= 0.6) {
+        this._histAccum = 0;
+        this._recordHistory();
+      }
+    }
+
+    _recordHistory() {
+      const stats = this.getStats(true);
+      this.history.push({
+        year: this.year,
+        pop: stats.pop,
+        avgWealth: stats.avgWealth,
+        gini: stats.gini,
+        polCounts: stats.polCounts.slice(),
+        relCounts: stats.relCounts.slice()
+      });
+      if (this.history.length > 240) {
+        this.history.shift();
+      }
+    }
+
+    cueUpcomingEvent(kind, excludeId = null) {
+      const people = this.people;
+      const n = people.length;
+      if (n === 0) return null;
+      const start = (Math.random() * n) | 0;
+
+      if (kind === "births") {
+        let best = null;
+        let bestCooldown = Infinity;
+        for (let step = 0; step < Math.min(n, 450); step++) {
+          const p = people[(start + step) % n];
+          if (!p.alive || p.id === excludeId || p.sex !== "F" || !p.partner || !p.partner.alive) continue;
+          if (p.age < 18 || p.age > 47 || p.health <= 0.45) continue;
+          const prt = p.partner;
+          if (prt.age < 18 || prt.age > 56 || prt.health <= 0.40) continue;
+          const d2 = (prt.x - p.x) ** 2 + (prt.z - p.z) ** 2;
+          if (d2 > 110 * 110) continue;
+          if (p.birthCooldown < bestCooldown) {
+            bestCooldown = p.birthCooldown;
+            best = p;
+            if (p.birthCooldown <= 0.25) break;
+          }
+        }
+        if (best) {
+          best.birthCooldown = Math.max(best.birthCooldown, 1.2);
+          const prt = best.partner;
+          best._birthHuddle = { father: prt, timer: 6.5, closeTime: 0, cued: true };
+          prt._birthHuddlePartner = best;
+          return {
+            kind: "births",
+            personId: best.id,
+            partnerId: prt.id,
+            x: (best.x + prt.x) * 0.5,
+            z: (best.z + prt.z) * 0.5,
+            label: `Expecting · ${best.name} & ${prt.name}`,
+            pitch: 0.36,
+            distance: 255,
+            yawOffset: 0.28
+          };
+        }
+        return null;
+      }
+
+      if (kind === "souls") {
+        let best = null;
+        let bestScore = -1e9;
+        for (let step = 0; step < Math.min(n, 500); step++) {
+          const p = people[(start + step) % n];
+          if (!p.alive || p.id === excludeId) continue;
+          const sc = (p.age / Math.max(1, p.lifespan)) * 2.0 + (1 - p.health) * 2.5;
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = p;
+          }
+        }
+        if (best) {
+          return {
+            kind: "souls",
+            personId: best.id,
+            partnerId: null,
+            x: best.x,
+            z: best.z,
+            label: `Twilight · ${best.name}`,
+            pitch: 0.24,
+            distance: 265,
+            yawOffset: 0.32
+          };
+        }
+        return null;
+      }
+
+      if (kind === "bonds") {
+        const singles = [];
+        for (let step = 0; step < Math.min(n, 420); step++) {
+          const p = people[(start + step) % n];
+          if (!p.alive || p.id === excludeId || p.partner !== null || p.bondCooldown > 0) continue;
+          if (p.age < 18 || p.age > 56 || p.health <= 0.40) continue;
+          singles.push(p);
+        }
+        let bestA = null;
+        let bestB = null;
+        let bestD2 = 90 * 90;
+        for (let i = 0; i < singles.length; i++) {
+          const a = singles[i];
+          for (let j = i + 1; j < singles.length; j++) {
+            const b = singles[j];
+            if (a.sex === b.sex || this._isCloseKin(a, b)) continue;
+            const d2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              bestA = a;
+              bestB = b;
+            }
+          }
+        }
+        if (bestA && bestB) {
+          return {
+            kind: "bonds",
+            personId: bestA.id,
+            partnerId: bestB.id,
+            x: (bestA.x + bestB.x) * 0.5,
+            z: (bestA.z + bestB.z) * 0.5,
+            label: `Meeting · ${bestA.name} & ${bestB.name}`,
+            pitch: 0.38,
+            distance: 245,
+            yawOffset: 0.26
+          };
+        }
+        return null;
+      }
+
+      if (kind === "shifts") {
+        let pickAgent = null;
+        for (let step = 0; step < Math.min(n, 250); step++) {
+          const p = people[(start + step) % n];
+          if (!p.alive || p.id === excludeId || p.age < 15) continue;
+          pickAgent = p;
+          break;
+        }
+        if (pickAgent) {
+          const isFaith = Math.random() < 0.35;
+          let targetPol = pickAgent.politics;
+          let targetRel = pickAgent.religion;
+          if (isFaith) {
+            targetRel = this.activeFaithEra !== pickAgent.religion
+              ? this.activeFaithEra
+              : (pickAgent.religion + 1 + ((Math.random() * (RELIGIONS.length - 1)) | 0)) % RELIGIONS.length;
+          } else {
+            targetPol = this.activePolEra !== pickAgent.politics
+              ? this.activePolEra
+              : (pickAgent.politics + 1 + ((Math.random() * (COALITIONS.length - 1)) | 0)) % COALITIONS.length;
+          }
+          return {
+            kind: "shifts",
+            personId: pickAgent.id,
+            partnerId: null,
+            shiftType: isFaith ? "faith" : "politics",
+            targetPol,
+            targetRel,
+            x: pickAgent.x,
+            z: pickAgent.z,
+            label: `Turning point · ${pickAgent.name}`,
+            pitch: 0.40,
+            distance: 255,
+            yawOffset: 0.28
+          };
+        }
+        return null;
+      }
+
+      if (kind === "crisis") {
+        let best = null;
+        let bestScore = -1e9;
+        for (let step = 0; step < Math.min(n, 450); step++) {
+          const p = people[(start + step) % n];
+          if (!p.alive || p.id === excludeId) continue;
+          const sc = (p.infected > 0 ? 4.0 : 0) + (1 - p.health) * 2.5;
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = p;
+            if (p.infected > 0 && p.health < 0.35) break;
+          }
+        }
+        if (best) {
+          return {
+            kind: "crisis",
+            personId: best.id,
+            partnerId: null,
+            x: best.x,
+            z: best.z,
+            label: `Health watch · ${best.name}`,
+            pitch: 0.38,
+            distance: 260,
+            yawOffset: 0.28
+          };
+        }
+        return null;
+      }
+
+      return null;
+    }
+
+    getCuePosition(cue) {
+      if (!cue) return { x: this.worldW * 0.5, z: this.worldD * 0.5, valid: false };
+      const p = this.getPerson(cue.personId);
+      if (!p || !p.alive) return { x: cue.x, z: cue.z, valid: false };
+      if (cue.partnerId !== null && cue.partnerId !== undefined) {
+        const prt = this.getPerson(cue.partnerId);
+        if (!prt || !prt.alive) return { x: p.x, z: p.z, valid: false };
+        let ready = true;
+        if (cue.kind === "births") {
+          const dx = prt.x - p.x;
+          const dz = prt.z - p.z;
+          const d = Math.hypot(dx, dz);
+          let momErr = Math.atan2(dx, dz) - p.facing;
+          while (momErr > Math.PI) momErr -= Math.PI * 2;
+          while (momErr < -Math.PI) momErr += Math.PI * 2;
+          let dadErr = Math.atan2(-dx, -dz) - prt.facing;
+          while (dadErr > Math.PI) dadErr -= Math.PI * 2;
+          while (dadErr < -Math.PI) dadErr += Math.PI * 2;
+          ready = d <= (p.r + prt.r) * 0.80 && Math.abs(momErr) < 0.38 && Math.abs(dadErr) < 0.38;
+        }
+        return { x: (p.x + prt.x) * 0.5, z: (p.z + prt.z) * 0.5, valid: true, ready };
+      }
+      return { x: p.x, z: p.z, valid: true };
+    }
+
+    triggerCuedEvent(cue) {
+      if (!cue) return { triggered: false };
+      const spots = this.hotspots;
+      const spotCount = spots.length;
+      const shockType = this.shock ? this.shock.type : null;
+
+      if (cue.kind === "births") {
+        const mother = this.getPerson(cue.personId);
+        const father = this.getPerson(cue.partnerId);
+        if (!mother || !mother.alive || !father || !father.alive) {
+          return { triggered: false };
+        }
+        mother.birthCooldown = randRange(1.8, 3.2);
+        father.birthCooldown = mother.birthCooldown;
+        mother._birthHuddle = null;
+        father._birthHuddlePartner = null;
+        const dxPair = father.x - mother.x;
+        const dzPair = father.z - mother.z;
+        const dPair = Math.hypot(dxPair, dzPair);
+        const targetTouch = (mother.r + father.r) * 0.60;
+        let mx = (mother.x + father.x) * 0.5;
+        let mz = (mother.z + father.z) * 0.5;
+        if (dPair > (mother.r + father.r) * 0.80) {
+          const ang = dPair > 0.01 ? Math.atan2(dzPair, dxPair) : randRange(0, Math.PI * 2);
+          mother.x = clamp(mx - Math.cos(ang) * targetTouch * 0.5, 24, this.worldW - 24);
+          mother.z = clamp(mz - Math.sin(ang) * targetTouch * 0.5, 24, this.worldD - 24);
+          father.x = clamp(mx + Math.cos(ang) * targetTouch * 0.5, 24, this.worldW - 24);
+          father.z = clamp(mz + Math.sin(ang) * targetTouch * 0.5, 24, this.worldD - 24);
+          mx = (mother.x + father.x) * 0.5;
+          mz = (mother.z + father.z) * 0.5;
+        }
+        mother.facing = Math.atan2(father.x - mother.x, father.z - mother.z);
+        father.facing = Math.atan2(mother.x - father.x, mother.z - father.z);
+        const mGift = Math.min(mother.wealth * 0.16, 12);
+        const fGift = Math.min(father.wealth * 0.16, 12);
+        mother.wealth = Math.max(0, mother.wealth - mGift);
+        father.wealth = Math.max(0, father.wealth - fGift);
+
+        let childPol = Math.random() < 0.5 ? mother.politics : father.politics;
+        if (Math.random() < 0.16) {
+          childPol = Math.random() < 0.35 ? this.activePolEra : clamp(childPol + (Math.random() < 0.5 ? -1 : 1), 0, COALITIONS.length - 1);
+        }
+
+        let childRel = Math.random() < 0.5 ? mother.religion : father.religion;
+        if (Math.random() < 0.16 && spotCount > 0) {
+          let nearSpot = spots[0];
+          let nearD2 = Infinity;
+          for (let h = 0; h < spotCount; h++) {
+            const s = spots[h];
+            const d2 = (s.x - mother.x) ** 2 + (s.z - mother.z) ** 2;
+            if (d2 < nearD2) {
+              nearD2 = d2;
+              nearSpot = s;
+            }
+          }
+          const secWeight = shockType === "boom" ? 0.38 : (shockType === "famine" || shockType === "plague") ? 0.14 : 0.30;
+          const r = Math.random();
+          if (r < 0.40) {
+            childRel = this.activeFaithEra;
+          } else if (r < 0.40 + secWeight) {
+            childRel = 4;
+          } else {
+            childRel = nearSpot.faithBias;
+          }
+        }
+
+        const bAng = randRange(0, Math.PI * 2);
+        const cuedOriginSpot = spotCount > 0 ? this._nearestSpotInfo(mx, mz) : null;
+        const child = this._spawnPerson({
+          x: clamp(mx + Math.cos(bAng) * 11, 24, this.worldW - 24),
+          z: clamp(mz + Math.sin(bAng) * 11, 24, this.worldD - 24),
+          sex: Math.random() < 0.5 ? "F" : "M",
+          age: 0,
+          lifespan: clamp((mother.lifespan + father.lifespan) * 0.5 + randRange(-7, 7), 70, 102),
+          health: clamp((mother.health + father.health) * 0.5 + 0.1, 0.68, 1.0),
+          wealth: 5 + mGift + fGift,
+          politics: childPol,
+          religion: childRel,
+          polStrength: clamp((mother.polStrength + father.polStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
+          faithStrength: clamp((mother.faithStrength + father.faithStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
+          generation: Math.max(mother.generation, father.generation) + 1,
+          surname: Math.random() < 0.5 ? father.surname : mother.surname,
+          parentIds: [mother.id, father.id],
+          primaryParent: mother,
+          originCityId: cuedOriginSpot ? cuedOriginSpot.id : -1,
+          originName: cuedOriginSpot ? cuedOriginSpot.name : "Frontier",
+          logMsg: `Year ${Math.floor(this.year)}: Born to ${mother.name} & ${father.name}`
+        });
+
+        mother.childrenIds.push(child.id);
+        father.childrenIds.push(child.id);
+        this._pushLog(mother, `Year ${Math.floor(this.year)}: Child ${child.name} born`, {
+          type: "birth",
+          badge: "New Child",
+          text: `Had child ${child.name} with ${father.name}`,
+          color: "#6ea4b8"
+        });
+        this._pushLog(father, `Year ${Math.floor(this.year)}: Child ${child.name} born`, {
+          type: "birth",
+          badge: "New Child",
+          text: `Had child ${child.name} with ${mother.name}`,
+          color: "#6ea4b8"
+        });
+        this.totalBirths++;
+        this._emitFx("birth", child.x, 0, child.z, "#ffd86b", 44, child.id, {
+          sex: child.sex,
+          r: child.r || 4.0,
+          height: child.height || 10.0,
+          facing: child.facing || 0,
+          politics: child.politics,
+          religion: child.religion,
+          wealth: child.wealth,
+          age: 0,
+          health: 1.0
+        });
+        this._recordAction("birth", child.x, child.z, `Newborn ${child.name}`, child.id);
+        const cFirst = child.name.split(" ")[0];
+        this._emitChat("birth", mother, this._eventChatLine("birth", { child: cFirst }), "#fde047", "✦", 4, 13.0);
+        this._resolveSolidCollisions(true, 2, false);
+        return { triggered: true, x: child.x, z: child.z, label: `Newborn ${child.name}`, focusId: child.id };
+      }
+
+      if (cue.kind === "souls") {
+        const p = this.getPerson(cue.personId);
+        if (!p || !p.alive) return { triggered: false };
+        p.alive = false;
+        p.health = 0;
+        p.deathYear = this.year;
+        this.totalDeaths++;
+        this._pushLog(p, `Year ${Math.floor(this.year)}: Passed away at age ${Math.floor(p.age)}`, {
+          type: "death",
+          badge: "Deceased",
+          text: `Passed away at age ${Math.floor(p.age)}`,
+          color: "#8b9bb4"
+        });
+        this._emitFx("death", p.x, 0, p.z, "#a8d5e5", 42, p.id, {
+          sex: p.sex,
+          r: p.r || 6.5,
+          height: p.height || 22,
+          facing: p.facing || 0,
+          politics: p.politics,
+          religion: p.religion,
+          wealth: p.wealth,
+          age: p.age,
+          health: 0.2
+        });
+        this._recordAction("death", p.x, p.z, `${p.name} passed away`, p.id);
+
+        let estate = p.wealth;
+        const partner = p.partner;
+        const pFirst = p.name.split(" ")[0];
+        if (estate > 0.5) {
+          const livingKids = p.childrenIds
+            .map((cid) => this.archive.get(cid))
+            .filter((c) => c && c.alive);
+          if (partner && partner.alive) {
+            const partnerShare = livingKids.length > 0 ? estate * 0.5 : estate;
+            partner.wealth += partnerShare;
+            estate -= partnerShare;
+            partner.partner = null;
+            partner.partnerId = null;
+            partner.widowed = true;
+            partner.bondCooldown = 1.5;
+            this._pushLog(partner, `Year ${Math.floor(this.year)}: Inherited ${partnerShare.toFixed(1)} from ${p.name}`, {
+              type: "inherit",
+              badge: "Inherited",
+              text: `Inherited ${partnerShare.toFixed(1)} cr from ${p.name}`,
+              color: "#d4a259"
+            });
+            if (livingKids.length === 0 && partnerShare >= 20 && Math.random() < 0.45) {
+              this._emitChat("inherit", partner, this._eventChatLine("inherit", { target: pFirst }), "#f59e0b", "◈", 3, 11.5);
+            } else {
+              this._emitChat("loss", partner, this._eventChatLine("loss", { target: pFirst }), "#94a3b8", "†", 4, 12.5);
+            }
+          }
+          if (livingKids.length > 0 && estate > 0.1) {
+            const each = estate / livingKids.length;
+            estate = 0;
+            for (let k = 0; k < livingKids.length; k++) {
+              livingKids[k].wealth += each;
+              this._pushLog(livingKids[k], `Year ${Math.floor(this.year)}: Inherited ${each.toFixed(1)} from ${p.name}`, {
+                type: "inherit",
+                badge: "Inherited",
+                text: `Inherited ${each.toFixed(1)} cr from ${p.name}`,
+                color: "#d4a259"
+              });
+            }
+            this._emitChat("inherit", livingKids[0], this._eventChatLine("inherit", { target: pFirst }), "#f59e0b", "◈", 3, 11.5);
+          }
+          if (estate > 0.5) {
+            this._distributeHeirlessEstate(p, estate);
+          }
+        } else if (partner) {
+          if (partner.alive) {
+            partner.widowed = true;
+            partner.bondCooldown = 1.5;
+            this._pushLog(partner, `Year ${Math.floor(this.year)}: Partner ${p.name} passed away`, {
+              type: "loss",
+              badge: "Loss",
+              text: `Partner ${p.name} passed away`,
+              color: "#8b9bb4"
+            });
+            this._emitChat("loss", partner, this._eventChatLine("loss", { target: pFirst }), "#94a3b8", "†", 4, 12.5);
+          }
+          partner.partner = null;
+          partner.partnerId = null;
+        }
+        p.partner = null;
+        p.wealth = 0;
+        p.trailCount = 0;
+        const idx = this.people.indexOf(p);
+        if (idx >= 0) this.people.splice(idx, 1);
+        return { triggered: true, x: p.x, z: p.z, label: `${p.name} passed away`, focusId: p.id };
+      }
+
+      if (cue.kind === "bonds") {
+        const a = this.getPerson(cue.personId);
+        const b = this.getPerson(cue.partnerId);
+        if (!a || !a.alive || !b || !b.alive || a.partner !== null || b.partner !== null) {
+          return { triggered: false };
+        }
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        if (dist > 34) {
+          const midX = (a.x + b.x) * 0.5;
+          const midZ = (a.z + b.z) * 0.5;
+          a.x = clamp(midX - (dx / dist) * 13, 24, this.worldW - 24);
+          a.z = clamp(midZ - (dz / dist) * 13, 24, this.worldD - 24);
+          b.x = clamp(midX + (dx / dist) * 13, 24, this.worldW - 24);
+          b.z = clamp(midZ + (dz / dist) * 13, 24, this.worldD - 24);
+        }
+        a.partnerId = b.id;
+        a.partner = b;
+        a.widowed = false;
+        b.partnerId = a.id;
+        b.partner = a;
+        b.widowed = false;
+        this._pushLog(a, `Year ${Math.floor(this.year)}: Bonded with ${b.name}`, {
+          type: "bond",
+          badge: "Bonded",
+          text: `Bonded with ${b.name}`,
+          color: "#d4a259"
+        });
+        this._pushLog(b, `Year ${Math.floor(this.year)}: Bonded with ${a.name}`, {
+          type: "bond",
+          badge: "Bonded",
+          text: `Bonded with ${a.name}`,
+          color: "#d4a259"
+        });
+        const mx = (a.x + b.x) * 0.5;
+        const mz = (a.z + b.z) * 0.5;
+        this._emitFx("pair", mx, 0, mz, "#d4a259", 36, a.id);
+        this._recordAction("bond", mx, mz, `${a.name} & ${b.name} bonded`, a.id);
+        this._emitChat("bond", a, this._eventChatLine("bond", { target: b.name.split(" ")[0] }), "#f4b860", "♥", 4, 12.5, b.id);
+        return { triggered: true, x: mx, z: mz, label: `${a.name} & ${b.name} bonded`, focusId: a.id };
+      }
+
+      if (cue.kind === "shifts") {
+        const p = this.getPerson(cue.personId);
+        if (!p || !p.alive) return { triggered: false };
+        if (cue.shiftType === "faith") {
+          p.religion = cue.targetRel;
+          p.religionCooldown = 28;
+          p.conversions++;
+          p.faithStrength = clamp(randRange(0.68, 0.96), 0.15, 1.0);
+          const fname = RELIGIONS[p.religion].name;
+          const fcol = RELIGIONS[p.religion].color;
+          this._pushLog(p, `Year ${Math.floor(this.year)}: Embraced ${fname}`, {
+            type: "faith",
+            badge: "Converted",
+            text: `Adopted ${fname} faith`,
+            color: fcol
+          });
+          this._emitFx("convert", p.x, 0, p.z, fcol, 38, p.id);
+          this._recordAction("faith", p.x, p.z, `${p.name} adopted ${fname}`, p.id);
+          this._emitChat("faith", p, this._eventChatLine("faith", { faith: fname }), fcol, "✧", 3, 11.5);
+          return { triggered: true, x: p.x, z: p.z, label: `${p.name} adopted ${fname}`, focusId: p.id };
+        }
+        p.politics = cue.targetPol;
+        p.politicsCooldown = 1.6;
+        p.polShifts++;
+        p.polStrength = clamp(randRange(0.45, 0.88), 0.15, 1.0);
+        const pname = COALITIONS[p.politics].name;
+        const pcol = COALITIONS[p.politics].color;
+        this._pushLog(p, `Year ${Math.floor(this.year)}: Joined ${pname}`, {
+          type: "politics",
+          badge: "Realigned",
+          text: `Aligned with ${pname}`,
+          color: pcol
+        });
+        this._emitFx("shift", p.x, 0, p.z, pcol, 38, p.id);
+        this._recordAction("politics", p.x, p.z, `${p.name} joined ${pname}`, p.id);
+        this._emitChat("politics", p, this._eventChatLine("politics", { pol: pname }), pcol, "▲", 3, 11.5);
+        return { triggered: true, x: p.x, z: p.z, label: `${p.name} joined ${pname}`, focusId: p.id };
+      }
+
+      if (cue.kind === "crisis") {
+        const p = this.getPerson(cue.personId);
+        if (!p || !p.alive) return { triggered: false };
+        p.health = Math.min(p.health, 0.18);
+        p.infected = Math.max(p.infected, 3.0);
+        this._pushLog(p, `Year ${Math.floor(this.year)}: Fell critically ill`, {
+          type: "illness",
+          badge: "Illness",
+          text: "Health dropped to critical level",
+          color: "#c9645b"
+        });
+        this._emitFx("illness", p.x, 0, p.z, "#d95c54", 44, p.id);
+        this._recordAction("illness", p.x, p.z, `Outbreak · ${p.name}`, p.id);
+        this._emitChat("outbreak", p, this._eventChatLine("outbreak"), "#fb7185", "!", 4, 12.0);
+        return { triggered: true, x: p.x, z: p.z, label: `Outbreak · ${p.name}`, focusId: p.id };
+      }
+
+      return { triggered: false };
+    }
+
+    getActionFocus(kind = "director", excludeKind = null, directorBeat = 0) {
+      const specs = {
+        births: { fxTypes: ["birth"], actTypes: ["birth"], pitch: 0.34, distance: 310, yawOffset: 0.28 },
+        bonds: { fxTypes: ["pair"], actTypes: ["bond"], pitch: 0.33, distance: 290, yawOffset: -0.26 },
+        souls: { fxTypes: ["death"], actTypes: ["death"], pitch: 0.22, distance: 340, yawOffset: 0.24 },
+        crisis: { fxTypes: [], actTypes: ["illness", "death"], pitch: 0.44, distance: 490, yawOffset: 0.30 },
+        shifts: { fxTypes: [], actTypes: ["politics", "faith"], pitch: 0.48, distance: 560, yawOffset: -0.25 }
+      };
+
+      const pickForKind = (k) => {
+        if (k === "atlas") {
+          return {
+            kind: "atlas",
+            x: this.worldW * 0.5,
+            z: this.worldD * 0.5,
+            label: "Atlas plate overview",
+            pitch: 0.62,
+            distance: Math.max(2200, Math.hypot(this.worldW, this.worldD) * 0.68),
+            yawOffset: 0.42,
+            personId: null,
+            fresh: true
+          };
+        }
+        if (k === "zenith") {
+          return {
+            kind: "zenith",
+            x: this.worldW * 0.5,
+            z: this.worldD * 0.5,
+            label: "Zenith heatmap view",
+            pitch: 1.40,
+            distance: Math.max(2450, Math.hypot(this.worldW, this.worldD) * 0.72),
+            yawOffset: 0.25,
+            personId: null,
+            fresh: true
+          };
+        }
+        if (k === "horizon") {
+          const spot = this.hotspots[(this._tickCount + directorBeat) % Math.max(1, this.hotspots.length)] || { x: this.worldW * 0.5, z: this.worldD * 0.5, name: "Plaza" };
+          return {
+            kind: "horizon",
+            x: spot.x,
+            z: spot.z,
+            label: `Skyline over ${spot.name}`,
+            pitch: 0.23,
+            distance: 1320,
+            yawOffset: 0.38,
+            personId: null,
+            fresh: true
+          };
+        }
+
+        const sp = specs[k] || specs.births;
+        let bestFx = null;
+        for (let i = this.fx.length - 1; i >= 0; i--) {
+          const f = this.fx[i];
+          if (sp.fxTypes.includes(f.type) && f.age < f.duration * 0.78) {
+            bestFx = f;
+            break;
+          }
+        }
+        if (bestFx) {
+          const actMatch = this.recentActions.find((a) => a.personId === bestFx.personId && sp.actTypes.includes(a.type));
+          const defLabel = k === "births" ? "Joyful birth" : k === "bonds" ? "Couple bonding" : "Soul ascending";
+          return {
+            kind: k,
+            x: bestFx.x,
+            z: bestFx.z,
+            label: actMatch ? actMatch.label : defLabel,
+            pitch: sp.pitch,
+            distance: sp.distance,
+            yawOffset: sp.yawOffset,
+            personId: bestFx.personId || null,
+            fresh: true
+          };
+        }
+
+        for (let i = this.recentActions.length - 1; i >= 0; i--) {
+          const a = this.recentActions[i];
+          if (sp.actTypes.includes(a.type)) {
+            return {
+              kind: k,
+              x: a.x,
+              z: a.z,
+              label: a.label,
+              pitch: sp.pitch,
+              distance: sp.distance,
+              yawOffset: sp.yawOffset,
+              personId: a.personId || null,
+              fresh: this.year - a.year < 0.8
+            };
+          }
+        }
+
+        const people = this.people;
+        const n = people.length;
+        if (k === "crisis" && n > 0) {
+          let sx = 0, sz = 0, cnt = 0;
+          for (let i = 0; i < n; i += 2) {
+            const p = people[i];
+            if (p.infected > 0 || p.health < 0.30) {
+              sx += p.x; sz += p.z; cnt++;
+              if (cnt >= 16) break;
+            }
+          }
+          if (cnt > 0) {
+            return {
+              kind: k,
+              x: sx / cnt,
+              z: sz / cnt,
+              label: "Critical health cluster",
+              pitch: sp.pitch,
+              distance: sp.distance,
+              yawOffset: sp.yawOffset,
+              personId: null,
+              fresh: true
+            };
+          }
+        } else if (k === "bonds" && n > 0) {
+          for (let i = (this._tickCount * 17) % n, step = 0; step < Math.min(n, 240); step++) {
+            const p = people[(i + step) % n];
+            if (p.partner && p.partner.alive) {
+              return {
+                kind: k,
+                x: (p.x + p.partner.x) * 0.5,
+                z: (p.z + p.partner.z) * 0.5,
+                label: `${p.name} & ${p.partner.name}`,
+                pitch: sp.pitch,
+                distance: sp.distance,
+                yawOffset: sp.yawOffset,
+                personId: p.id,
+                fresh: false
+              };
+            }
+          }
+        } else if (k === "births" && n > 0) {
+          let youngest = people[0];
+          for (let i = 1; i < n; i += 3) {
+            if (people[i].age < youngest.age) youngest = people[i];
+          }
+          return {
+            kind: k,
+            x: youngest.x,
+            z: youngest.z,
+            label: `${youngest.name} (Age ${Math.floor(youngest.age)})`,
+            pitch: sp.pitch,
+            distance: sp.distance,
+            yawOffset: sp.yawOffset,
+            personId: youngest.id,
+            fresh: false
+          };
+        } else if (k === "souls" && n > 0) {
+          let frail = people[0];
+          for (let i = 1; i < n; i += 3) {
+            if (people[i].health < frail.health) frail = people[i];
+          }
+          return {
+            kind: k,
+            x: frail.x,
+            z: frail.z,
+            label: `Elder twilight (${frail.name})`,
+            pitch: sp.pitch,
+            distance: sp.distance,
+            yawOffset: sp.yawOffset,
+            personId: frail.id,
+            fresh: false
+          };
+        }
+
+        const spot = this.hotspots[(this._tickCount + k.length) % Math.max(1, this.hotspots.length)] || { x: this.worldW * 0.5, z: this.worldD * 0.5, name: "Plaza" };
+        const fallbackLbl = k === "shifts" ? `Coalition & faith hub (${spot.name})` : `${spot.name} activity`;
+        return {
+          kind: k,
+          x: spot.x,
+          z: spot.z,
+          label: fallbackLbl,
+          pitch: sp.pitch,
+          distance: sp.distance,
+          yawOffset: sp.yawOffset,
+          personId: null,
+          fresh: false
+        };
+      };
+
+      if (kind !== "director") {
+        return pickForKind(kind);
+      }
+
+      // Scenic breather every 5th documentary beat
+      if (directorBeat > 0 && directorBeat % 5 === 0) {
+        const scenic = ["horizon", "atlas", "zenith"][((directorBeat / 5) | 0) % 3];
+        if (scenic !== excludeKind) return pickForKind(scenic);
+      }
+
+      // Score live plate activity + shock urgency to pick where the action is happening
+      let liveBirths = 0, liveDeaths = 0, livePairs = 0;
+      for (let i = 0; i < this.fx.length; i++) {
+        const f = this.fx[i];
+        if (f.age >= f.duration * 0.78) continue;
+        if (f.type === "birth") liveBirths++;
+        else if (f.type === "death") liveDeaths++;
+        else if (f.type === "pair") livePairs++;
+      }
+
+      const shockType = this.shock ? this.shock.type : null;
+      const candidates = ["births", "souls", "bonds", "crisis", "shifts"];
+      let bestPick = null;
+      let bestScore = -1e9;
+      for (let i = 0; i < candidates.length; i++) {
+        const ck = candidates[i];
+        const pickRes = pickForKind(ck);
+        let sc = (pickRes.fresh ? 8 : 1) + (ck === excludeKind ? -14 : 0) + Math.random() * 1.6;
+        if (ck === "births") sc += Math.min(4, liveBirths) * 1.4 + (shockType === "boom" ? 5 : 0);
+        if (ck === "souls") sc += Math.min(4, liveDeaths) * 1.4 + (shockType === "plague" || shockType === "famine" ? 4.5 : 0);
+        if (ck === "bonds") sc += Math.min(4, livePairs) * 1.6 + (shockType === "boom" ? 3 : 0);
+        if (ck === "crisis") sc += shockType === "plague" || shockType === "famine" ? 6 : 0;
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestPick = pickRes;
+        }
+      }
+      return bestPick || pickForKind("births");
+    }
+
+    getStats(skipHistory = false) {
+      const n = this.people.length;
+      const numPol = COALITIONS.length;
+      const numRel = RELIGIONS.length;
+      const polCounts = new Array(numPol).fill(0);
+      const relCounts = new Array(numRel).fill(0);
+      const polRelMatrix = new Array(numPol * numRel).fill(0);
+      const wealths = new Array(n);
+      let wealthSum = 0;
+      let ageSum = 0;
+
+      for (let i = 0; i < n; i++) {
+        const p = this.people[i];
+        wealths[i] = p.wealth;
+        wealthSum += p.wealth;
+        ageSum += p.age;
+        polCounts[p.politics]++;
+        relCounts[p.religion]++;
+        polRelMatrix[p.politics * numRel + p.religion]++;
+      }
+
+      let bestPolId = 0;
+      for (let c = 1; c < numPol; c++) {
+        if (polCounts[c] > polCounts[bestPolId]) bestPolId = c;
+      }
+      const leadingPol = {
+        id: bestPolId,
+        name: COALITIONS[bestPolId].name,
+        pct: n > 0 ? Math.round((polCounts[bestPolId] / n) * 100) : 0
+      };
+
+      let bestBlocIdx = 0;
+      for (let k = 1; k < polRelMatrix.length; k++) {
+        if (polRelMatrix[k] > polRelMatrix[bestBlocIdx]) bestBlocIdx = k;
+      }
+      const leadingBloc = {
+        polId: (bestBlocIdx / numRel) | 0,
+        relId: bestBlocIdx % numRel,
+        count: polRelMatrix[bestBlocIdx],
+        pct: n > 0 ? Math.round((polRelMatrix[bestBlocIdx] / n) * 100) : 0
+      };
+
+      let gini = 0;
+      if (n > 1 && wealthSum > 0) {
+        wealths.sort((a, b) => a - b);
+        let weightedSum = 0;
+        for (let i = 0; i < n; i++) {
+          weightedSum += (2 * (i + 1) - n - 1) * wealths[i];
+        }
+        gini = clamp(weightedSum / (n * wealthSum), 0, 1);
+      }
+
+      return {
+        pop: n,
+        year: this.year,
+        births: this.totalBirths,
+        deaths: this.totalDeaths,
+        maxGen: this.maxGen,
+        avgWealth: n > 0 ? wealthSum / n : 0,
+        avgAge: n > 0 ? ageSum / n : 0,
+        gini,
+        polCounts,
+        leadingPol,
+        relCounts,
+        polRelMatrix,
+        leadingBloc,
+        shock: this.shock ? { ...this.shock } : null,
+        chatCounts: this.chatCounts ? { ...this.chatCounts } : {},
+        chatTotal: this.chatTotal || 0,
+        ambientChatCounts: this.ambientChatCounts ? { ...this.ambientChatCounts } : {},
+        ambientChatTotal: this.ambientChatTotal || 0,
+        history: skipHistory ? null : this.history
+      };
+    }
+  }
+
+  globalScope.SocietySim = SocietySim;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = SocietySim;
+  }
+})(typeof window !== "undefined" ? window : globalThis);

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bioluminescent Society Simulation</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23fbbf24'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="sim-canvas"></canvas>
+  <canvas id="label-canvas"></canvas>
+  <svg id="follow-connector" class="follow-connector hidden" aria-hidden="true">
+    <g id="kin-connectors"></g>
+    <path id="follow-connector-line" class="fc-line" d="" />
+    <circle id="follow-connector-dot" class="fc-dot" r="2.5" cx="0" cy="0" />
+    <circle id="follow-connector-tip" class="fc-tip" r="2.2" cx="0" cy="0" />
+  </svg>
+  <div id="kin-labels" class="kin-labels hidden"></div>
+  <div id="follow-tooltip" class="follow-tooltip hidden" aria-live="polite"></div>
+
+  <!-- Bottom-Left Color Lens Pull-Down Pill -->
+  <div id="lens-dock" class="lens-dock">
+    <div id="lens-menu" class="lens-menu hidden" role="menu" aria-label="Color Lens selector">
+      <div class="lens-menu-head">
+        <span>Color Lens</span>
+        <span class="sec-meta">Keys 1–5</span>
+      </div>
+      <div class="lens-menu-list" id="lens-group">
+        <button type="button" class="lens-option active" data-lens="politics" role="menuitemradio" aria-checked="true">
+          <span class="lens-opt-left"><span class="lens-swatch swatch-politics"></span><span>Politics</span></span>
+          <span class="hud-pill-key">1</span>
+        </button>
+        <button type="button" class="lens-option" data-lens="religion" role="menuitemradio" aria-checked="false">
+          <span class="lens-opt-left"><span class="lens-swatch swatch-religion"></span><span>Religion</span></span>
+          <span class="hud-pill-key">2</span>
+        </button>
+        <button type="button" class="lens-option" data-lens="wealth" role="menuitemradio" aria-checked="false">
+          <span class="lens-opt-left"><span class="lens-swatch swatch-wealth"></span><span>Wealth</span></span>
+          <span class="hud-pill-key">3</span>
+        </button>
+        <button type="button" class="lens-option" data-lens="age" role="menuitemradio" aria-checked="false">
+          <span class="lens-opt-left"><span class="lens-swatch swatch-age"></span><span>Age</span></span>
+          <span class="hud-pill-key">4</span>
+        </button>
+        <button type="button" class="lens-option" data-lens="health" role="menuitemradio" aria-checked="false">
+          <span class="lens-opt-left"><span class="lens-swatch swatch-health"></span><span>Health</span></span>
+          <span class="hud-pill-key">5</span>
+        </button>
+      </div>
+      <div id="lens-legend" class="studio-legend" aria-live="polite"></div>
+    </div>
+    <button id="lens-pill-btn" type="button" class="lens-pill-btn" aria-haspopup="true" aria-expanded="false" aria-controls="lens-menu">
+      <span id="lens-pill-swatch" class="lens-swatch swatch-politics"></span>
+      <span class="lens-pill-prefix">Lens</span>
+      <span id="lens-pill-value" class="lens-pill-value">Politics</span>
+      <span class="lens-pill-caret" aria-hidden="true">&#9662;</span>
+    </button>
+  </div>
+
+  <!-- Bottom-Right Guided Demo Pill -->
+  <div id="demo-dock" class="demo-dock">
+    <div id="demo-invite-tip" class="demo-invite-tip hidden" role="button" tabindex="0">Press for a quick demo</div>
+    <button id="demo-pill-btn" type="button" class="lens-pill-btn demo-pill-btn" data-tip="Play guided UI tour">
+      <span id="demo-pill-icon" class="demo-pill-icon" aria-hidden="true">&#9654;</span>
+      <span id="demo-pill-label">Demo</span>
+    </button>
+  </div>
+
+  <!-- Animated Virtual Pointer for Demo Mode -->
+  <div id="demo-cursor" class="demo-cursor hidden" aria-hidden="true">
+    <svg viewBox="0 0 36 36" width="42" height="42" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M13.6 3.2C15.1 3.2 16.2 4.4 16.2 6.0V14.2C16.9 13.7 17.7 13.4 18.6 13.4C20.2 13.4 21.4 14.4 21.7 15.8C22.4 15.3 23.2 15.0 24.1 15.0C25.7 15.0 26.9 16.1 27.1 17.6C27.7 17.3 28.4 17.1 29.1 17.1C30.8 17.1 32.2 18.5 32.2 20.3V24.6C32.2 29.5 28.2 33.2 23.2 33.2H18.4C14.8 33.2 11.7 31.3 9.9 28.2L5.5 20.7C4.7 19.3 5.1 17.5 6.4 16.6C7.8 15.7 9.6 16.1 10.5 17.5L11.2 18.6V6.0C11.2 4.4 12.1 3.2 13.6 3.2Z" fill="#ffffff" stroke="#0f172a" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M16.2 14.2V19.2M21.7 15.8V19.8M27.1 17.6V20.8" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+    <span id="demo-cursor-ripple" class="demo-cursor-ripple"></span>
+  </div>
+
+  <!-- Live Guided Demo Step Caption -->
+  <div id="demo-caption" class="demo-caption hidden" role="status" aria-live="polite">
+    <span class="demo-cap-badge">DEMO</span>
+    <span id="demo-caption-text" class="demo-cap-text"></span>
+  </div>
+
+  <!-- Slim Bottom-Center Controls & Shocks Dock -->
+  <div class="glass-bar bottom-dock">
+    <div class="bar-group">
+      <button id="btn-speed" type="button" class="pill-btn speed-cycle-btn" data-tip="Cycle simulation speed (0.5×, 1×, 2×, 4×)">1&times;</button>
+      <button id="btn-cam-preset" type="button" class="pill-btn cam-preset-pill" data-tip="Cycle camera preset (C)">Cam: Director</button>
+    </div>
+    <div class="bar-divider"></div>
+    <div class="bar-group shock-dropdown" id="shock-dropdown">
+      <div id="shock-menu" class="shock-menu hidden" role="menu" aria-label="World Shock triggers">
+        <button id="shock-boom" type="button" class="pill-btn shock-boom" role="menuitem">Boom</button>
+        <button id="shock-famine" type="button" class="pill-btn shock-famine" role="menuitem">Famine</button>
+        <button id="shock-plague" type="button" class="pill-btn shock-plague" role="menuitem">Plague</button>
+      </div>
+      <button id="shock-pill-btn" type="button" class="pill-btn shock-trigger-btn" aria-haspopup="true" aria-expanded="false" aria-controls="shock-menu" data-tip="Trigger a world shock">
+        <span>Shock</span>
+        <span class="shock-caret" aria-hidden="true">&#9652;</span>
+      </button>
+      <span id="shock-status" class="shock-badge" style="display:none;"></span>
+    </div>
+    <div class="bar-divider"></div>
+    <div class="bar-group">
+      <button id="btn-voices" type="button" class="pill-btn voices-pill-btn active" aria-pressed="true" data-tip="Read nearby citizen conversations aloud (V)">
+        <svg class="voices-icon-on" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+          <path d="M2.5 6H5.2L8.6 3.2V12.8L5.2 10H2.5V6Z" fill="currentColor"/>
+          <path d="M10.8 5.4C11.7 6.1 12.2 7.0 12.2 8C12.2 9.0 11.7 9.9 10.8 10.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M12.7 3.7C14.0 4.8 14.7 6.3 14.7 8C14.7 9.7 14.0 11.2 12.7 12.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <svg class="voices-icon-off" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+          <path d="M2.5 6H5.2L8.6 3.2V12.8L5.2 10H2.5V6Z" fill="currentColor" opacity="0.55"/>
+          <path d="M10.8 5.6L14.4 10.4M14.4 5.6L10.8 10.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span id="voices-pill-label">Voices</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsed HUD Mini-Pill -->
+  <button id="hud-pill" type="button" class="hud-pill" data-tip="Open telemetry & stats (H)" aria-label="Expand Society Panel">
+    <span class="live-dot"></span>
+    <span id="hud-pill-text">3,000 &middot; Yr 0</span>
+    <span class="hud-pill-sep" aria-hidden="true"></span>
+    <span class="hud-pill-cta">Stats</span>
+    <svg class="hud-pill-chev" viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+      <path d="M2 9.5V6.5M6 9.5V3.5M10 9.5V5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+  </button>
+
+  <!-- Unified Right Studio Panel -->
+  <aside id="sidebar" class="studio-panel hidden">
+    <div class="studio-header">
+      <div class="studio-title-wrap">
+        <span class="live-dot"></span>
+        <span class="studio-title">Society</span>
+      </div>
+      <div class="studio-head-right">
+        <span id="fps-badge" class="fps-badge">-- FPS</span>
+        <button id="sidebar-toggle" type="button" class="collapse-btn" data-tip="Collapse panel (H)" aria-expanded="false">&mdash;</button>
+      </div>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi-cell">
+        <span class="kpi-label">Pop</span>
+        <span id="kpi-pop" class="kpi-val">3,000</span>
+      </div>
+      <div class="kpi-cell">
+        <span class="kpi-label">Year</span>
+        <span id="kpi-year" class="kpi-val">0</span>
+      </div>
+      <div class="kpi-cell">
+        <span class="kpi-label">Gen</span>
+        <span id="kpi-gen" class="kpi-val">1</span>
+      </div>
+      <div class="kpi-cell">
+        <span class="kpi-label">Gini</span>
+        <span id="kpi-gini" class="kpi-val">0.00</span>
+      </div>
+    </div>
+
+    <div class="studio-tabs" role="tablist">
+      <button type="button" class="studio-tab active" data-studio-tab="stats" role="tab" aria-selected="true">Stats</button>
+      <button type="button" class="studio-tab" data-studio-tab="chats" role="tab" aria-selected="false">Chats <span id="chat-tab-count" class="tab-pill">0</span></button>
+      <button type="button" class="studio-tab" data-studio-tab="view" role="tab" aria-selected="false">View</button>
+    </div>
+
+    <div class="studio-body">
+      <div id="tab-panel-stats" class="studio-pane active">
+        <div class="hud-section">
+          <div class="sec-head">
+            <span>Population</span>
+            <span id="chart-pop-meta" class="sec-meta">&uarr;0 &darr;0</span>
+          </div>
+          <canvas id="chart-pop" class="mini-chart" width="508" height="248"></canvas>
+          <div id="chart-pop-legend" class="chart-pop-legend hidden"></div>
+        </div>
+
+        <div class="hud-section hud-section-last">
+          <div class="sec-head">
+            <span>Coalition &times; Faith</span>
+            <span id="matrix-meta" class="sec-meta">&mdash;</span>
+          </div>
+          <div id="demo-matrix" class="demo-matrix" aria-label="Coalition by Faith distribution matrix"></div>
+          <div class="mx-key">
+            <span>Bright = max gain since start</span>
+            <span><i class="mx-k-up"></i>Up <i class="mx-k-dn"></i>Down</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-panel-chats" class="studio-pane">
+        <div class="chat-summary-strip">
+          <div class="chat-sum-cell">
+            <span class="chat-sum-label">Total</span>
+            <span id="chat-sum-total" class="chat-sum-val">0</span>
+          </div>
+          <div class="chat-sum-cell">
+            <span class="chat-sum-label">Events</span>
+            <span id="chat-sum-events" class="chat-sum-val">0</span>
+          </div>
+          <div class="chat-sum-cell">
+            <span class="chat-sum-label">Ambient</span>
+            <span id="chat-sum-ambient" class="chat-sum-val">0</span>
+          </div>
+        </div>
+
+        <div class="hud-section">
+          <div class="sec-head">
+            <span>Life &amp; Social Events</span>
+            <span id="chat-events-meta" class="sec-meta">0</span>
+          </div>
+          <div id="chat-stats-events" class="chat-stat-list"></div>
+        </div>
+
+        <div class="hud-section hud-section-last">
+          <div class="sec-head">
+            <span>Ambient Conversations</span>
+            <span id="chat-ambient-meta" class="sec-meta">0</span>
+          </div>
+          <div id="chat-stats-ambient" class="chat-stat-list"></div>
+        </div>
+      </div>
+
+      <div id="tab-panel-view" class="studio-pane">
+        <div class="hud-section">
+          <div class="sec-head">
+            <span>Camera Presets</span>
+            <span class="sec-meta">Key C</span>
+          </div>
+          <div class="preset-grid" id="cam-preset-group">
+            <button type="button" class="lens-chip" data-cam-preset="atlas" data-tip-title="Atlas View" data-tip="Full isometric architectural overview">Atlas</button>
+            <button type="button" class="lens-chip" data-cam-preset="zenith" data-tip-title="Zenith View" data-tip="Top-down cartographic heatmap view">Zenith</button>
+            <button type="button" class="lens-chip" data-cam-preset="horizon" data-tip-title="Horizon View" data-tip="Dramatic low-angle skyline vista">Horizon</button>
+          </div>
+          <div class="preset-sublabel">
+            <span>Live Action</span>
+            <span class="sec-meta">Key A &middot; Auto</span>
+          </div>
+          <div class="preset-grid" id="cam-action-group">
+            <button type="button" class="lens-chip action-chip active" data-cam-preset="director" data-tip-title="Director Cam" data-tip="Auto documentary camera following live events">Director</button>
+            <button type="button" class="lens-chip action-chip" data-cam-preset="births" data-tip-title="Births Cam" data-tip="Fly to newest joyful births">Births</button>
+            <button type="button" class="lens-chip action-chip" data-cam-preset="bonds" data-tip-title="Bonds Cam" data-tip="Fly to newly bonded couples">Bonds</button>
+            <button type="button" class="lens-chip action-chip" data-cam-preset="souls" data-tip-title="Souls Cam" data-tip="Low angle watching souls ascend">Souls</button>
+            <button type="button" class="lens-chip action-chip" data-cam-preset="crisis" data-tip-title="Crisis Cam" data-tip="Fly to critical health &amp; outbreak cluster">Crisis</button>
+            <button type="button" class="lens-chip action-chip" data-cam-preset="shifts" data-tip-title="Shifts Cam" data-tip="Fly to coalition &amp; faith shift activity">Shifts</button>
+          </div>
+          <div id="cam-action-note" class="cam-action-note">Auto · Scanning base plate...</div>
+        </div>
+
+        <div class="hud-section hud-section-last">
+          <div class="sec-head">
+            <span>Map Overlays</span>
+          </div>
+          <div class="overlay-row">
+            <button id="toggle-heatmap" type="button" class="layer-toggle active">Heatmap</button>
+            <button id="toggle-trails" type="button" class="layer-toggle">Trails</button>
+            <button id="toggle-bonds" type="button" class="layer-toggle active">Bonds</button>
+          </div>
+          <div class="visual-key">
+            Drag Orbit &middot; Shift/Right Pan &middot; Scroll Zoom &middot; Click Orb
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Independent Floating Citizen ID Card (appears when a citizen is clicked) -->
+  <div id="inspector-section" class="studio-inspector inspector-section" style="display:none;">
+    <div id="inspector-body"></div>
+  </div>
+
+  <!-- Custom Glassmorphic App Tooltip Panel -->
+  <div id="app-tooltip" class="app-tooltip hidden" role="tooltip" aria-hidden="true">
+    <div class="app-tip-head">
+      <span class="app-tip-dot"></span>
+      <span class="app-tip-title"></span>
+    </div>
+    <div class="app-tip-body"></div>
+  </div>
+
+  <script src="sim.js"></script>
+  <script src="renderer.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

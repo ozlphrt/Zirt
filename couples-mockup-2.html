@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>10 Couple Figurine Concepts · Series II (11–20)</title>
+  <style>
+    :root {
+      --bg: #060b16;
+      --panel: rgba(11, 18, 34, 0.88);
+      --border: rgba(148, 163, 184, 0.16);
+      --fg: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #6ea4b8;
+      --accent-soft: rgba(110, 164, 184, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1200px 640px at 85% -10%, rgba(168, 118, 72, 0.14), transparent 65%),
+        radial-gradient(900px 540px at 12% 10%, rgba(56, 102, 138, 0.16), transparent 60%),
+        var(--bg);
+      color: var(--fg);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #gl-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 25;
+    }
+
+    .studio-bar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 20px;
+      background: rgba(6, 11, 22, 0.90);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 7px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 550;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .back-link:hover {
+      border-color: rgba(110, 164, 184, 0.55);
+      background: var(--accent-soft);
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      color: #f8fafc;
+    }
+
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .controls-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 550;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .seg-btn:hover { color: var(--fg); }
+    .seg-btn.active {
+      background: var(--accent-soft);
+      color: #f8fafc;
+    }
+
+    .toggle-btn {
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.72);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 550;
+      padding: 6px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .toggle-btn:hover { color: var(--fg); border-color: rgba(148, 163, 184, 0.35); }
+    .toggle-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(110, 164, 184, 0.55);
+      color: #f8fafc;
+    }
+
+    .studio-main {
+      max-width: 1640px;
+      margin: 0 auto;
+      padding: 18px 20px 36px;
+    }
+
+    .concepts-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 1420px) {
+      .concepts-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 900px) {
+      .concepts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .concepts-grid { grid-template-columns: 1fr; }
+    }
+
+    .concept-card {
+      display: flex;
+      flex-direction: column;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      background: rgba(10, 16, 30, 0.52);
+      box-shadow: 0 12px 28px rgba(2, 6, 18, 0.45);
+      transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+
+    .concept-card:hover {
+      border-color: rgba(110, 164, 184, 0.42);
+    }
+
+    .card-head {
+      padding: 10px 12px 8px;
+      background: var(--panel);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+    }
+
+    .card-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.06em;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 650;
+      color: #f8fafc;
+      margin: 2px 0 3px;
+    }
+
+    .card-desc {
+      font-size: 11px;
+      line-height: 1.38;
+      color: var(--muted);
+      min-height: 30px;
+    }
+
+    .stage-box {
+      position: relative;
+      height: 230px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      background: radial-gradient(circle at 50% 62%, rgba(72, 118, 148, 0.10), transparent 72%);
+    }
+
+    .stage-box:active { cursor: grabbing; }
+
+    .stage-hint {
+      position: absolute;
+      left: 10px;
+      bottom: 8px;
+      font-size: 10px;
+      color: rgba(148, 163, 184, 0.55);
+      pointer-events: none;
+    }
+
+    .card-foot {
+      padding: 8px 12px;
+      background: var(--panel);
+      border-top: 1px solid rgba(148, 163, 184, 0.10);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .pair-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .swatch-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    .inspect-btn {
+      border: 1px solid rgba(110, 164, 184, 0.35);
+      background: rgba(110, 164, 184, 0.12);
+      color: #e2e8f0;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .inspect-btn:hover {
+      background: rgba(110, 164, 184, 0.28);
+      border-color: rgba(110, 164, 184, 0.70);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: rgba(4, 8, 18, 0.84);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .modal-backdrop.hidden { display: none; }
+
+    .modal-card {
+      width: min(760px, 94vw);
+      border-radius: 14px;
+      border: 1px solid rgba(110, 164, 184, 0.35);
+      overflow: hidden;
+      background: rgba(9, 15, 28, 0.72);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    }
+
+    .modal-head {
+      padding: 12px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-stage {
+      height: min(470px, 60vh);
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      background: radial-gradient(circle at 50% 60%, rgba(110, 164, 184, 0.12), transparent 72%);
+    }
+
+    .modal-stage:active { cursor: grabbing; }
+
+    .modal-foot {
+      padding: 10px 16px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-stage"></canvas>
+
+  <header class="studio-bar">
+    <div class="brand-wrap">
+      <a class="back-link" href="/">&larr; Back to Sim</a>
+      <a class="back-link" href="/couples-mockup.html">&larr; Series I (01–10)</a>
+      <div>
+        <div class="brand-title">10 Couple Figurine Concepts &middot; Series II (11&ndash;20)</div>
+        <div class="brand-sub">Drag any pedestal to orbit &middot; Scroll to zoom &middot; Bronze, Marble, Cyber, Kimono, &amp; Stylized Icons</div>
+      </div>
+    </div>
+
+    <div class="controls-wrap">
+      <div class="seg-group" id="palette-group" title="Pair color palette">
+        <button type="button" class="seg-btn active" data-palette="politics">Politics</button>
+        <button type="button" class="seg-btn" data-palette="religion">Faith</button>
+        <button type="button" class="seg-btn" data-palette="terracotta">Clay &amp; Slate</button>
+        <button type="button" class="seg-btn" data-palette="contrast">Gold &amp; Cyan</button>
+      </div>
+
+      <div class="seg-group" id="distance-group" title="Camera framing">
+        <button type="button" class="seg-btn active" data-dist="close">Close-Up</button>
+        <button type="button" class="seg-btn" data-dist="crowd">Crowd Scale</button>
+      </div>
+
+      <button type="button" class="toggle-btn active" id="btn-spin">Auto-Spin</button>
+      <button type="button" class="toggle-btn active" id="btn-bond">Bond Bracket</button>
+    </div>
+  </header>
+
+  <main class="studio-main">
+    <div class="concepts-grid" id="concepts-grid"></div>
+  </main>
+
+  <div class="modal-backdrop hidden" id="spotlight-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="card-num" id="modal-num"></span>
+          <strong id="modal-title" style="margin-left:8px;font-size:15px;"></strong>
+        </div>
+        <button type="button" class="toggle-btn" id="modal-close">Close (Esc)</button>
+      </div>
+      <div class="modal-stage" id="modal-stage"></div>
+      <div class="modal-foot">
+        <span id="modal-desc"></span>
+        <span>Left Male &middot; Right Female &middot; Drag to inspect 360&deg;</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function (globalScope) {
+      "use strict";
+
+      function createMesh() {
+        return { verts: [], indices: [] };
+      }
+
+      function pushVert(m, x, y, z, nx, ny, nz, part) {
+        const idx = m.verts.length / 7;
+        m.verts.push(x, y, z, nx, ny, nz, part);
+        return idx;
+      }
+
+      function finalizeMesh(m) {
+        return {
+          vertices: new Float32Array(m.verts),
+          indices: new Uint16Array(m.indices),
+          indexCount: m.indices.length
+        };
+      }
+
+      function addEllipsoid(m, cx, cy, cz, rx, ry, rz, segU, segV, part) {
+        const base = m.verts.length / 7;
+        const cols = segU + 1;
+        for (let v = 0; v <= segV; v++) {
+          const phi = (v / segV) * Math.PI;
+          const sp = Math.sin(phi), cp = Math.cos(phi);
+          for (let u = 0; u <= segU; u++) {
+            const th = (u / segU) * Math.PI * 2;
+            const ct = Math.cos(th), st = Math.sin(th);
+            const lx = sp * ct, ly = -cp, lz = sp * st;
+            let nx = lx / Math.max(1e-4, rx);
+            let ny = ly / Math.max(1e-4, ry);
+            let nz = lz / Math.max(1e-4, rz);
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            pushVert(m, cx + lx * rx, cy + ly * ry, cz + lz * rz, nx / nl, ny / nl, nz / nl, part);
+          }
+        }
+        for (let v = 0; v < segV; v++) {
+          for (let u = 0; u < segU; u++) {
+            const a = base + v * cols + u, b = a + 1, c = a + cols, d = c + 1;
+            m.indices.push(a, b, d, a, d, c);
+          }
+        }
+      }
+
+      function addCapsule(m, x0, y0, z0, x1, y1, z1, r0, r1, seg, part) {
+        const ax = x1 - x0, ay = y1 - y0, az = z1 - z0;
+        const len = Math.hypot(ax, ay, az) || 1;
+        const dx = ax / len, dy = ay / len, dz = az / len;
+
+        const refX = Math.abs(dy) > 0.9 ? 1 : 0;
+        const refY = Math.abs(dy) > 0.9 ? 0 : 1;
+        let ux = refY * dz, uy = -refX * dz, uz = refX * dy - refY * dx;
+        const uLen = Math.hypot(ux, uy, uz) || 1;
+        ux /= uLen; uy /= uLen; uz /= uLen;
+        const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+
+        const base = m.verts.length / 7;
+        const cols = seg + 1;
+        const slope = (r0 - r1) / len;
+
+        for (let s = 0; s <= seg; s++) pushVert(m, x0, y0, z0, -dx, -dy, -dz, part);
+        for (let s = 0; s <= seg; s++) {
+          const th = (s / seg) * Math.PI * 2, ct = Math.cos(th), st = Math.sin(th);
+          const rx = ux * ct + vx * st, ry = uy * ct + vy * st, rz = uz * ct + vz * st;
+          const nx = rx + dx * slope, ny = ry + dy * slope, nz = rz + dz * slope;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          pushVert(m, x0 + rx * r0, y0 + ry * r0, z0 + rz * r0, nx / nl, ny / nl, nz / nl, part);
+        }
+        for (let s = 0; s <= seg; s++) {
+          const th = (s / seg) * Math.PI * 2, ct = Math.cos(th), st = Math.sin(th);
+          const rx = ux * ct + vx * st, ry = uy * ct + vy * st, rz = uz * ct + vz * st;
+          const nx = rx + dx * slope, ny = ry + dy * slope, nz = rz + dz * slope;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          pushVert(m, x1 + rx * r1, y1 + ry * r1, z1 + rz * r1, nx / nl, ny / nl, nz / nl, part);
+        }
+        for (let s = 0; s <= seg; s++) pushVert(m, x1, y1, z1, dx, dy, dz, part);
+
+        for (let ring = 0; ring < 3; ring++) {
+          for (let s = 0; s < seg; s++) {
+            const a = base + ring * cols + s, b = a + 1, c = a + cols, d = c + 1;
+            m.indices.push(a, b, d, a, d, c);
+          }
+        }
+      }
+
+      function addBox(m, cx, cy, cz, hx, hy, hz, tiltZ, part) {
+        const cs = Math.cos(tiltZ || 0), sn = Math.sin(tiltZ || 0);
+        const xf = (lx, ly, lz) => [cx + lx * cs - ly * sn, cy + lx * sn + ly * cs, cz + lz];
+        const xfn = (nx, ny, nz) => [nx * cs - ny * sn, nx * sn + ny * cs, nz];
+        const faces = [
+          { n: [0, 1, 0], q: [[-hx, hy, -hz], [hx, hy, -hz], [hx, hy, hz], [-hx, hy, hz]] },
+          { n: [0, -1, 0], q: [[-hx, -hy, hz], [hx, -hy, hz], [hx, -hy, -hz], [-hx, -hy, -hz]] },
+          { n: [0, 0, 1], q: [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]] },
+          { n: [0, 0, -1], q: [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]] },
+          { n: [1, 0, 0], q: [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]] },
+          { n: [-1, 0, 0], q: [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]] }
+        ];
+        for (let f = 0; f < faces.length; f++) {
+          const base = m.verts.length / 7;
+          const [nx, ny, nz] = xfn(faces[f].n[0], faces[f].n[1], faces[f].n[2]);
+          for (let k = 0; k < 4; k++) {
+            const [vx, vy, vz] = xf(faces[f].q[k][0], faces[f].q[k][1], faces[f].q[k][2]);
+            pushVert(m, vx, vy, vz, nx, ny, nz, part);
+          }
+          m.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+      }
+
+      function addSculptedTorso(m, profile, seg, part, opts) {
+        const pleatCount = (opts && opts.pleatCount) || 0;
+        const pleatAmp = (opts && opts.pleatAmp) || 0;
+        const pleatStartY = (opts && opts.pleatStartY !== undefined) ? opts.pleatStartY : -99;
+        const pleatEndY = (opts && opts.pleatEndY !== undefined) ? opts.pleatEndY : 99;
+        const ox = (opts && opts.ox) || 0;
+
+        const base = m.verts.length / 7;
+        const cols = seg + 1;
+        const rCount = profile.length;
+
+        const pts = new Array(rCount);
+        for (let rIdx = 0; rIdx < rCount; rIdx++) {
+          const ring = profile[rIdx];
+          const y = ring[0], rx = ring[1], rz = ring[2], oz = ring[3] || 0;
+          const row = new Array(cols);
+          const inPleat = pleatCount > 0 && y >= pleatStartY && y <= pleatEndY;
+          const pleatFade = inPleat ? Math.sin(Math.min(1, Math.max(0, (pleatEndY - y) / Math.max(0.05, pleatEndY - pleatStartY))) * Math.PI * 0.5) : 0;
+
+          for (let s = 0; s <= seg; s++) {
+            const th = (s / seg) * Math.PI * 2;
+            const ct = Math.cos(th), st = Math.sin(th);
+            const fold = inPleat ? (1 + pleatAmp * pleatFade * Math.cos(th * pleatCount)) : 1;
+            row[s] = [ox + rx * fold * ct, y, oz + rz * fold * st];
+          }
+          pts[rIdx] = row;
+        }
+
+        for (let rIdx = 0; rIdx < rCount; rIdx++) {
+          const rPrev = Math.max(0, rIdx - 1), rNext = Math.min(rCount - 1, rIdx + 1);
+          for (let s = 0; s <= seg; s++) {
+            const sPrev = (s - 1 + seg) % seg, sNext = (s + 1) % seg;
+            const p = pts[rIdx][s], pU = pts[rIdx][sNext], pD = pts[rIdx][sPrev];
+            const pT = pts[rNext][s], pB = pts[rPrev][s];
+            let nx, ny, nz;
+            if (rIdx === 0 && profile[0][1] === 0) {
+              nx = 0; ny = -1; nz = 0;
+            } else if (rIdx === rCount - 1 && profile[rCount - 1][1] === 0) {
+              nx = 0; ny = 1; nz = 0;
+            } else {
+              const tux = pU[0] - pD[0], tuy = pU[1] - pD[1], tuz = pU[2] - pD[2];
+              const tvx = pT[0] - pB[0], tvy = pT[1] - pB[1], tvz = pT[2] - pB[2];
+              nx = tuy * tvz - tuz * tvy;
+              ny = tuz * tvx - tux * tvz;
+              nz = tux * tvy - tuy * tvx;
+              if (nx * nx + ny * ny + nz * nz < 1e-10) {
+                nx = p[0] - ox; ny = 0; nz = p[2] - (profile[rIdx][3] || 0);
+              }
+              const nl = Math.hypot(nx, ny, nz) || 1;
+              nx /= nl; ny /= nl; nz /= nl;
+            }
+            pushVert(m, p[0], p[1], p[2], nx, ny, nz, part);
+          }
+        }
+
+        for (let rIdx = 0; rIdx < rCount - 1; rIdx++) {
+          for (let s = 0; s < seg; s++) {
+            const a = base + rIdx * cols + s, b = a + 1, c = a + cols, d = c + 1;
+            m.indices.push(a, b, d, a, d, c);
+          }
+        }
+      }
+
+      function addLimbChain(m, joints, seg, parts) {
+        for (let i = 0; i < joints.length; i++) {
+          const j = joints[i];
+          const jPart = Array.isArray(parts) ? parts[Math.min(i, parts.length - 1)] : parts;
+          addEllipsoid(m, j[0], j[1], j[2], j[3] * 1.02, j[3] * 1.02, j[3] * 1.02, seg, Math.max(4, Math.floor(seg * 0.65)), jPart);
+          if (i < joints.length - 1) {
+            const n = joints[i + 1];
+            const segPart = Array.isArray(parts) ? parts[Math.min(i, parts.length - 1)] : parts;
+            addCapsule(m, j[0], j[1], j[2], n[0], n[1], n[2], j[3], n[3], seg, segPart);
+          }
+        }
+      }
+
+      function addSculptedHand(m, wx, wy, wz, dx, dy, dz, scale, part) {
+        const len = Math.hypot(dx, dy, dz) || 1;
+        const ux = dx / len, uy = dy / len, uz = dz / len;
+        const px = wx + ux * 0.036 * scale;
+        const py = wy + uy * 0.036 * scale;
+        const pz = wz + uz * 0.036 * scale;
+        addEllipsoid(m, px, py, pz, 0.030 * scale, 0.040 * scale, 0.022 * scale, 8, 5, part);
+        addCapsule(m, wx, wy + 0.004 * scale, wz, px + ux * 0.015 * scale, py - 0.010 * scale, pz + 0.022 * scale, 0.014 * scale, 0.010 * scale, 6, part);
+      }
+
+      function addSculptedShoe(m, x, z, isHeel, scale, part) {
+        const s = scale || 1;
+        addEllipsoid(m, x, 0.022 * s, z + 0.042 * s, 0.044 * s, 0.024 * s, 0.095 * s, 10, 6, part);
+        addEllipsoid(m, x, 0.028 * s, z - 0.005 * s, 0.038 * s, 0.028 * s, 0.042 * s, 8, 5, part);
+        if (isHeel) {
+          addCapsule(m, x, 0.0, z - 0.030 * s, x, 0.042 * s, z - 0.025 * s, 0.018 * s, 0.022 * s, 8, part);
+          addCapsule(m, x, 0.035 * s, z - 0.020 * s, x, 0.022 * s, z + 0.080 * s, 0.030 * s, 0.032 * s, 8, part);
+        }
+      }
+
+      function addCapeOrDrapery(m, kind, sx, sy, seg, part) {
+        if (kind === "toga") {
+          // Classical Greco-Roman shoulder mantle draping diagonally chest -> hip -> back
+          addCapsule(m, sx(-0.145), sy(0.73), 0.035, sx(0.115), sy(0.45), 0.092, sx(0.050), sx(0.036), 8, part);
+          addCapsule(m, sx(-0.155), sy(0.73), -0.020, sx(0.115), sy(0.45), -0.085, sx(0.048), sx(0.038), 8, part);
+          addCapsule(m, sx(-0.155), sy(0.72), -0.070, sx(-0.135), sy(0.28), -0.145, sx(0.068), sx(0.105), 8, part);
+        } else if (kind === "halfcape") {
+          // Sweeping tailored shoulder cape down the back/left side
+          addCapsule(m, sx(-0.16), sy(0.725), -0.04, sx(-0.19), sy(0.22), -0.17, sx(0.065), sx(0.135), 10, part);
+          addCapsule(m, sx(-0.08), sy(0.73), -0.08, sx(-0.08), sy(0.24), -0.18, sx(0.075), sx(0.13), 10, part);
+          addCapsule(m, sx(-0.15), sy(0.735), 0.02, sx(0.06), sy(0.68), 0.095, sx(0.032), sx(0.024), 8, 3);
+        } else if (kind === "obiBow") {
+          // Structured traditional back Obi cushion bow + hanging tails
+          addBox(m, 0, sy(0.50), -sx(0.125), sx(0.085), sy(0.062), 0.042, 0, part);
+          addBox(m, 0, sy(0.50), -sx(0.138), sx(0.026), sy(0.028), 0.025, 0, 3);
+          addCapsule(m, -sx(0.04), sy(0.46), -sx(0.13), -sx(0.05), sy(0.26), -sx(0.175), sx(0.025), sx(0.036), 6, part);
+          addCapsule(m, sx(0.04), sy(0.46), -sx(0.13), sx(0.05), sy(0.26), -sx(0.175), sx(0.025), sx(0.036), 6, part);
+        } else if (kind === "peplum") {
+          addSculptedTorso(m, [
+            [sy(0.36), 0, 0, 0],
+            [sy(0.36), sx(0.195), sx(0.155), -0.004],
+            [sy(0.46), sx(0.135), sx(0.105), 0],
+            [sy(0.51), sx(0.105), sx(0.086), 0.002],
+            [sy(0.51), 0, 0, 0.002]
+          ], seg, part, { pleatCount: 8, pleatAmp: 0.07, pleatStartY: sy(0.36), pleatEndY: sy(0.51) });
+        } else if (kind === "bustle") {
+          addEllipsoid(m, 0, sy(0.38), -sx(0.115), sx(0.13), sy(0.11), sx(0.115), 10, 6, part);
+          addCapsule(m, -sx(0.05), sy(0.36), -sx(0.17), -sx(0.06), sy(0.10), -sx(0.22), sx(0.055), sx(0.085), 8, part);
+          addCapsule(m, sx(0.05), sy(0.36), -sx(0.17), sx(0.06), sy(0.10), -sx(0.22), sx(0.055), sx(0.085), 8, part);
+        }
+      }
+
+      function addScarfOrCollar(m, kind, sx, sy, seg, part) {
+        if (kind === "scarf") {
+          addSculptedTorso(m, [
+            [sy(0.69), 0, 0, 0.005],
+            [sy(0.69), sx(0.118), sx(0.108), 0.005],
+            [sy(0.755), sx(0.108), sx(0.098), 0.004],
+            [sy(0.755), 0, 0, 0.004]
+          ], seg, part, {});
+          addCapsule(m, sx(0.045), sy(0.72), sx(0.085), sx(0.055), sy(0.47), sx(0.125), sx(0.036), sx(0.042), 8, part);
+        } else if (kind === "highCollar") {
+          addSculptedTorso(m, [
+            [sy(0.72), 0, 0, 0],
+            [sy(0.72), sx(0.125), sx(0.110), 0],
+            [sy(0.81), sx(0.135), sx(0.118), -0.015],
+            [sy(0.81), sx(0.105), sx(0.092), -0.015],
+            [sy(0.74), 0, 0, 0]
+          ], seg, part, {});
+        } else if (kind === "kimonoCollar") {
+          addCapsule(m, -sx(0.055), sy(0.74), 0.045, sx(0.042), sy(0.56), sx(0.108), sx(0.025), sx(0.018), 6, part);
+          addCapsule(m, sx(0.055), sy(0.74), 0.045, -sx(0.012), sy(0.62), sx(0.105), sx(0.025), sx(0.018), 6, part);
+        } else if (kind === "turtleneck") {
+          addCapsule(m, 0, sy(0.72), 0.004, 0, sy(0.795), 0.004, sx(0.072), sx(0.068), 10, part);
+        }
+      }
+
+      function addHatOrHeadpiece(m, kind, headY, sc, part) {
+        if (kind === "beret") {
+          addEllipsoid(m, -0.024 * sc, headY + 0.115 * sc, -0.012 * sc, 0.115 * sc, 0.034 * sc, 0.118 * sc, 12, 6, part);
+          addCapsule(m, -0.026 * sc, headY + 0.142 * sc, -0.012 * sc, -0.032 * sc, headY + 0.156 * sc, -0.014 * sc, 0.012 * sc, 0.008 * sc, 6, part);
+        } else if (kind === "crown") {
+          addSculptedTorso(m, [
+            [headY + 0.112 * sc, 0, 0, 0],
+            [headY + 0.112 * sc, 0.072 * sc, 0.072 * sc, 0],
+            [headY + 0.142 * sc, 0.082 * sc, 0.082 * sc, 0],
+            [headY + 0.142 * sc, 0, 0, 0]
+          ], 10, part, {});
+        }
+      }
+
+      function addWideSleeves(m, kind, shX, shY, lElb, rElb, sx, sy, seg, part) {
+        if (kind === "kimono") {
+          addCapsule(m, -shX, shY, 0, lElb[0], lElb[1], lElb[2], sx(0.066), sx(0.082), seg, part);
+          addCapsule(m, shX, shY, 0, rElb[0], rElb[1], rElb[2], sx(0.066), sx(0.082), seg, part);
+          addBox(m, lElb[0] - sx(0.012), lElb[1] - sy(0.075), lElb[2] + 0.01, sx(0.028), sy(0.085), sx(0.072), 0.12, part);
+          addBox(m, rElb[0] + sx(0.012), rElb[1] - sy(0.075), rElb[2] + 0.01, sx(0.028), sy(0.085), sx(0.072), -0.12, part);
+        } else if (kind === "puff") {
+          addEllipsoid(m, -shX - sx(0.022), shY - sy(0.038), 0, sx(0.065), sy(0.068), sx(0.064), 10, 6, part);
+          addEllipsoid(m, shX + sx(0.022), shY - sy(0.038), 0, sx(0.065), sy(0.068), sx(0.064), 10, 6, part);
+        }
+      }
+
+      function addSculptedHead(m, cx, cy, cz, yawHead, isMale, hairStyle, sc, partSkin, partHair, polySeg) {
+        const seg = polySeg || 14;
+        const cs = Math.cos(yawHead || 0), sn = Math.sin(yawHead || 0);
+        const rot = (lx, ly, lz) => [cx + lx * cs + lz * sn, cy + ly, cz - lx * sn + lz * cs];
+
+        addCapsule(m, cx, cy - 0.14 * sc, cz - 0.005 * sc, cx, cy - 0.015 * sc, cz + 0.008 * sc, (isMale ? 0.068 : 0.052) * sc, (isMale ? 0.060 : 0.047) * sc, Math.min(seg, 10), partSkin);
+
+        const hW = (isMale ? 0.094 : 0.084) * sc;
+        const hD = (isMale ? 0.104 : 0.096) * sc;
+        const headProfile = [
+          [cy - 0.040 * sc, 0, 0, cz + 0.020 * sc],
+          [cy - 0.025 * sc, hW * 0.68, hD * 0.72, cz + 0.022 * sc],
+          [cy + 0.015 * sc, hW * 0.94, hD * 0.95, cz + 0.012 * sc],
+          [cy + 0.060 * sc, hW, hD, cz + 0.002 * sc],
+          [cy + 0.105 * sc, hW * 0.88, hD * 0.90, cz - 0.006 * sc],
+          [cy + 0.132 * sc, 0, 0, cz - 0.008 * sc]
+        ];
+        addSculptedTorso(m, headProfile, seg, partSkin, { ox: cx });
+
+        const [nx, ny, nz] = rot(0, 0.025 * sc, hD * 0.98);
+        addCapsule(m, nx, ny + 0.022 * sc, nz - 0.008 * sc, nx, ny - 0.012 * sc, nz + 0.014 * sc, 0.012 * sc, 0.015 * sc, 6, partSkin);
+        const [elx, ely, elz] = rot(-hW * 0.96, 0.032 * sc, -0.005 * sc);
+        const [erx, ery, erz] = rot(hW * 0.96, 0.032 * sc, -0.005 * sc);
+        addEllipsoid(m, elx, ely, elz, 0.014 * sc, 0.024 * sc, 0.018 * sc, 6, 4, partSkin);
+        addEllipsoid(m, erx, ery, erz, 0.014 * sc, 0.024 * sc, 0.018 * sc, 6, 4, partSkin);
+
+        if (hairStyle === "quiff" || hairStyle === "sidepart" || hairStyle === "pompadour") {
+          const [hx, hy, hz] = rot(0, 0.088 * sc, -0.012 * sc);
+          addEllipsoid(m, hx, hy, hz, hW * 1.08, 0.062 * sc, hD * 1.07, Math.min(seg, 12), 6, partHair);
+          const [bx, by, bz] = rot(0, 0.042 * sc, -hD * 0.65);
+          addEllipsoid(m, bx, by, bz, hW * 0.96, 0.065 * sc, 0.048 * sc, Math.min(seg, 10), 5, partHair);
+          const [fx, fy, fz] = rot(hairStyle === "sidepart" ? -0.022 * sc : 0, (hairStyle === "pompadour" ? 0.130 : 0.118) * sc, 0.052 * sc);
+          addEllipsoid(m, fx, fy, fz, hW * 0.88, (hairStyle === "pompadour" ? 0.056 : 0.044) * sc, 0.085 * sc, 10, 5, partHair);
+        } else if (hairStyle === "slickbeard") {
+          const [hx, hy, hz] = rot(0, 0.082 * sc, -0.015 * sc);
+          addEllipsoid(m, hx, hy, hz, hW * 1.05, 0.058 * sc, hD * 1.06, Math.min(seg, 12), 6, partHair);
+          const [bx, by, bz] = rot(0, -0.006 * sc, 0.028 * sc);
+          addEllipsoid(m, bx, by, bz, hW * 0.86, 0.044 * sc, hD * 0.84, 10, 5, partHair);
+        } else if (hairStyle === "curls") {
+          const [hx, hy, hz] = rot(0, 0.095 * sc, -0.008 * sc);
+          addEllipsoid(m, hx, hy, hz, hW * 1.16, 0.074 * sc, hD * 1.12, 12, 6, partHair);
+          for (let c = -2; c <= 2; c++) {
+            const [lx, ly, lz] = rot(c * 0.036 * sc, 0.118 * sc, 0.035 * sc);
+            addEllipsoid(m, lx, ly, lz, 0.038 * sc, 0.036 * sc, 0.045 * sc, 8, 5, partHair);
+          }
+        } else if (hairStyle === "beehive") {
+          const [hx, hy, hz] = rot(0, 0.082 * sc, -0.014 * sc);
+          addEllipsoid(m, hx, hy, hz, hW * 1.18, 0.076 * sc, hD * 1.16, 12, 6, partHair);
+          const [tx, ty, tz] = rot(0, 0.148 * sc, -0.028 * sc);
+          addEllipsoid(m, tx, ty, tz, hW * 0.98, 0.088 * sc, hD * 0.98, 12, 6, partHair);
+          const [l1x, l1y, l1z] = rot(-hW * 0.92, -0.005 * sc, -0.02 * sc);
+          const [l2x, l2y, l2z] = rot(hW * 0.92, -0.005 * sc, -0.02 * sc);
+          addCapsule(m, l1x, l1y + 0.05 * sc, l1z, l1x - 0.01 * sc, l1y - 0.05 * sc, l1z - 0.01 * sc, 0.034 * sc, 0.026 * sc, 6, partHair);
+          addCapsule(m, l2x, l2y + 0.05 * sc, l2z, l2x + 0.01 * sc, l2y - 0.05 * sc, l2z - 0.01 * sc, 0.034 * sc, 0.026 * sc, 6, partHair);
+        } else if (hairStyle === "waves" || hairStyle === "marcel") {
+          const [hx, hy, hz] = rot(0, 0.080 * sc, -0.016 * sc);
+          addEllipsoid(m, hx, hy, hz, hW * 1.18, 0.075 * sc, hD * 1.16, Math.min(seg, 12), 6, partHair);
+          const [s1x, s1y, s1z] = rot(-hW * 0.92, -0.018 * sc, -0.028 * sc);
+          const [s2x, s2y, s2z] = rot(hW * 0.92, -0.018 * sc, -0.028 * sc);
+          const drop = hairStyle === "marcel" ? 0.055 : 0.095;
+          addCapsule(m, s1x, s1y + 0.08 * sc, s1z, s1x - 0.015 * sc, s1y - drop * sc, s1z - 0.015 * sc, 0.048 * sc, 0.032 * sc, 8, partHair);
+          addCapsule(m, s2x, s2y + 0.08 * sc, s2z, s2x + 0.015 * sc, s2y - drop * sc, s2z - 0.015 * sc, 0.048 * sc, 0.032 * sc, 8, partHair);
+          const [bkx, bky, bkz] = rot(0, -0.015 * sc, -hD * 0.92);
+          addCapsule(m, bkx, bky + 0.08 * sc, bkz, bkx, bky - drop * sc, bkz - 0.022 * sc, 0.075 * sc, 0.055 * sc, 10, partHair);
+        } else if (hairStyle === "chignon" || hairStyle === "braidbun" || hairStyle === "halo") {
+          const [hx, hy, hz] = rot(0, 0.078 * sc, -0.015 * sc);
+          addEllipsoid(m, hx, hy, hz, hW * 1.14, 0.068 * sc, hD * 1.14, Math.min(seg, 12), 6, partHair);
+          const [bx, by, bz] = rot(0, hairStyle === "braidbun" ? 0.125 * sc : 0.058 * sc, hairStyle === "braidbun" ? -hD * 0.72 : -hD * 1.06);
+          addEllipsoid(m, bx, by, bz, (hairStyle === "halo" ? 0.072 : 0.056) * sc, 0.054 * sc, 0.056 * sc, 10, 6, partHair);
+        } else {
+          const [hx, hy, hz] = rot(0, 0.080 * sc, -0.014 * sc);
+          addEllipsoid(m, hx, hy, hz, hW * 1.15, 0.070 * sc, hD * 1.14, Math.min(seg, 12), 6, partHair);
+          const [p0x, p0y, p0z] = rot(0, 0.072 * sc, -hD * 0.98);
+          addCapsule(m, p0x, p0y, p0z, p0x + 0.015 * sc, p0y - 0.145 * sc, p0z - 0.078 * sc, 0.046 * sc, 0.024 * sc, 8, partHair);
+        }
+      }
+
+      function buildArticulatedHuman(cfg) {
+        const m = createMesh();
+        const seg = cfg.polySeg || 12;
+        const limbSeg = cfg.polySeg ? Math.min(cfg.polySeg, 8) : 10;
+        const isMale = cfg.sex === "M";
+        const wScale = cfg.wScale || 1.0;
+        const hScale = cfg.hScale || 1.0;
+        const sx = (v) => v * wScale;
+        const sy = (v) => v * hScale;
+
+        // 1. Grounded Footwear + Articulated Legs
+        const stride = cfg.stride || 0;
+        const lxFoot = sx(isMale ? -0.095 : -0.068);
+        const rxFoot = sx(isMale ? 0.095 : 0.068);
+        const lzFoot = stride * 0.11;
+        const rzFoot = -stride * 0.11;
+        const legPart = cfg.pantsPart !== undefined ? cfg.pantsPart : (isMale ? 2 : 1);
+        const shoePart = cfg.shoePart !== undefined ? cfg.shoePart : 2;
+
+        if (!cfg.fullGown) {
+          addSculptedShoe(m, lxFoot, lzFoot, !isMale && cfg.heels, wScale, shoePart);
+          addSculptedShoe(m, rxFoot, rzFoot, !isMale && cfg.heels, wScale, shoePart);
+
+          const thighR = sx(cfg.widePants ? 0.098 : (isMale ? 0.076 : 0.062));
+          const kneeR = sx(cfg.widePants ? 0.092 : (isMale ? 0.056 : 0.046));
+          const ankleR = sx(cfg.widePants ? 0.095 : (isMale ? 0.044 : 0.036));
+          const ankleY = Math.max(sy(0.052), ankleR * 1.05);
+          const hipY = sy(cfg.hipY || 0.45);
+          addLimbChain(m, [[lxFoot * 0.88, hipY, 0, thighR], [lxFoot * 0.94, sy(0.24), lzFoot * 0.55 + 0.01, kneeR], [lxFoot, ankleY, lzFoot, ankleR]], limbSeg, legPart);
+          addLimbChain(m, [[rxFoot * 0.88, hipY, 0, thighR], [rxFoot * 0.94, sy(0.24), rzFoot * 0.55 + 0.01, kneeR], [rxFoot, ankleY, rzFoot, ankleR]], limbSeg, legPart);
+        } else {
+          addSculptedShoe(m, lxFoot, lzFoot + 0.03, cfg.heels, wScale * 0.9, shoePart);
+          addSculptedShoe(m, rxFoot, rzFoot + 0.03, cfg.heels, wScale * 0.9, shoePart);
+        }
+
+        // 2. Anatomical Torso / Tunic / Dress / Robe
+        const torsoProf = cfg.torsoProfile.map(([y, rx, rz, oz]) => [sy(y), sx(rx), sx(rz), oz || 0]);
+        addSculptedTorso(m, torsoProf, seg, cfg.torsoPart !== undefined ? cfg.torsoPart : 0, {
+          pleatCount: cfg.pleatCount || 0,
+          pleatAmp: cfg.pleatAmp || 0,
+          pleatStartY: cfg.pleatStartY !== undefined ? sy(cfg.pleatStartY) : -99,
+          pleatEndY: cfg.pleatEndY !== undefined ? sy(cfg.pleatEndY) : 99
+        });
+
+        // 3. Wardrobe Accents & Drapery
+        if (cfg.belt) {
+          const by = sy(cfg.belt.y), brx = sx(cfg.belt.rx), brz = sx(cfg.belt.rz);
+          const halfH = sy(cfg.belt.halfH || 0.020);
+          addSculptedTorso(m, [
+            [by - halfH, 0, 0, cfg.belt.oz || 0],
+            [by - halfH, brx, brz, cfg.belt.oz || 0],
+            [by + halfH, brx * 1.01, brz * 1.01, cfg.belt.oz || 0],
+            [by + halfH, 0, 0, cfg.belt.oz || 0]
+          ], seg, cfg.belt.part !== undefined ? cfg.belt.part : 2, {});
+          if (cfg.belt.buckle !== false) {
+            addBox(m, 0, by, (cfg.belt.oz || 0) + brz * 0.98, sx(0.030), sy(0.022), 0.014, 0, 3);
+          }
+        }
+
+        if (cfg.lapels) {
+          const collarY = sy(0.745), chestY = sy(0.59);
+          addCapsule(m, 0, chestY, 0.092 * wScale, 0, collarY, 0.055 * wScale, 0.048 * wScale, 0.056 * wScale, 8, cfg.lapels.shirtPart !== undefined ? cfg.lapels.shirtPart : 1);
+          if (cfg.lapels.bowtie) {
+            addBox(m, 0, collarY - sy(0.016), 0.072 * wScale, 0.034 * wScale, 0.014 * hScale, 0.016, 0, cfg.lapels.tiePart || 3);
+          } else if (cfg.lapels.tie) {
+            addCapsule(m, 0, collarY - sy(0.015), 0.072 * wScale, 0, chestY - sy(0.05), 0.115 * wScale, 0.014 * wScale, 0.022 * wScale, 6, cfg.lapels.tiePart || 3);
+          }
+          addCapsule(m, -0.058 * wScale, collarY, 0.048 * wScale, -0.018 * wScale, chestY - sy(0.03), 0.116 * wScale, 0.024 * wScale, 0.016 * wScale, 6, cfg.lapels.lapelPart !== undefined ? cfg.lapels.lapelPart : 0);
+          addCapsule(m, 0.058 * wScale, collarY, 0.048 * wScale, 0.018 * wScale, chestY - sy(0.03), 0.116 * wScale, 0.024 * wScale, 0.016 * wScale, 6, cfg.lapels.lapelPart !== undefined ? cfg.lapels.lapelPart : 0);
+        }
+
+        if (cfg.cape) addCapeOrDrapery(m, cfg.cape.kind, sx, sy, seg, cfg.cape.part !== undefined ? cfg.cape.part : 0);
+        if (cfg.collar) addScarfOrCollar(m, cfg.collar.kind, sx, sy, seg, cfg.collar.part !== undefined ? cfg.collar.part : 3);
+
+        // 4. Seamlessly Connected Arms
+        const shY = sy(cfg.shY || (isMale ? 0.715 : 0.690));
+        const shX = sx(cfg.shX || (isMale ? 0.178 : 0.135));
+        const shR = sx(isMale ? 0.058 : 0.043);
+        const elR = sx(isMale ? 0.045 : 0.034);
+        const wrR = sx(isMale ? 0.034 : 0.026);
+        const sleevePart = cfg.sleevePart !== undefined ? cfg.sleevePart : 0;
+        const forearmPart = cfg.shortSleeves ? (cfg.skinPart !== undefined ? cfg.skinPart : 1) : sleevePart;
+
+        const armPose = cfg.armPose || "relaxed";
+        let lElb, lWri, rElb, rWri;
+        if (armPose === "hip") {
+          lElb = [-shX - sx(0.085), shY - sy(0.13), -0.015, elR];
+          lWri = [-shX + sx(0.025), shY - sy(0.24), 0.038, wrR];
+          rElb = [shX + sx(0.048), shY - sy(0.15), -0.012, elR];
+          rWri = [shX + sx(0.038), shY - sy(0.28), 0.055, wrR];
+        } else if (armPose === "stride") {
+          const s = stride || 1;
+          lElb = [-shX - sx(0.048), shY - sy(0.145), -0.05 * s, elR];
+          lWri = [-shX - sx(0.032), shY - sy(0.275), -0.11 * s, wrR];
+          rElb = [shX + sx(0.048), shY - sy(0.145), 0.05 * s, elR];
+          rWri = [shX + sx(0.032), shY - sy(0.270), 0.12 * s, wrR];
+        } else if (armPose === "holdInner") {
+          const side = cfg.partnerDir || 1;
+          lElb = [-shX - sx(0.052), shY - sy(0.145), 0.01, elR];
+          lWri = side < 0 ? [-shX - sx(0.01), shY - sy(0.26), 0.085, wrR] : [-shX - sx(0.045), shY - sy(0.275), 0.035, wrR];
+          rElb = [shX + sx(0.052), shY - sy(0.145), 0.01, elR];
+          rWri = side > 0 ? [shX + sx(0.01), shY - sy(0.26), 0.085, wrR] : [shX + sx(0.045), shY - sy(0.275), 0.035, wrR];
+        } else if (armPose === "classic") {
+          // Graceful classical contrapposto bent forearm
+          lElb = [-shX - sx(0.055), shY - sy(0.145), -0.01, elR];
+          lWri = [-shX - sx(0.032), shY - sy(0.270), 0.055, wrR];
+          rElb = [shX + sx(0.052), shY - sy(0.14), 0.01, elR];
+          rWri = [shX - sx(0.025), shY - sy(0.175), 0.125, wrR];
+        } else {
+          lElb = [-shX - sx(0.052), shY - sy(0.145), -0.018, elR];
+          lWri = [-shX - sx(0.036), shY - sy(0.275), 0.048, wrR];
+          rElb = [shX + sx(0.052), shY - sy(0.145), -0.018, elR];
+          rWri = [shX + sx(0.036), shY - sy(0.275), 0.048, wrR];
+        }
+
+        addLimbChain(m, [[-shX * 0.72, shY, 0, shR * 1.05], [-shX, shY, 0, shR], lElb, lWri], limbSeg, [sleevePart, sleevePart, forearmPart, forearmPart]);
+        addLimbChain(m, [[shX * 0.72, shY, 0, shR * 1.05], [shX, shY, 0, shR], rElb, rWri], limbSeg, [sleevePart, sleevePart, forearmPart, forearmPart]);
+
+        if (cfg.wideSleeves) {
+          addWideSleeves(m, cfg.wideSleeves, shX, shY, lElb, rElb, sx, sy, limbSeg, sleevePart);
+        }
+
+        const handPart = cfg.handPart !== undefined ? cfg.handPart : (cfg.skinPart !== undefined ? cfg.skinPart : 1);
+        addSculptedHand(m, lWri[0], lWri[1], lWri[2], lWri[0] - lElb[0], lWri[1] - lElb[1] - 0.06, lWri[2] - lElb[2] + 0.03, wScale, handPart);
+        addSculptedHand(m, rWri[0], rWri[1], rWri[2], rWri[0] - rElb[0], rWri[1] - rElb[1] - 0.06, rWri[2] - rElb[2] + 0.03, wScale, handPart);
+
+        // 5. Anatomical Head, Hair, & Optional Headpiece
+        const headScale = (cfg.headScale || 1.0) * wScale;
+        const headY = sy(cfg.headY || (isMale ? 0.855 : 0.825));
+        addSculptedHead(m, 0, headY, 0.005, cfg.headYaw || 0, isMale, cfg.hairStyle, headScale, cfg.skinPart !== undefined ? cfg.skinPart : 1, cfg.hairPart !== undefined ? cfg.hairPart : 2, seg);
+        if (cfg.hat) addHatOrHeadpiece(m, cfg.hat, headY, headScale, cfg.hatPart !== undefined ? cfg.hatPart : 3);
+
+        return finalizeMesh(m);
+      }
+
+      // Reusable Anatomical Profiles for Series II
+      const MALE_JACKET_PROF = [
+        [0.42, 0, 0, 0], [0.42, 0.148, 0.102, 0], [0.50, 0.142, 0.098, 0.004],
+        [0.60, 0.168, 0.114, 0.010], [0.71, 0.194, 0.116, 0.004], [0.755, 0.088, 0.075, 0], [0.755, 0, 0, 0]
+      ];
+      const MALE_ROBE_PROF = [
+        [0.20, 0, 0, 0], [0.20, 0.215, 0.175, -0.005], [0.36, 0.180, 0.140, -0.004],
+        [0.49, 0.148, 0.108, 0.003], [0.61, 0.172, 0.118, 0.010], [0.72, 0.196, 0.118, 0.004],
+        [0.76, 0.092, 0.078, 0], [0.76, 0, 0, 0]
+      ];
+      const FEM_MERMAID_PROF = [
+        [0.03, 0, 0, 0], [0.03, 0.245, 0.220, -0.010], [0.18, 0.145, 0.125, -0.006],
+        [0.36, 0.155, 0.135, -0.004], [0.50, 0.100, 0.082, 0.002], [0.60, 0.138, 0.110, 0.014],
+        [0.69, 0.144, 0.092, 0.002], [0.725, 0.066, 0.058, 0], [0.725, 0, 0, 0]
+      ];
+      const FEM_COLUMN_PROF = [
+        [0.03, 0, 0, 0], [0.03, 0.210, 0.190, -0.008], [0.25, 0.175, 0.155, -0.006],
+        [0.42, 0.146, 0.126, -0.003], [0.50, 0.102, 0.084, 0.002], [0.60, 0.138, 0.110, 0.014],
+        [0.69, 0.144, 0.092, 0.002], [0.725, 0.066, 0.058, 0], [0.725, 0, 0, 0]
+      ];
+      const FEM_MINI_PROF = [
+        [0.32, 0, 0, 0], [0.32, 0.205, 0.178, -0.004], [0.43, 0.160, 0.136, -0.002],
+        [0.52, 0.125, 0.102, 0.004], [0.61, 0.140, 0.110, 0.012], [0.69, 0.142, 0.090, 0.002],
+        [0.725, 0.066, 0.058, 0], [0.725, 0, 0, 0]
+      ];
+
+      function buildCouplesCatalog() {
+        return [
+          {
+            id: 11, num: "11", title: "Art Deco Bronze Statuettes",
+            desc: "Double-breasted tuxedo with bow-tie vs fluted mermaid evening gown & Marcel wave bob.",
+            styleMode: 5, maleScale: 1.05, femScale: 0.97,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_JACKET_PROF, lapels: { bowtie: true, shirtPart: 1, lapelPart: 0, tiePart: 3 }, armPose: "relaxed", hairStyle: "quiff", headYaw: 0.14 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_MERMAID_PROF, fullGown: true, pleatCount: 10, pleatAmp: 0.085, pleatStartY: 0.03, pleatEndY: 0.26, belt: { y: 0.50, rx: 0.105, rz: 0.086, part: 3 }, armPose: "classic", shortSleeves: true, heels: true, hairStyle: "marcel", headYaw: -0.14 })
+            }
+          },
+          {
+            id: 12, num: "12", title: "Classical Marble Drapery",
+            desc: "Sculpted museum marble with draped Greco-Roman toga mantle vs belted peplos column folds.",
+            styleMode: 6, maleScale: 1.05, femScale: 0.97,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_ROBE_PROF, cape: { kind: "toga", part: 3 }, pleatCount: 8, pleatAmp: 0.06, pleatStartY: 0.20, pleatEndY: 0.55, skinPart: 1, hairPart: 2, armPose: "classic", shortSleeves: true, hairStyle: "curls", headYaw: 0.16 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_COLUMN_PROF, fullGown: true, pleatCount: 14, pleatAmp: 0.075, pleatStartY: 0.03, pleatEndY: 0.52, belt: { y: 0.50, rx: 0.105, rz: 0.088, part: 3 }, armPose: "classic", shortSleeves: true, hairStyle: "braidbun", headYaw: -0.16 })
+            }
+          },
+          {
+            id: 13, num: "13", title: "Cyber-Minimalist Monoliths",
+            desc: "Deep carbon coat with glowing high collar vs sculpted bodysuit, flared peplum, & cyber-ponytail.",
+            styleMode: 7, maleScale: 1.06, femScale: 0.97,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_ROBE_PROF, torsoPart: 2, sleevePart: 2, pantsPart: 2, collar: { kind: "highCollar", part: 3 }, belt: { y: 0.49, rx: 0.152, rz: 0.112, part: 3 }, armPose: "relaxed", hairStyle: "sidepart", headYaw: 0.10 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_MINI_PROF, torsoPart: 2, sleevePart: 2, pantsPart: 2, cape: { kind: "peplum", part: 2 }, collar: { kind: "highCollar", part: 3 }, belt: { y: 0.51, rx: 0.128, rz: 0.105, part: 3 }, heels: true, armPose: "hip", hairStyle: "ponytail", headYaw: -0.10 })
+            }
+          },
+          {
+            id: 14, num: "14", title: "Origami Paper Maquette",
+            desc: "Crisp faceted geometric paper-fold cape & blazer vs angular pleated fan-skirt & crown crest.",
+            styleMode: 1, maleScale: 1.04, femScale: 0.96,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", polySeg: 6, torsoProfile: MALE_JACKET_PROF, cape: { kind: "halfcape", part: 3 }, armPose: "stride", stride: 0.4, hairStyle: "quiff", headYaw: 0.15 }),
+              female: buildArticulatedHuman({ sex: "F", polySeg: 6, torsoProfile: FEM_COLUMN_PROF, fullGown: true, pleatCount: 6, pleatAmp: 0.11, pleatStartY: 0.03, pleatEndY: 0.50, armPose: "hip", shortSleeves: true, hat: "crown", hairStyle: "chignon", headYaw: -0.15 })
+            }
+          },
+          {
+            id: 15, num: "15", title: "Kimono & Haori Silhouette",
+            desc: "Broad-sleeved Haori coat & pleated Hakama trousers vs Obi-belted kimono with back bow & chignon.",
+            styleMode: 0, maleScale: 1.04, femScale: 0.96,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_JACKET_PROF, wideSleeves: "kimono", widePants: true, collar: { kind: "kimonoCollar", part: 3 }, belt: { y: 0.44, rx: 0.152, rz: 0.108, part: 2, buckle: false }, armPose: "relaxed", hairStyle: "slickbeard", headYaw: 0.12 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_COLUMN_PROF, fullGown: true, wideSleeves: "kimono", collar: { kind: "kimonoCollar", part: 1 }, belt: { y: 0.50, rx: 0.116, rz: 0.098, halfH: 0.055, part: 3, buckle: false }, cape: { kind: "obiBow", part: 3 }, armPose: "classic", hairStyle: "chignon", headYaw: -0.12 })
+            }
+          },
+          {
+            id: 16, num: "16", title: "Cozy Autumn Layers",
+            desc: "Chunky knit sweater & draped scarf vs belted wool coat, knee boots, waves, & French beret.",
+            styleMode: 2, maleScale: 1.04, femScale: 0.96,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_JACKET_PROF, wScale: 1.05, collar: { kind: "scarf", part: 3 }, armPose: "relaxed", hairStyle: "curls", headYaw: 0.12 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_MINI_PROF, pantsPart: 2, belt: { y: 0.51, rx: 0.130, rz: 0.106, part: 2 }, armPose: "holdInner", partnerDir: -1, hat: "beret", hatPart: 3, hairStyle: "waves", headYaw: -0.12 })
+            }
+          },
+          {
+            id: 17, num: "17", title: "Luminous Ribbon Glass",
+            desc: "Translucent backlit frosted glass couple with glowing gold sash, collar, & walking gesture.",
+            styleMode: 3, maleScale: 1.05, femScale: 0.97,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_JACKET_PROF, skinPart: 0, hairPart: 0, pantsPart: 0, handPart: 0, collar: { kind: "scarf", part: 3 }, stride: 0.5, armPose: "holdInner", partnerDir: 1, hairStyle: "quiff", headYaw: 0.18 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_MERMAID_PROF, fullGown: true, pleatCount: 10, pleatAmp: 0.08, pleatStartY: 0.03, pleatEndY: 0.30, skinPart: 0, hairPart: 0, pantsPart: 0, handPart: 0, belt: { y: 0.50, rx: 0.106, rz: 0.088, part: 3 }, shortSleeves: true, armPose: "holdInner", partnerDir: -1, hairStyle: "waves", headYaw: -0.18 })
+            }
+          },
+          {
+            id: 18, num: "18", title: "1960s Retro Mod",
+            desc: "Slim blazer over dark turtleneck with pompadour vs structured trapeze mini-dress & 60s beehive.",
+            styleMode: 0, maleScale: 1.04, femScale: 0.96,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_JACKET_PROF, collar: { kind: "turtleneck", part: 2 }, lapels: { tie: false, shirtPart: 2, lapelPart: 0 }, armPose: "relaxed", hairStyle: "pompadour", headYaw: 0.15 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_MINI_PROF, shortSleeves: true, heels: true, belt: { y: 0.44, rx: 0.162, rz: 0.138, part: 3 }, armPose: "hip", hairStyle: "beehive", headYaw: -0.15 })
+            }
+          },
+          {
+            id: 19, num: "19", title: "Noble Cape & Bustle Gown",
+            desc: "Bronze-finish frock coat & sweeping left half-cape vs puffed-sleeve Victorian bustle gown.",
+            styleMode: 5, maleScale: 1.06, femScale: 0.97,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_ROBE_PROF, cape: { kind: "halfcape", part: 2 }, lapels: { tie: true, shirtPart: 1, lapelPart: 0, tiePart: 3 }, armPose: "classic", hairStyle: "slickbeard", headYaw: 0.14 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_COLUMN_PROF, fullGown: true, pleatCount: 12, pleatAmp: 0.075, pleatStartY: 0.03, pleatEndY: 0.48, cape: { kind: "bustle", part: 0 }, wideSleeves: "puff", shortSleeves: true, heels: true, armPose: "classic", hairStyle: "chignon", headYaw: -0.14 })
+            }
+          },
+          {
+            id: 20, num: "20", title: "High-Clarity Diorama Icons",
+            desc: "Clean architectural hero silhouettes tuned for effortless readability both close up & zoomed out.",
+            styleMode: 0, maleScale: 1.06, femScale: 0.98,
+            meshes: {
+              male: buildArticulatedHuman({ sex: "M", torsoProfile: MALE_JACKET_PROF, wScale: 1.08, lapels: { tie: true, shirtPart: 1, lapelPart: 0, tiePart: 3 }, belt: { y: 0.45, rx: 0.150, rz: 0.106, part: 2 }, armPose: "holdInner", partnerDir: 1, hairStyle: "quiff", headYaw: 0.18 }),
+              female: buildArticulatedHuman({ sex: "F", torsoProfile: FEM_COLUMN_PROF, fullGown: true, wScale: 1.05, pleatCount: 10, pleatAmp: 0.095, pleatStartY: 0.03, pleatEndY: 0.50, belt: { y: 0.50, rx: 0.106, rz: 0.088, part: 3 }, shortSleeves: true, armPose: "holdInner", partnerDir: -1, hairStyle: "halo", headYaw: -0.18 })
+            }
+          }
+        ];
+      }
+
+      globalScope.buildCouplesCatalog = buildCouplesCatalog;
+
+      if (typeof document === "undefined" || !document.getElementById("gl-stage")) {
+        return;
+      }
+
+      const PALETTES = {
+        politics: { colM: [0.23, 0.51, 0.77], hexM: "#3b82c4", colF: [0.85, 0.31, 0.31], hexF: "#d94e4e" },
+        religion: { colM: [0.26, 0.60, 0.79], hexM: "#4298c9", colF: [0.77, 0.36, 0.54], hexF: "#c45c8a" },
+        terracotta: { colM: [0.36, 0.49, 0.62], hexM: "#5c7d9e", colF: [0.82, 0.45, 0.35], hexF: "#d17359" },
+        contrast: { colM: [0.28, 0.72, 0.80], hexM: "#47b8cc", colF: [0.90, 0.66, 0.25], hexF: "#e6a73c" }
+      };
+
+      const VS_SRC = `#version 300 es
+        in vec3 a_pos;
+        in vec3 a_nrm;
+        in float a_part;
+
+        uniform mat4 u_vp;
+        uniform vec3 u_offset;
+        uniform float u_scale;
+        uniform float u_yaw;
+
+        out vec3 v_worldPos;
+        out vec3 v_nrm;
+        out float v_part;
+        out float v_partY;
+
+        void main() {
+          float ca = cos(u_yaw);
+          float sa = sin(u_yaw);
+          vec3 rp = vec3(a_pos.x * ca + a_pos.z * sa, a_pos.y, -a_pos.x * sa + a_pos.z * ca);
+          vec3 rn = vec3(a_nrm.x * ca + a_nrm.z * sa, a_nrm.y, -a_nrm.x * sa + a_nrm.z * ca);
+          vec3 wp = u_offset + rp * u_scale;
+          gl_Position = u_vp * vec4(wp, 1.0);
+          v_worldPos = wp;
+          v_nrm = normalize(rn);
+          v_part = a_part;
+          v_partY = a_pos.y;
+        }
+      `;
+
+      const FS_SRC = `#version 300 es
+        precision highp float;
+
+        uniform vec3 u_camPos;
+        uniform vec3 u_color;
+        uniform float u_styleMode;
+
+        in vec3 v_worldPos;
+        in vec3 v_nrm;
+        in float v_part;
+        in float v_partY;
+
+        out vec4 fragColor;
+
+        void main() {
+          vec3 N = normalize(v_nrm);
+          if (u_styleMode > 0.5 && u_styleMode < 1.5) {
+            N = normalize(cross(dFdx(v_worldPos), dFdy(v_worldPos)));
+          }
+          vec3 V = normalize(u_camPos - v_worldPos);
+          vec3 L1 = normalize(vec3(0.55, 0.85, 0.58));
+          vec3 L2 = normalize(vec3(-0.72, 0.35, -0.45));
+          vec3 L3 = normalize(vec3(-0.15, 0.55, -0.82));
+          float diff1 = max(dot(N, L1), 0.0);
+          float diff2 = max(dot(N, L2), 0.0);
+          float backRim = max(dot(N, L3), 0.0);
+          float groundBounce = max(-N.y, 0.0) * 0.14;
+          vec3 H = normalize(L1 + V);
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4);
+
+          vec3 baseCol = u_color;
+          if (u_styleMode > 6.5) {
+            // 7: Cyber-obsidian with glowing lens seams
+            if (v_part > 2.5) baseCol = mix(u_color, vec3(0.95, 0.98, 1.0), 0.25);
+            else if (v_part > 1.5) baseCol = vec3(0.08, 0.10, 0.15);
+            else if (v_part > 0.5) baseCol = mix(u_color, vec3(0.95, 0.89, 0.82), 0.65);
+          } else if (u_styleMode > 5.5) {
+            // 6: Classical Carrara Marble with subtle veining
+            float vein = 0.5 + 0.5 * sin(v_worldPos.x * 16.0 + v_worldPos.y * 11.0 + v_worldPos.z * 9.0);
+            vec3 marble = mix(vec3(0.86, 0.88, 0.92), vec3(0.68, 0.72, 0.78), vein * 0.22);
+            if (v_part > 2.5) baseCol = mix(u_color, vec3(0.95, 0.86, 0.62), 0.45);
+            else if (v_part > 1.5) baseCol = mix(marble, u_color, 0.14);
+            else if (v_part > 0.5) baseCol = mix(marble, vec3(0.96, 0.92, 0.88), 0.55);
+            else baseCol = mix(marble, u_color, 0.26);
+          } else if (u_styleMode > 4.5) {
+            // 5: Art Deco Bronze & Satin Gold
+            vec3 bronze = mix(u_color * 0.62, vec3(0.66, 0.46, 0.26), 0.55);
+            if (v_part > 2.5) baseCol = vec3(0.92, 0.76, 0.42);
+            else if (v_part > 1.5) baseCol = bronze * 0.62;
+            else if (v_part > 0.5) baseCol = mix(bronze, vec3(0.92, 0.82, 0.66), 0.48);
+            else baseCol = bronze;
+          } else if (u_styleMode > 2.5 && u_styleMode < 3.5) {
+            // 3: Frosted glass
+            if (v_part > 2.5) baseCol = vec3(0.96, 0.84, 0.48);
+            else baseCol = mix(u_color, vec3(0.88, 0.94, 0.98), 0.42);
+          } else {
+            if (v_part > 2.5) baseCol = mix(u_color, vec3(0.95, 0.84, 0.52), 0.65);
+            else if (v_part > 1.5) baseCol = mix(u_color * 0.38, vec3(0.12, 0.15, 0.22), 0.56);
+            else if (v_part > 0.5) baseCol = mix(u_color, vec3(0.95, 0.89, 0.82), 0.56);
+          }
+
+          float ao = mix(0.66, 1.0, smoothstep(0.0, 0.24, v_partY));
+          vec3 col;
+          if (u_styleMode > 6.5) {
+            float spec = pow(max(dot(N, H), 0.0), 36.0);
+            col = baseCol * ao * (0.34 + 0.62 * diff1 + 0.24 * diff2 + 0.16 * backRim);
+            col += vec3(0.9, 0.96, 1.0) * spec * 0.34 + mix(u_color, vec3(0.8, 0.95, 1.0), 0.35) * fresnel * 0.42;
+            if (v_part > 2.5) col += u_color * (0.48 + 0.35 * fresnel);
+          } else if (u_styleMode > 4.5 && u_styleMode < 5.5) {
+            float spec = pow(max(dot(N, H), 0.0), 34.0);
+            col = baseCol * ao * (0.28 + 0.72 * diff1 + 0.26 * diff2 + 0.20 * backRim + groundBounce);
+            col += mix(baseCol, vec3(1.0, 0.90, 0.70), 0.6) * spec * 0.62 + vec3(0.95, 0.82, 0.56) * fresnel * 0.40;
+          } else if (u_styleMode > 2.5 && u_styleMode < 3.5) {
+            float spec = pow(max(dot(N, H), 0.0), 42.0);
+            float core = pow(max(dot(N, V), 0.0), 1.4);
+            col = baseCol * (0.46 + 0.54 * diff1 + 0.24 * diff2 + 0.16 * backRim + groundBounce) * ao;
+            col += u_color * core * 0.28 + vec3(0.92, 0.97, 1.0) * (spec * 0.55 + fresnel * 0.64);
+            if (v_part > 2.5) col += vec3(0.32, 0.24, 0.08);
+          } else if (u_styleMode > 1.5 && u_styleMode < 2.5) {
+            float wrapDiff = max(0.0, (dot(N, L1) + 0.35) / 1.35);
+            float spec = pow(max(dot(N, H), 0.0), 38.0);
+            col = baseCol * ao * (0.32 + 0.64 * wrapDiff + 0.22 * diff2 + 0.14 * backRim + groundBounce);
+            col += vec3(1.0) * spec * 0.44 + mix(baseCol, vec3(0.9, 0.95, 1.0), 0.4) * fresnel * 0.36;
+          } else {
+            float spec = pow(max(dot(N, H), 0.0), 26.0);
+            col = baseCol * ao * (0.34 + 0.64 * diff1 + 0.22 * diff2 + 0.16 * backRim + groundBounce);
+            col += vec3(0.94, 0.97, 1.0) * spec * 0.30 + mix(baseCol, vec3(0.86, 0.94, 1.0), 0.35) * fresnel * 0.38;
+          }
+          fragColor = vec4(col, 1.0);
+        }
+      `;
+
+      const LINE_VS = `#version 300 es
+        in vec3 a_pos;
+        in vec4 a_col;
+        uniform mat4 u_vp;
+        out vec4 v_col;
+        void main() {
+          gl_Position = u_vp * vec4(a_pos, 1.0);
+          v_col = a_col;
+        }
+      `;
+
+      const LINE_FS = `#version 300 es
+        precision mediump float;
+        in vec4 v_col;
+        out vec4 fragColor;
+        void main() { fragColor = v_col; }
+      `;
+
+      const canvas = document.getElementById("gl-stage");
+      const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: false, antialias: true });
+      if (!gl) return;
+
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+        return s;
+      }
+
+      function createProg(vs, fs) {
+        const p = gl.createProgram();
+        gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+        gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+        return p;
+      }
+
+      const figProg = createProg(VS_SRC, FS_SRC);
+      const figLoc = {
+        vp: gl.getUniformLocation(figProg, "u_vp"),
+        offset: gl.getUniformLocation(figProg, "u_offset"),
+        scale: gl.getUniformLocation(figProg, "u_scale"),
+        yaw: gl.getUniformLocation(figProg, "u_yaw"),
+        camPos: gl.getUniformLocation(figProg, "u_camPos"),
+        color: gl.getUniformLocation(figProg, "u_color"),
+        styleMode: gl.getUniformLocation(figProg, "u_styleMode")
+      };
+
+      const lineProg = createProg(LINE_VS, LINE_FS);
+      const lineVpLoc = gl.getUniformLocation(lineProg, "u_vp");
+      const lineVao = gl.createVertexArray();
+      gl.bindVertexArray(lineVao);
+      const lineVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, lineVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, 256 * 7 * 4, gl.DYNAMIC_DRAW);
+      const lPos = gl.getAttribLocation(lineProg, "a_pos");
+      const lCol = gl.getAttribLocation(lineProg, "a_col");
+      gl.enableVertexAttribArray(lPos);
+      gl.vertexAttribPointer(lPos, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lCol);
+      gl.vertexAttribPointer(lCol, 4, gl.FLOAT, false, 28, 12);
+
+      function uploadMesh(geo) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        const vbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, geo.vertices, gl.STATIC_DRAW);
+        const ibo = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.STATIC_DRAW);
+        const p = gl.getAttribLocation(figProg, "a_pos");
+        const n = gl.getAttribLocation(figProg, "a_nrm");
+        const pt = gl.getAttribLocation(figProg, "a_part");
+        gl.enableVertexAttribArray(p);
+        gl.vertexAttribPointer(p, 3, gl.FLOAT, false, 28, 0);
+        gl.enableVertexAttribArray(n);
+        gl.vertexAttribPointer(n, 3, gl.FLOAT, false, 28, 12);
+        gl.enableVertexAttribArray(pt);
+        gl.vertexAttribPointer(pt, 1, gl.FLOAT, false, 28, 24);
+        gl.bindVertexArray(null);
+        return { vao, count: geo.indexCount };
+      }
+
+      const pedMesh = createMesh();
+      addSculptedTorso(pedMesh, [[0,0,0,0],[0,1.22,1.22,0],[0.03,1.26,1.26,0],[0.05,1.22,1.22,0],[0.05,0,0,0]], 36, 2, {});
+      const pedGpu = uploadMesh(finalizeMesh(pedMesh));
+
+      const catalog = buildCouplesCatalog();
+      const gpuCouples = catalog.map((c) => ({
+        ...c,
+        maleGpu: uploadMesh(c.meshes.male),
+        femGpu: uploadMesh(c.meshes.female),
+        yaw: 0.35 + (c.id - 11) * 0.18,
+        pitch: 0.34,
+        zoom: 1.0
+      }));
+
+      const state = {
+        palette: "politics",
+        distMode: "close",
+        autoSpin: true,
+        showBond: true,
+        modalItem: null,
+        modalYaw: 0.38,
+        modalPitch: 0.30,
+        modalZoom: 1.0
+      };
+
+      const gridEl = document.getElementById("concepts-grid");
+      const stageEls = new Map();
+
+      function buildCards() {
+        const pal = PALETTES[state.palette];
+        gridEl.innerHTML = "";
+        for (let i = 0; i < gpuCouples.length; i++) {
+          const item = gpuCouples[i];
+          const card = document.createElement("article");
+          card.className = "concept-card";
+
+          const head = document.createElement("div");
+          head.className = "card-head";
+          head.innerHTML = `
+            <div class="card-num">CONCEPT ${item.num}</div>
+            <div class="card-title">${item.title}</div>
+            <div class="card-desc">${item.desc}</div>
+          `;
+
+          const stage = document.createElement("div");
+          stage.className = "stage-box";
+          stage.innerHTML = `<span class="stage-hint">Drag to orbit</span>`;
+          stageEls.set(item.id, stage);
+
+          let drag = null;
+          stage.addEventListener("pointerdown", (e) => {
+            drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            stage.setPointerCapture(e.pointerId);
+          });
+          stage.addEventListener("pointermove", (e) => {
+            if (!drag || drag.id !== e.pointerId) return;
+            item.yaw += (e.clientX - drag.x) * 0.014;
+            item.pitch = Math.max(0.08, Math.min(1.25, item.pitch + (e.clientY - drag.y) * 0.01));
+            drag.x = e.clientX;
+            drag.y = e.clientY;
+          });
+          const endDrag = (e) => {
+            if (drag && drag.id === e.pointerId) {
+              try { stage.releasePointerCapture(e.pointerId); } catch (_) {}
+              drag = null;
+            }
+          };
+          stage.addEventListener("pointerup", endDrag);
+          stage.addEventListener("pointercancel", endDrag);
+          stage.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            item.zoom = Math.max(0.55, Math.min(2.1, item.zoom * (e.deltaY < 0 ? 1.1 : 0.9)));
+          }, { passive: false });
+
+          const foot = document.createElement("div");
+          foot.className = "card-foot";
+          const pills = document.createElement("div");
+          pills.className = "pair-pills";
+          pills.innerHTML = `
+            <span><i class="swatch-dot" style="background:${pal.hexM}"></i>Male</span>
+            <span><i class="swatch-dot" style="background:${pal.hexF}"></i>Female</span>
+          `;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "inspect-btn";
+          btn.textContent = "Inspect";
+          btn.addEventListener("click", () => openModal(item));
+
+          foot.append(pills, btn);
+          card.append(head, stage, foot);
+          gridEl.appendChild(card);
+        }
+      }
+
+      function refreshSwatches() {
+        const pal = PALETTES[state.palette];
+        gridEl.querySelectorAll(".pair-pills").forEach((p) => {
+          const dots = p.querySelectorAll(".swatch-dot");
+          if (dots[0]) dots[0].style.background = pal.hexM;
+          if (dots[1]) dots[1].style.background = pal.hexF;
+        });
+      }
+
+      const modalEl = document.getElementById("spotlight-modal");
+      const modalStage = document.getElementById("modal-stage");
+      const modalNum = document.getElementById("modal-num");
+      const modalTitle = document.getElementById("modal-title");
+      const modalDesc = document.getElementById("modal-desc");
+
+      function openModal(item) {
+        state.modalItem = item;
+        state.modalYaw = item.yaw;
+        state.modalPitch = item.pitch;
+        state.modalZoom = 1.0;
+        modalNum.textContent = `CONCEPT ${item.num}`;
+        modalTitle.textContent = item.title;
+        modalDesc.textContent = item.desc;
+        modalEl.classList.remove("hidden");
+      }
+
+      function closeModal() {
+        state.modalItem = null;
+        modalEl.classList.add("hidden");
+      }
+
+      document.getElementById("modal-close").addEventListener("click", closeModal);
+      modalEl.addEventListener("click", (e) => {
+        if (e.target === modalEl) closeModal();
+      });
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.modalItem) closeModal();
+      });
+
+      let mDrag = null;
+      modalStage.addEventListener("pointerdown", (e) => {
+        mDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        modalStage.setPointerCapture(e.pointerId);
+      });
+      modalStage.addEventListener("pointermove", (e) => {
+        if (!mDrag || mDrag.id !== e.pointerId) return;
+        state.modalYaw += (e.clientX - mDrag.x) * 0.012;
+        state.modalPitch = Math.max(0.06, Math.min(1.3, state.modalPitch + (e.clientY - mDrag.y) * 0.009));
+        mDrag.x = e.clientX;
+        mDrag.y = e.clientY;
+      });
+      modalStage.addEventListener("pointerup", (e) => {
+        if (mDrag && mDrag.id === e.pointerId) {
+          try { modalStage.releasePointerCapture(e.pointerId); } catch (_) {}
+          mDrag = null;
+        }
+      });
+      modalStage.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        state.modalZoom = Math.max(0.55, Math.min(2.2, state.modalZoom * (e.deltaY < 0 ? 1.1 : 0.9)));
+      }, { passive: false });
+
+      document.getElementById("palette-group").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-palette]");
+        if (!btn) return;
+        state.palette = btn.dataset.palette;
+        document.querySelectorAll("[data-palette]").forEach((b) => b.classList.toggle("active", b === btn));
+        refreshSwatches();
+      });
+
+      document.getElementById("distance-group").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-dist]");
+        if (!btn) return;
+        state.distMode = btn.dataset.dist;
+        document.querySelectorAll("[data-dist]").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+
+      const btnSpin = document.getElementById("btn-spin");
+      btnSpin.addEventListener("click", () => {
+        state.autoSpin = !state.autoSpin;
+        btnSpin.classList.toggle("active", state.autoSpin);
+      });
+
+      const btnBond = document.getElementById("btn-bond");
+      btnBond.addEventListener("click", () => {
+        state.showBond = !state.showBond;
+        btnBond.classList.toggle("active", state.showBond);
+      });
+
+      function makePerspective(fovy, aspect, near, far) {
+        const f = 1 / Math.tan(fovy * 0.5), nf = 1 / (near - far);
+        return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+      }
+
+      function makeLookAt(eye, target) {
+        let fx = target[0] - eye[0], fy = target[1] - eye[1], fz = target[2] - eye[2];
+        const fl = Math.hypot(fx, fy, fz) || 1;
+        fx /= fl; fy /= fl; fz /= fl;
+        let rx = -fz, ry = 0, rz = fx;
+        const rl = Math.hypot(rx, ry, rz) || 1;
+        rx /= rl; ry /= rl; rz /= rl;
+        const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+        return new Float32Array([
+          rx, ux, -fx, 0, ry, uy, -fy, 0, rz, uz, -fz, 0,
+          -(rx * eye[0] + ry * eye[1] + rz * eye[2]),
+          -(ux * eye[0] + uy * eye[1] + uz * eye[2]),
+          (fx * eye[0] + fy * eye[1] + fz * eye[2]),
+          1
+        ]);
+      }
+
+      function mulMat4(a, b) {
+        const out = new Float32Array(16);
+        for (let c = 0; c < 4; c++) {
+          for (let r = 0; r < 4; r++) {
+            out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+          }
+        }
+        return out;
+      }
+
+      const lineVerts = new Float32Array(128 * 7);
+      function pushSeg(idx, x0, y0, z0, x1, y1, z1, r, g, b, a) {
+        const o = idx * 7;
+        lineVerts[o] = x0; lineVerts[o+1] = y0; lineVerts[o+2] = z0;
+        lineVerts[o+3] = r; lineVerts[o+4] = g; lineVerts[o+5] = b; lineVerts[o+6] = a;
+        lineVerts[o+7] = x1; lineVerts[o+8] = y1; lineVerts[o+9] = z1;
+        lineVerts[o+10] = r; lineVerts[o+11] = g; lineVerts[o+12] = b; lineVerts[o+13] = a;
+        return idx + 2;
+      }
+
+      function drawViewport(item, rect, yaw, pitch, zoom, barBottom) {
+        if (rect.width < 10 || rect.height < 10) return;
+        const visTop = Math.max(rect.top, barBottom);
+        const visBottom = Math.min(rect.bottom, window.innerHeight);
+        if (visBottom <= visTop) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const vx = Math.round(rect.left * dpr);
+        const vy = Math.round((window.innerHeight - rect.bottom) * dpr);
+        const vw = Math.round(rect.width * dpr);
+        const vh = Math.round(rect.height * dpr);
+
+        const sx = Math.round(Math.max(0, rect.left) * dpr);
+        const sy = Math.round((window.innerHeight - visBottom) * dpr);
+        const sw = Math.round(Math.min(window.innerWidth, rect.right) * dpr) - sx;
+        const sh = Math.round((visBottom - visTop) * dpr);
+        if (sw <= 1 || sh <= 1) return;
+
+        gl.viewport(vx, vy, vw, vh);
+        gl.scissor(sx, sy, sw, sh);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+
+        const baseDist = state.distMode === "crowd" ? 6.2 : 2.85;
+        const dist = baseDist / zoom;
+        const eye = [
+          Math.sin(yaw) * Math.cos(pitch) * dist,
+          0.54 + Math.sin(pitch) * dist,
+          Math.cos(yaw) * Math.cos(pitch) * dist
+        ];
+        const vp = mulMat4(makePerspective(0.66, vw / vh, 0.2, 30), makeLookAt(eye, [0, 0.50, 0]));
+        const pal = PALETTES[state.palette];
+
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.useProgram(figProg);
+        gl.uniformMatrix4fv(figLoc.vp, false, vp);
+        gl.uniform3fv(figLoc.camPos, eye);
+
+        gl.bindVertexArray(pedGpu.vao);
+        gl.uniform3f(figLoc.offset, 0, -0.05, 0);
+        gl.uniform1f(figLoc.scale, 1.0);
+        gl.uniform1f(figLoc.yaw, 0);
+        gl.uniform3f(figLoc.color, 0.14, 0.21, 0.34);
+        gl.uniform1f(figLoc.styleMode, 0);
+        gl.drawElements(gl.TRIANGLES, pedGpu.count, gl.UNSIGNED_SHORT, 0);
+
+        gl.bindVertexArray(item.maleGpu.vao);
+        gl.uniform3f(figLoc.offset, -0.48, 0.0, 0);
+        gl.uniform1f(figLoc.scale, item.maleScale);
+        gl.uniform1f(figLoc.yaw, 0.28);
+        gl.uniform3fv(figLoc.color, pal.colM);
+        gl.uniform1f(figLoc.styleMode, item.styleMode);
+        gl.drawElements(gl.TRIANGLES, item.maleGpu.count, gl.UNSIGNED_SHORT, 0);
+
+        gl.bindVertexArray(item.femGpu.vao);
+        gl.uniform3f(figLoc.offset, 0.48, 0.0, 0);
+        gl.uniform1f(figLoc.scale, item.femScale);
+        gl.uniform1f(figLoc.yaw, -0.28);
+        gl.uniform3fv(figLoc.color, pal.colF);
+        gl.uniform1f(figLoc.styleMode, item.styleMode);
+        gl.drawElements(gl.TRIANGLES, item.femGpu.count, gl.UNSIGNED_SHORT, 0);
+
+        let lv = 0;
+        const segs = 32;
+        for (let s = 0; s < segs; s++) {
+          const a0 = (s / segs) * Math.PI * 2, a1 = ((s + 1) / segs) * Math.PI * 2;
+          lv = pushSeg(lv, Math.cos(a0) * 1.24, 0.008, Math.sin(a0) * 1.24, Math.cos(a1) * 1.24, 0.008, Math.sin(a1) * 1.24, 0.43, 0.64, 0.72, 0.45);
+        }
+        if (state.showBond) {
+          const yM = item.maleScale * 1.03, yF = item.femScale * 1.03;
+          const topY = Math.max(yM, yF) + 0.22;
+          lv = pushSeg(lv, -0.48, yM, 0, -0.48, topY, 0, 0.90, 0.72, 0.38, 0.95);
+          lv = pushSeg(lv, -0.48, topY, 0, 0.48, topY, 0, 0.90, 0.72, 0.38, 0.95);
+          lv = pushSeg(lv, 0.48, topY, 0, 0.48, yF, 0, 0.90, 0.72, 0.38, 0.95);
+        }
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(lineProg);
+        gl.bindVertexArray(lineVao);
+        gl.uniformMatrix4fv(lineVpLoc, false, vp);
+        gl.bindBuffer(gl.ARRAY_BUFFER, lineVbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, lineVerts.subarray(0, lv * 7));
+        gl.drawArrays(gl.LINES, 0, lv);
+      }
+
+      buildCards();
+
+      let lastT = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastT) / 1000);
+        lastT = now;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.floor(window.innerWidth * dpr);
+        const h = Math.floor(window.innerHeight * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+
+        if (state.autoSpin) {
+          for (let i = 0; i < gpuCouples.length; i++) gpuCouples[i].yaw += dt * 0.42;
+          if (state.modalItem) state.modalYaw += dt * 0.42;
+        }
+
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+
+        const barRect = document.querySelector(".studio-bar").getBoundingClientRect();
+        if (state.modalItem) {
+          drawViewport(state.modalItem, modalStage.getBoundingClientRect(), state.modalYaw, state.modalPitch, state.modalZoom, 0);
+        } else {
+          for (let i = 0; i < gpuCouples.length; i++) {
+            const item = gpuCouples[i], el = stageEls.get(item.id);
+            if (!el) continue;
+            drawViewport(item, el.getBoundingClientRect(), item.yaw, item.pitch, item.zoom, barRect.bottom);
+          }
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })(typeof window !== "undefined" ? window : globalThis);
+  </script>
+</body>
+</html>
