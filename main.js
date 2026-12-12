@@ -36,7 +36,10 @@
   // DOM refs
   const lensBtns = document.querySelectorAll("[data-lens]");
   const camPresetBtns = document.querySelectorAll("[data-cam-preset]");
+  const camDropdown = document.getElementById("cam-dropdown");
+  const camMenu = document.getElementById("cam-menu");
   const btnCamPreset = document.getElementById("btn-cam-preset");
+  const camToastEl = document.getElementById("cam-toast");
   const camActionNote = document.getElementById("cam-action-note");
   const btnSpeed = document.getElementById("btn-speed");
   const btnVoices = document.getElementById("btn-voices");
@@ -56,6 +59,7 @@
   const dramaDropdown = document.getElementById("drama-dropdown");
   const dramaPillBtn = document.getElementById("drama-pill-btn");
   const dramaPillLabel = document.getElementById("drama-pill-label");
+  const dramaStatusEl = document.getElementById("drama-status");
   const dramaMenu = document.getElementById("drama-menu");
   const fpsBadge = document.getElementById("fps-badge");
 
@@ -290,8 +294,8 @@
     }
 
     const specs = {
-      wealth: { left: "Poor", mid: "Mid", right: "Affluent", grad: "linear-gradient(90deg, #723ee8 0%, #1c9af5 25%, #20d486 50%, #fc881e 75%, #ffec4e 100%)" },
-      age: { left: "Child (0)", mid: "Adult (40)", right: "Elder (82+)", grad: "linear-gradient(90deg, #44f272 0%, #1cc6fc 25%, #fcc024 50%, #f24a70 75%, #b858fa 100%)" },
+      wealth: { left: "Poor", mid: "Mid", right: "Affluent", grad: "linear-gradient(90deg, #f8303e 0%, #fc801e 25%, #fad62a 50%, #2ce070 75%, #24e8e0 100%)" },
+      age: { left: "Child (0)", mid: "Adult (40)", right: "Elder (82+)", grad: "linear-gradient(90deg, #24e8e0 0%, #2ce070 25%, #fad62a 50%, #fc801e 75%, #f8303e 100%)" },
       health: { left: "Critical", mid: "Fair", right: "Vital", grad: "linear-gradient(90deg, #f8303e 0%, #fc801e 25%, #fad62a 50%, #2ce070 75%, #24e8e0 100%)" }
     };
     const spec = specs[lens];
@@ -357,6 +361,7 @@
       e.stopPropagation();
       const opening = lensMenu.classList.contains("hidden");
       if (opening) {
+        setCamMenuOpen(false);
         setShockMenuOpen(false);
         setDramaMenuOpen(false);
       }
@@ -492,13 +497,40 @@
     }
   }
 
+  let camToastTimer = null;
+  let camBootDone = false;
+
+  function flashCamToast(label) {
+    if (!camToastEl) return;
+    camToastEl.textContent = label;
+    camToastEl.classList.remove("hidden");
+    if (camToastTimer !== null) clearTimeout(camToastTimer);
+    camToastTimer = setTimeout(() => {
+      camToastEl.classList.add("hidden");
+      camToastTimer = null;
+    }, 1850);
+  }
+
+  function setCamMenuOpen(open) {
+    if (!camMenu || !btnCamPreset) return;
+    camMenu.classList.toggle("hidden", !open);
+    btnCamPreset.classList.toggle("open", open);
+    btnCamPreset.setAttribute("aria-expanded", String(open));
+    if (open && camToastEl) {
+      camToastEl.classList.add("hidden");
+    }
+  }
+
   function setActiveCamPresetChip(id) {
     ui.camPreset = id;
     camPresetBtns.forEach((b) => b.classList.toggle("active", b.dataset.camPreset === id));
+    const label = CAM_PRESET_LABELS[id] || "Atlas";
     if (btnCamPreset) {
-      const label = CAM_PRESET_LABELS[id] || "Atlas";
-      btnCamPreset.setAttribute("data-tip", `Camera: ${label} · Click to cycle (C)`);
+      btnCamPreset.setAttribute("data-tip", `Camera: ${label} · Choose preset (C)`);
       btnCamPreset.setAttribute("aria-label", `Camera: ${label}`);
+    }
+    if (camBootDone && !demoState.running) {
+      flashCamToast(label);
     }
   }
 
@@ -576,6 +608,7 @@
   }
 
   function applyCameraPreset(id) {
+    setCamMenuOpen(false);
     ui.manualCamActive = false;
     ui.manualCamIdleTimer = 0;
     ui.manualCamLastSec = -1;
@@ -651,7 +684,22 @@
     btn.addEventListener("click", () => applyCameraPreset(btn.dataset.camPreset));
   });
 
-  if (btnCamPreset) {
+  if (btnCamPreset && camMenu) {
+    btnCamPreset.addEventListener("click", () => {
+      const opening = camMenu.classList.contains("hidden");
+      if (opening) {
+        setLensMenuOpen(false);
+        setShockMenuOpen(false);
+        setDramaMenuOpen(false);
+      }
+      setCamMenuOpen(opening);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (camDropdown && !camDropdown.contains(e.target) && !camMenu.classList.contains("hidden")) {
+        setCamMenuOpen(false);
+      }
+    });
+  } else if (btnCamPreset) {
     btnCamPreset.addEventListener("click", () => {
       const curIdx = CAM_PRESET_ORDER.indexOf(ui.camPreset);
       const nextId = CAM_PRESET_ORDER[(curIdx + 1) % CAM_PRESET_ORDER.length];
@@ -678,6 +726,7 @@
       const opening = shockMenu.classList.contains("hidden");
       if (opening) {
         setLensMenuOpen(false);
+        setCamMenuOpen(false);
         setDramaMenuOpen(false);
       }
       setShockMenuOpen(opening);
@@ -690,14 +739,19 @@
   }
 
   if (dramaPillBtn && dramaMenu) {
-    dramaPillBtn.addEventListener("click", () => {
+    const toggleDramaMenu = () => {
       const opening = dramaMenu.classList.contains("hidden");
       if (opening) {
         setLensMenuOpen(false);
+        setCamMenuOpen(false);
         setShockMenuOpen(false);
       }
       setDramaMenuOpen(opening);
-    });
+    };
+    dramaPillBtn.addEventListener("click", toggleDramaMenu);
+    if (dramaStatusEl) {
+      dramaStatusEl.addEventListener("click", toggleDramaMenu);
+    }
     document.addEventListener("pointerdown", (e) => {
       if (dramaDropdown && !dramaDropdown.contains(e.target) && !dramaMenu.classList.contains("hidden")) {
         setDramaMenuOpen(false);
@@ -1586,6 +1640,7 @@
     stopDemoSpeech();
     lastCitizenSpeechEndedAt = performance.now() - 400;
     syncCrowdAudioState(performance.now());
+    setCamMenuOpen(false);
     setShockMenuOpen(false);
     setDramaMenuOpen(false);
     if (demoState.rafId !== null) {
@@ -2382,6 +2437,10 @@
       }
       if (lensMenu && !lensMenu.classList.contains("hidden")) {
         setLensMenuOpen(false);
+        return;
+      }
+      if (camMenu && !camMenu.classList.contains("hidden")) {
+        setCamMenuOpen(false);
         return;
       }
       if (shockMenu && !shockMenu.classList.contains("hidden")) {
@@ -4880,6 +4939,14 @@
           ? `Active: ${dNameMap[preset] || "Custom"} · Tap to switch`
           : "Switch society drama scenario"
       );
+      if (dramaStatusEl) {
+        if (isActiveDrama) {
+          dramaStatusEl.style.display = "";
+          dramaStatusEl.textContent = dNameMap[preset] || "Custom";
+        } else {
+          dramaStatusEl.style.display = "none";
+        }
+      }
     }
     if (rulesTabCountEl) {
       rulesTabCountEl.textContent = String(rules.length);
@@ -5009,6 +5076,7 @@
   initAppTooltips();
   renderLensLegend(ui.lens);
   applyCameraPreset("director");
+  camBootDone = true;
   updateSidebar(true);
   requestAnimationFrame(frame);
 })();

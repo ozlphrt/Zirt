@@ -86,12 +86,29 @@
   <div class="glass-bar bottom-dock">
     <div class="bar-group">
       <button id="btn-speed" type="button" class="pill-btn speed-cycle-btn" data-tip="Cycle simulation speed (0.5×, 1×, 2×, 4×)">1&times;</button>
-      <button id="btn-cam-preset" type="button" class="pill-btn icon-pill-btn cam-preset-pill" aria-label="Camera: Director" data-tip="Camera: Director · Click to cycle (C)">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
-          <path d="M2.5 5.2C2.5 4.54 3.04 4 3.7 4H5.3L6.2 2.8H9.8L10.7 4H12.3C12.96 4 13.5 4.54 13.5 5.2V11.5C13.5 12.16 12.96 12.7 12.3 12.7H3.7C3.04 12.7 2.5 12.16 2.5 11.5V5.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-          <circle cx="8" cy="8.3" r="2.2" stroke="currentColor" stroke-width="1.35"/>
-        </svg>
-      </button>
+      <span class="cam-btn-wrap" id="cam-dropdown">
+        <div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera presets">
+          <div class="cam-menu-label">Views</div>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="atlas" role="menuitem">Atlas</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="zenith" role="menuitem">Zenith</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="horizon" role="menuitem">Horizon</button>
+          <div class="cam-menu-label">Live Action</div>
+          <button type="button" class="pill-btn cam-opt active" data-cam-preset="director" role="menuitem">Director</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="births" role="menuitem">Births</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="bonds" role="menuitem">Bonds</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="souls" role="menuitem">Souls</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="crisis" role="menuitem">Crisis</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="shifts" role="menuitem">Shifts</button>
+        </div>
+        <span id="cam-toast" class="cam-toast hidden" role="status" aria-live="polite">Director</span>
+        <button id="btn-cam-preset" type="button" class="pill-btn icon-pill-btn cam-preset-pill" aria-haspopup="true" aria-expanded="false" aria-controls="cam-menu" aria-label="Camera: Director" data-tip="Camera: Director · Choose preset (C)">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+            <path d="M2.5 5.2C2.5 4.54 3.04 4 3.7 4H5.3L6.2 2.8H9.8L10.7 4H12.3C12.96 4 13.5 4.54 13.5 5.2V11.5C13.5 12.16 12.96 12.7 12.3 12.7H3.7C3.04 12.7 2.5 12.16 2.5 11.5V5.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+            <circle cx="8" cy="8.3" r="2.2" stroke="currentColor" stroke-width="1.35"/>
+          </svg>
+          <span class="shock-caret" aria-hidden="true">&#9652;</span>
+        </button>
+      </span>
     </div>
     <div class="bar-divider"></div>
     <div class="bar-group shock-dropdown" id="shock-dropdown">
@@ -118,6 +135,7 @@
         <span id="drama-pill-label">Drama</span>
         <span class="shock-caret" aria-hidden="true">&#9652;</span>
       </button>
+      <span id="drama-status" class="drama-badge" style="display:none;"></span>
     </div>
     <div class="bar-divider"></div>
     <div class="bar-group">

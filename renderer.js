@@ -64,31 +64,25 @@
     [163, 91, 181]   // Traditionalist
   ];
 
-  // Deep Royal Violet -> Electric Cerulean -> Vivid Emerald -> Warm Tangerine -> Radiant Gold
-  const WEALTH_STOPS = [
-    [114, 62, 232],
-    [28, 154, 245],
-    [32, 212, 134],
-    [252, 136, 30],
-    [255, 236, 78]
-  ];
-
-  // Bright Spring Green -> Electric Cyan -> Sunburst Gold -> Vivid Rose-Crimson -> Bright Orchid-Violet
-  const AGE_STOPS = [
-    [68, 242, 114],
-    [28, 198, 252],
-    [252, 192, 36],
-    [242, 74, 112],
-    [184, 88, 250]
-  ];
-
-  // Alarm Crimson -> Bright Orange -> Luminous Yellow -> Vibrant Emerald -> Bright Mint-Cyan
+  // Unified 5-stop scale (Crimson -> Orange -> Yellow -> Emerald -> Mint-Cyan)
   const HEALTH_STOPS = [
     [248, 48, 62],
     [252, 128, 30],
     [250, 214, 42],
     [44, 224, 112],
     [36, 232, 224]
+  ];
+
+  // Poor -> Mid -> Affluent follows the exact Health scale
+  const WEALTH_STOPS = HEALTH_STOPS;
+
+  // Child (Mint-Cyan) -> Adult (Yellow) -> Elder (Crimson) mirrors Health vitality
+  const AGE_STOPS = [
+    [36, 232, 224],
+    [44, 224, 112],
+    [250, 214, 42],
+    [252, 128, 30],
+    [248, 48, 62]
   ];
 
   function getAgentRgb(agent, lens) {
@@ -105,16 +99,9 @@
     }
     if (lens === "health") {
       if (agent.infected > 0) {
-        return lerpRgb([250, 44, 58], [255, 108, 34], clamp((agent.health - 0.55) / 0.45, 0, 1));
+        return lerpRgb([250, 44, 58], [255, 108, 34], clamp((agent.health - 0.30) / 0.55, 0, 1));
       }
-      if (agent.immune > 0) {
-        return lerpRgb([44, 224, 148], [38, 228, 252], clamp(agent.health, 0, 1));
-      }
-      const lifeFrac = clamp(agent.age / Math.max(1, agent.lifespan || 85), 0, 1);
-      const bioWear = Math.max(0, lifeFrac - 0.42) * 0.42;
-      const wAdj = agent.wealth < 12 ? -0.10 : (agent.wealth > 90 ? 0.04 : 0);
-      const effH = clamp(agent.health - bioWear + wAdj, 0, 1);
-      const u = clamp((effH - 0.35) / 0.65, 0, 1);
+      const u = clamp((agent.health - 0.28) / 0.68, 0, 1);
       return sampleRamp5(HEALTH_STOPS, u);
     }
     return POLITICS_RGB[agent.politics] || POLITICS_RGB[2];

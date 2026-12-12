@@ -398,6 +398,114 @@ body {
   color: var(--gold);
 }
 
+.drama-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(251, 113, 133, 0.15);
+  border: 1px solid rgba(251, 113, 133, 0.38);
+  color: #fecdd3;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cam-btn-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cam-toast {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e0f2fe;
+  background: rgba(7, 13, 28, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(110, 164, 184, 0.42);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 42;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+
+.cam-toast.hidden {
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 5px);
+}
+
+.cam-preset-pill {
+  gap: 4px;
+}
+
+.cam-preset-pill.open {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.52);
+  color: #e0f2fe;
+}
+
+.cam-preset-pill.open .shock-caret {
+  transform: rotate(180deg);
+}
+
+.cam-menu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(66px, auto));
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  background: rgba(7, 13, 28, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(110, 164, 184, 0.36);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  z-index: 41;
+  white-space: nowrap;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+}
+
+.cam-menu.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+}
+
+.cam-menu-label {
+  grid-column: 1 / -1;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.72);
+  padding: 2px 2px 0;
+}
+
+.pill-btn.cam-opt {
+  font-size: 11px;
+  padding: 4px 8px;
+  text-align: center;
+}
+
+.pill-btn.cam-opt.active {
+  background: rgba(56, 189, 248, 0.20);
+  border-color: rgba(56, 189, 248, 0.62);
+  color: #e0f2fe;
+}
+
 .icon-pill-btn {
   display: inline-flex;
   align-items: center;
@@ -1540,8 +1648,8 @@ body {
 
 .swatch-politics { background: linear-gradient(90deg, #d94e4e 0%, #e6a73c 35%, #3b82c4 70%, #a35bb5 100%); }
 .swatch-religion { background: linear-gradient(90deg, #e5b244 0%, #4298c9 35%, #47ab6c 70%, #c45c8a 100%); }
-.swatch-wealth   { background: linear-gradient(90deg, #723ee8 0%, #1c9af5 25%, #20d486 50%, #fc881e 75%, #ffec4e 100%); }
-.swatch-age      { background: linear-gradient(90deg, #44f272 0%, #1cc6fc 25%, #fcc024 50%, #f24a70 75%, #b858fa 100%); }
+.swatch-wealth   { background: linear-gradient(90deg, #f8303e 0%, #fc801e 25%, #fad62a 50%, #2ce070 75%, #24e8e0 100%); }
+.swatch-age      { background: linear-gradient(90deg, #24e8e0 0%, #2ce070 25%, #fad62a 50%, #fc801e 75%, #f8303e 100%); }
 .swatch-health   { background: linear-gradient(90deg, #f8303e 0%, #fc801e 25%, #fad62a 50%, #2ce070 75%, #24e8e0 100%); }
 
 .lens-menu {

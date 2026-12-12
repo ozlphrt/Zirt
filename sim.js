@@ -447,8 +447,12 @@
         const sex = Math.random() < 0.5 ? "F" : "M";
         const age = randRange(2, 68);
         const lifespan = randRange(74, 98);
-        const health = clamp(randRange(0.70, 1.0) - (age > 50 ? 0.06 : 0), 0.40, 1.0);
         const wealth = Math.exp(randRange(1.3, 4.1));
+        const initLifeFrac = age / Math.max(1, lifespan);
+        const initVit = clamp((lifespan - 70) / 32, 0, 1);
+        const initWealthAdj = wealth < 12 ? -0.14 : wealth > 45 ? 0.06 : 0;
+        const initAgeWear = Math.max(0, initLifeFrac - 0.32) * 0.45 + (age < 4 ? 0.06 : 0);
+        const health = clamp(0.84 + initVit * 0.14 + initWealthAdj - initAgeWear + randRange(-0.10, 0.08), 0.32, 0.99);
         const religion =
           nearHotspot && Math.random() < 0.35
             ? spot.faithBias
@@ -2514,13 +2518,20 @@
 
         const vit = clamp((p.lifespan - 70) / 32, 0, 1);
         const resMult = 1.18 - vit * 0.36;
-        let healthDelta = (inSpotRichness * 0.052 - 0.008 - crowdPressure * 0.028) * dt;
-        if (p.wealth < 1.5) healthDelta -= 0.025 * dt;
-        else if (p.wealth > 25) healthDelta += 0.018 * dt;
-        if (hasCaregiver) healthDelta += 0.028 * dt;
+        const lifeRatio = p.age / Math.max(1, p.lifespan);
+        const wealthHealthAdj = p.wealth < q25 ? -0.16 : p.wealth < q50 ? -0.05 : p.wealth > q75 ? 0.07 : 0.01;
+        const envHealthAdj = (inSpotRichness - 0.85) * 0.12 - Math.max(0, neighborCount - 3) * 0.025 - crowdPressure * 0.12 - (this.tensionLevel || 0) * 0.05;
+        const ageHealthWear = Math.max(0, lifeRatio - 0.30) * 0.44 + (p.age < 4 ? 0.05 : 0);
+        const shockHealthAdj = shockType === "famine" ? -0.18 : shockType === "plague" ? -0.10 : shockType === "boom" ? 0.05 : 0;
+        const careHealthAdj = hasCaregiver ? 0.08 : 0;
+        const targetHealth = clamp(0.78 + vit * 0.18 + wealthHealthAdj + envHealthAdj - ageHealthWear + shockHealthAdj + careHealthAdj, 0.24, 0.99);
 
-        // Rare natural seasonal illness flare-up in crowded zones
-        if (!plagueActive && p.infected <= 0 && p.immune <= 0 && neighborCount >= 7 && Math.random() < 0.00018 * resMult * dt) {
+        let healthDelta = (targetHealth - p.health) * 0.16 * dt;
+        if (p.wealth < 1.5) healthDelta -= 0.025 * dt;
+
+        // Seasonal illness flare-ups in crowded or low-wealth pockets
+        const baseIllProb = p.wealth < q25 ? 0.00075 : 0.00035;
+        if (!plagueActive && p.infected <= 0 && p.immune <= 0 && neighborCount >= 5 && Math.random() < baseIllProb * resMult * dt) {
           p.infected = randRange(3.5, 5.5);
           this._pushLog(p, `Year ${Math.floor(this.year)}: Contracted seasonal illness`, {
             type: "illness",
@@ -2548,12 +2559,11 @@
           }
         }
 
-        const lifeRatio = p.age / Math.max(1, p.lifespan);
         if (lifeRatio > 0.80) {
           const overFrailty = (lifeRatio - 0.80) / 0.20;
           healthDelta -= (0.045 + 0.14 * overFrailty) * resMult * dYears;
         }
-        const maxVitalityCap = lifeRatio > 0.85 ? clamp(1.0 - (lifeRatio - 0.85) * 1.4, 0.55, 1.0) : 1.0;
+        const maxVitalityCap = lifeRatio > 0.82 ? clamp(1.0 - (lifeRatio - 0.82) * 1.45, 0.50, 1.0) : 1.0;
         p.health = clamp(p.health + healthDelta, 0, Math.max(p.health > maxVitalityCap ? p.health - 0.02 * dYears : 0, maxVitalityCap));
 
         // Mortality check
