@@ -53,6 +53,10 @@
   const btnFamine = document.getElementById("shock-famine");
   const btnPlague = document.getElementById("shock-plague");
   const shockStatus = document.getElementById("shock-status");
+  const dramaDropdown = document.getElementById("drama-dropdown");
+  const dramaPillBtn = document.getElementById("drama-pill-btn");
+  const dramaPillLabel = document.getElementById("drama-pill-label");
+  const dramaMenu = document.getElementById("drama-menu");
   const fpsBadge = document.getElementById("fps-badge");
 
   const sidebar = document.getElementById("sidebar");
@@ -88,8 +92,29 @@
   const studioTabs = document.querySelectorAll("[data-studio-tab]");
   const tabPaneStats = document.getElementById("tab-panel-stats");
   const tabPaneChats = document.getElementById("tab-panel-chats");
+  const tabPaneRules = document.getElementById("tab-panel-rules");
   const tabPaneView = document.getElementById("tab-panel-view");
   const chatTabCountEl = document.getElementById("chat-tab-count");
+  const rulesTabCountEl = document.getElementById("rules-tab-count");
+  const mxQuickActionsEl = document.getElementById("mx-quick-actions");
+  const mxQaLabelEl = document.getElementById("mx-qa-label");
+  const mxQaOpenRulesBtn = document.getElementById("mx-qa-open-rules");
+  const rulesPresetBtns = document.querySelectorAll("[data-social-preset]");
+  const rulesPresetMetaEl = document.getElementById("rules-preset-meta");
+  const tensionMetaEl = document.getElementById("tension-meta");
+  const rulesCountMetaEl = document.getElementById("rules-count-meta");
+  const dialTribalismEl = document.getElementById("dial-tribalism");
+  const dialWealthGapEl = document.getElementById("dial-wealth-gap");
+  const dialVolatilityEl = document.getElementById("dial-volatility");
+  const dialTribalismValEl = document.getElementById("dial-tribalism-val");
+  const dialWealthGapValEl = document.getElementById("dial-wealth-gap-val");
+  const dialVolatilityValEl = document.getElementById("dial-volatility-val");
+  const ruleGroupAEl = document.getElementById("rule-group-a");
+  const ruleActionEl = document.getElementById("rule-action");
+  const ruleGroupBEl = document.getElementById("rule-group-b");
+  const btnAddRuleEl = document.getElementById("btn-add-rule");
+  const btnClearRulesEl = document.getElementById("btn-clear-rules");
+  const activeRulesListEl = document.getElementById("active-rules-list");
   const chatSumTotal = document.getElementById("chat-sum-total");
   const chatSumEvents = document.getElementById("chat-sum-events");
   const chatSumAmbient = document.getElementById("chat-sum-ambient");
@@ -295,6 +320,7 @@
     });
     tabPaneStats.classList.toggle("active", tab === "stats");
     if (tabPaneChats) tabPaneChats.classList.toggle("active", tab === "chats");
+    if (tabPaneRules) tabPaneRules.classList.toggle("active", tab === "rules");
     tabPaneView.classList.toggle("active", tab === "view");
   }
 
@@ -329,7 +355,12 @@
   if (lensPillBtn && lensMenu) {
     lensPillBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      setLensMenuOpen(lensMenu.classList.contains("hidden"));
+      const opening = lensMenu.classList.contains("hidden");
+      if (opening) {
+        setShockMenuOpen(false);
+        setDramaMenuOpen(false);
+      }
+      setLensMenuOpen(opening);
     });
     lensMenu.addEventListener("pointerdown", (e) => e.stopPropagation());
     document.addEventListener("pointerdown", (e) => {
@@ -378,6 +409,7 @@
     ui.paused = !ui.paused;
     if (btnPause) btnPause.textContent = ui.paused ? "Play" : "Pause";
     if (ui.paused) stopCitizenVoice();
+    syncCrowdAudioState();
   }
 
   if (btnPause) btnPause.addEventListener("click", togglePause);
@@ -390,12 +422,19 @@
     }
     if (!ui.chatVoices) {
       stopCitizenVoice();
+      syncCrowdAudioState();
+    } else {
+      crowdAudio.ensureStarted();
+      syncCrowdAudioState();
+      lastCitizenSpeechEndedAt = -10000;
+      tickCitizenVoices(performance.now());
     }
   }
 
   if (btnVoices) {
     btnVoices.addEventListener("click", () => {
       userHasInteracted = true;
+      crowdAudio.ensureStarted();
       setChatVoicesEnabled(!ui.chatVoices);
     });
   }
@@ -416,6 +455,7 @@
     ui.lastLeadAlertMs = 0;
     ui.eventCam = null;
     applyCameraPreset("director");
+    if (typeof renderRulesUI === "function") renderRulesUI();
     updateSidebar(true);
   });
 
@@ -456,7 +496,9 @@
     ui.camPreset = id;
     camPresetBtns.forEach((b) => b.classList.toggle("active", b.dataset.camPreset === id));
     if (btnCamPreset) {
-      btnCamPreset.textContent = `Cam: ${CAM_PRESET_LABELS[id] || "Atlas"}`;
+      const label = CAM_PRESET_LABELS[id] || "Atlas";
+      btnCamPreset.setAttribute("data-tip", `Camera: ${label} · Click to cycle (C)`);
+      btnCamPreset.setAttribute("aria-label", `Camera: ${label}`);
     }
   }
 
@@ -505,7 +547,7 @@
         targetX: focus.x,
         targetZ: focus.z,
         yaw: renderer.yaw + (focus.yawOffset || 0.28),
-        pitch: focus.pitch || 0.35,
+        pitch: focus.pitch || 0.24,
         distance: focus.distance || 340,
         duration: 3.4
       });
@@ -526,7 +568,7 @@
       targetX: cue.x,
       targetZ: cue.z,
       yaw: renderer.yaw + (cue.yawOffset || 0.28),
-      pitch: cue.pitch || 0.36,
+      pitch: cue.pitch || 0.24,
       distance: cue.distance || 260,
       duration: 3.4
     });
@@ -574,7 +616,7 @@
         targetX: spot.x,
         targetZ: spot.z,
         yaw: renderer.yaw + 0.40,
-        pitch: 0.22,
+        pitch: 0.19,
         distance: 1380,
         duration: 5.2
       });
@@ -595,7 +637,7 @@
         targetX: focus.x,
         targetZ: focus.z,
         yaw: renderer.yaw + (focus.yawOffset || 0.28),
-        pitch: focus.pitch || 0.35,
+        pitch: focus.pitch || 0.24,
         distance: focus.distance || 340,
         duration: 5.2
       });
@@ -624,15 +666,41 @@
     shockPillBtn.setAttribute("aria-expanded", String(open));
   }
 
+  function setDramaMenuOpen(open) {
+    if (!dramaMenu || !dramaPillBtn) return;
+    dramaMenu.classList.toggle("hidden", !open);
+    dramaPillBtn.classList.toggle("open", open);
+    dramaPillBtn.setAttribute("aria-expanded", String(open));
+  }
+
   if (shockPillBtn && shockMenu) {
     shockPillBtn.addEventListener("click", () => {
       const opening = shockMenu.classList.contains("hidden");
-      if (opening) setLensMenuOpen(false);
+      if (opening) {
+        setLensMenuOpen(false);
+        setDramaMenuOpen(false);
+      }
       setShockMenuOpen(opening);
     });
     document.addEventListener("pointerdown", (e) => {
       if (shockDropdown && !shockDropdown.contains(e.target) && !shockMenu.classList.contains("hidden")) {
         setShockMenuOpen(false);
+      }
+    });
+  }
+
+  if (dramaPillBtn && dramaMenu) {
+    dramaPillBtn.addEventListener("click", () => {
+      const opening = dramaMenu.classList.contains("hidden");
+      if (opening) {
+        setLensMenuOpen(false);
+        setShockMenuOpen(false);
+      }
+      setDramaMenuOpen(opening);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (dramaDropdown && !dramaDropdown.contains(e.target) && !dramaMenu.classList.contains("hidden")) {
+        setDramaMenuOpen(false);
       }
     });
   }
@@ -853,96 +921,523 @@
   let citizenVoiceBusy = false;
   let activeCitizenUtterance = null;
   let citizenVoiceTimer = null;
-  let lastCitizenSpeechEndedAt = 0;
+  let lastCitizenSpeechEndedAt = -10000;
   let lastSpokenPersonId = null;
   let lastSpokenVoiceName = "";
   let lastSpokenPitch = 1.0;
+  let lastSpokenRate = 1.0;
   const spokenBalloonKeys = [];
   const spokenBalloonSet = new Set();
 
+  function sampleNearbyCrowdAudio() {
+    if (!renderer || !sim || !sim.people) {
+      return {
+        density: 0,
+        closeness: 0,
+        femaleShare: 0.5,
+        maleShare: 0.5,
+        childShare: 0,
+        elderShare: 0,
+        activity: 0,
+        sickShare: 0,
+        distress: 0,
+        liveliness: 0
+      };
+    }
+    const camX = (renderer.camPos && Number.isFinite(renderer.camPos[0])) ? renderer.camPos[0] : (renderer.targetX || 0);
+    const camZ = (renderer.camPos && Number.isFinite(renderer.camPos[2])) ? renderer.camPos[2] : (renderer.targetZ || 0);
+    const tx = Number.isFinite(renderer.targetX) ? renderer.targetX : camX;
+    const tz = Number.isFinite(renderer.targetZ) ? renderer.targetZ : camZ;
+    const earX = camX * 0.45 + tx * 0.55;
+    const earZ = camZ * 0.45 + tz * 0.55;
+    const R = 380;
+    const R2 = R * R;
+
+    let totalW = 0;
+    let femaleW = 0;
+    let maleW = 0;
+    let childW = 0;
+    let elderW = 0;
+    let movingW = 0;
+    let sickW = 0;
+    const coalW = [0, 0, 0, 0, 0];
+
+    const people = sim.people;
+    for (let i = 0; i < people.length; i++) {
+      const p = people[i];
+      if (!p || !p.alive) continue;
+      const dx = p.x - earX;
+      const dz = p.z - earZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= R2) continue;
+      const wNorm = 1 - Math.sqrt(d2) / R;
+      const w = wNorm * wNorm;
+      totalW += w;
+      if (p.sex === "M") maleW += w;
+      else femaleW += w;
+      if (p.age < 15) childW += w;
+      else if (p.age >= 66) elderW += w;
+      movingW += w * Math.min(1, p._walkAmp || 0);
+      if ((p.health ?? 1) < 0.45) sickW += w;
+      const cIdx = p.coalition | 0;
+      if (cIdx >= 0 && cIdx < 5) coalW[cIdx] += w;
+    }
+
+    const invW = totalW > 0.0001 ? 1 / totalW : 0;
+    const femaleShare = totalW > 0.0001 ? femaleW * invW : 0.5;
+    const maleShare = totalW > 0.0001 ? maleW * invW : 0.5;
+    const childShare = totalW > 0.0001 ? childW * invW : 0;
+    const elderShare = totalW > 0.0001 ? elderW * invW : 0;
+    const activity = totalW > 0.0001 ? movingW * invW : 0;
+    const sickShare = totalW > 0.0001 ? sickW * invW : 0;
+
+    let coalMix = 0;
+    if (totalW > 0.0001) {
+      let maxShare = 0;
+      for (let i = 0; i < 5; i++) {
+        const s = coalW[i] * invW;
+        if (s > maxShare) maxShare = s;
+      }
+      coalMix = Math.max(0, Math.min(1, (1 - maxShare) * 1.25));
+    }
+
+    const dist = Number.isFinite(renderer.distance) ? renderer.distance : 500;
+    const closeness = Math.max(0, Math.min(1, 1 - (dist - 180) / 680));
+    const density = Math.max(0, Math.min(1, Math.sqrt(totalW / 28)));
+    const shockType = sim.shock && sim.shock.type ? sim.shock.type : "";
+    const tension = sim.tensionLevel || 0;
+    const distress = Math.max(0, Math.min(1, sickShare * 1.25 + tension * 0.28 + (shockType === "plague" || shockType === "famine" ? 0.35 : 0)));
+    const liveliness = Math.max(0, Math.min(1, 0.35 + activity * 0.45 + childShare * 0.35 + coalMix * 0.25 + tension * 0.24 + (shockType === "boom" ? 0.28 : 0) - sickShare * 0.25));
+
+    return {
+      density,
+      closeness,
+      femaleShare,
+      maleShare,
+      childShare,
+      elderShare,
+      activity,
+      sickShare,
+      distress,
+      liveliness
+    };
+  }
+
+  function createCrowdAudioEngine(audioWindow = (typeof window !== "undefined" ? window : null)) {
+    let ctx = null;
+    let masterGain = null;
+    let noiseBuffer = null;
+    let lowBed = null;
+    let midBedA = null;
+    let midBedB = null;
+    let highBed = null;
+    let stepBed = null;
+    let lastBurstsAt = 0;
+    let failed = false;
+
+    function buildNoiseBuffer(audioCtx) {
+      const sampleRate = audioCtx.sampleRate || 44100;
+      const len = Math.floor(sampleRate * 4);
+      const buf = audioCtx.createBuffer(2, len, sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = buf.getChannelData(ch);
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        let lastOut = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99886 * b0 + white * 0.0555179;
+          b1 = 0.99332 * b1 + white * 0.0750759;
+          b2 = 0.96900 * b2 + white * 0.1538520;
+          b3 = 0.86650 * b3 + white * 0.3104856;
+          b4 = 0.55000 * b4 + white * 0.5329522;
+          b5 = -0.7616 * b5 - white * 0.0168980;
+          const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.09;
+          b6 = white * 0.115926;
+          lastOut = (lastOut + 0.025 * white) / 1.025;
+          data[i] = pink * 0.72 + lastOut * 0.45;
+        }
+        // Smooth 64ms crossfade at buffer loop boundary
+        const fade = Math.min(Math.floor(sampleRate * 0.064), Math.floor(len * 0.1));
+        for (let i = 0; i < fade; i++) {
+          const t = i / fade;
+          data[i] = data[i] * t + data[len - fade + i] * (1 - t);
+        }
+      }
+      return buf;
+    }
+
+    function createModulatedBed(filterType, freq, q, lfoHz, lfoDepth, panVal = 0) {
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      src.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+
+      const lfo = ctx.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.value = lfoHz;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = lfoDepth;
+      lfo.connect(lfoGain);
+      lfoGain.connect(gain.gain);
+
+      src.connect(filter);
+      if (ctx.createStereoPanner) {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = panVal;
+        filter.connect(panner);
+        panner.connect(gain);
+      } else {
+        filter.connect(gain);
+      }
+      gain.connect(masterGain);
+
+      src.start(0, Math.random() * 2.5);
+      lfo.start();
+      return { filter, gain, lfo, lfoGain };
+    }
+
+    function ensureStarted() {
+      if (failed) return false;
+      if (ctx) {
+        if (ctx.state === "suspended" && ctx.resume) {
+          ctx.resume().catch(() => {});
+        }
+        return true;
+      }
+      const AudioCtx = audioWindow && (audioWindow.AudioContext || audioWindow.webkitAudioContext);
+      if (!AudioCtx) return false;
+      try {
+        ctx = new AudioCtx();
+        masterGain = ctx.createGain();
+        masterGain.gain.value = 0;
+        masterGain.connect(ctx.destination);
+        noiseBuffer = buildNoiseBuffer(ctx);
+
+        lowBed = createModulatedBed("bandpass", 275, 1.8, 0.45, 0.05, -0.06);
+        midBedA = createModulatedBed("bandpass", 560, 2.0, 2.7, 0.08, -0.14);
+        midBedB = createModulatedBed("bandpass", 1180, 2.2, 4.1, 0.07, 0.14);
+        highBed = createModulatedBed("bandpass", 1980, 2.4, 3.4, 0.05, 0.08);
+        stepBed = createModulatedBed("lowpass", 170, 0.8, 1.8, 0.02, 0.0);
+
+        if (ctx.state === "suspended" && ctx.resume) {
+          ctx.resume().catch(() => {});
+        }
+        return true;
+      } catch (_) {
+        failed = true;
+        ctx = null;
+        return false;
+      }
+    }
+
+    function triggerMurmurBurst(tel, nowMs) {
+      if (!ctx || !noiseBuffer || !masterGain || ctx.state !== "running") return;
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer;
+        const offset = Math.random() * Math.max(0.5, noiseBuffer.duration - 0.8);
+        const dur = 0.28 + Math.random() * 0.28;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        const brightBias = tel.femaleShare * 0.65 + tel.childShare * 0.9 - tel.elderShare * 0.25;
+        filter.frequency.value = Math.max(260, Math.min(2100, 460 + brightBias * 440 + (Math.random() - 0.5) * 240));
+        filter.Q.value = 2.6 + Math.random() * 1.4;
+
+        const env = ctx.createGain();
+        const t = ctx.currentTime;
+        const peak = 0.04 + tel.density * 0.05;
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(peak, t + dur * 0.35);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+        src.connect(filter);
+        if (ctx.createStereoPanner) {
+          const pan = ctx.createStereoPanner();
+          pan.pan.value = (Math.random() * 2 - 1) * 0.65;
+          filter.connect(pan);
+          pan.connect(env);
+        } else {
+          filter.connect(env);
+        }
+        env.connect(masterGain);
+
+        src.start(t, offset, dur + 0.05);
+        src.stop(t + dur + 0.06);
+        lastBurstsAt = nowMs;
+      } catch (_) {}
+    }
+
+    function update(tel, state, nowMs = performance.now()) {
+      if (!ctx || !masterGain) return;
+      const t = ctx.currentTime || 0;
+      const tau = 0.22;
+      const muted = !state.enabled || state.paused || state.hidden;
+      if (muted) {
+        masterGain.gain.setTargetAtTime(0, t, 0.12);
+        return;
+      }
+
+      const crowdLevel = tel.density * Math.pow(tel.closeness, 1.35);
+      const duck = state.demoRunning ? 0.32 : (state.speaking ? 0.52 : 1.0);
+      const targetMaster = Math.min(0.16, 0.16 * crowdLevel * duck);
+      masterGain.gain.setTargetAtTime(targetMaster, t, tau);
+
+      if (lowBed) {
+        const lowFreq = 250 + (1 - tel.elderShare) * 45 - tel.maleShare * 20;
+        lowBed.filter.frequency.setTargetAtTime(lowFreq, t, tau);
+        lowBed.gain.gain.setTargetAtTime(0.24 + tel.maleShare * 0.24 + tel.elderShare * 0.18 + tel.distress * 0.10, t, tau);
+      }
+      if (midBedA && midBedB) {
+        const shift = (tel.femaleShare - 0.5) * 140 + tel.childShare * 110 - tel.distress * 50;
+        midBedA.filter.frequency.setTargetAtTime(Math.max(420, 540 + shift * 0.7), t, tau);
+        midBedB.filter.frequency.setTargetAtTime(Math.max(920, 1180 + shift * 1.15), t, tau);
+        const babble = (0.26 + tel.liveliness * 0.36) * (0.45 + 0.55 * tel.closeness);
+        midBedA.gain.gain.setTargetAtTime(babble, t, tau);
+        midBedB.gain.gain.setTargetAtTime(babble * (0.72 + tel.femaleShare * 0.35), t, tau);
+      }
+      if (highBed) {
+        const highFreq = 1850 + tel.childShare * 420 + tel.liveliness * 180;
+        highBed.filter.frequency.setTargetAtTime(highFreq, t, tau);
+        highBed.gain.gain.setTargetAtTime((0.06 + tel.childShare * 0.42 + tel.liveliness * 0.16) * (1 - tel.distress * 0.45), t, tau);
+      }
+      if (stepBed) {
+        stepBed.gain.gain.setTargetAtTime((0.08 + tel.activity * 0.28) * tel.density, t, tau);
+      }
+
+      if (!state.speaking && !state.demoRunning && tel.density > 0.14 && tel.closeness > 0.55) {
+        const interval = 950 - tel.liveliness * 450;
+        if (nowMs - lastBurstsAt >= interval) {
+          triggerMurmurBurst(tel, nowMs);
+        }
+      }
+    }
+
+    return { ensureStarted, update, sampleNearby: sampleNearbyCrowdAudio };
+  }
+
+  const crowdAudio = createCrowdAudioEngine();
+  let lastCrowdAudioAt = 0;
+
+  function syncCrowdAudioState(nowMs = performance.now()) {
+    const tel = sampleNearbyCrowdAudio();
+    crowdAudio.update(tel, {
+      enabled: ui.chatVoices,
+      paused: ui.paused,
+      demoRunning: demoState.running,
+      speaking: citizenVoiceBusy,
+      hidden: typeof document !== "undefined" ? Boolean(document.hidden) : false
+    }, nowMs);
+    lastCrowdAudioAt = nowMs;
+  }
+
+  function tickCrowdAudio(nowMs) {
+    if (!userHasInteracted) return;
+    if (nowMs - lastCrowdAudioAt < 120) return;
+    syncCrowdAudioState(nowMs);
+  }
+
   if (typeof window !== "undefined" && window.addEventListener) {
-    const markVoiceInteraction = () => { userHasInteracted = true; };
+    const markVoiceInteraction = () => {
+      const first = !userHasInteracted;
+      userHasInteracted = true;
+      crowdAudio.ensureStarted();
+      syncCrowdAudioState(performance.now());
+      if (first && ui.chatVoices && !demoState.running && !ui.paused) {
+        tickCitizenVoices(performance.now());
+      }
+    };
     window.addEventListener("pointerdown", markVoiceInteraction, { capture: true, passive: true });
     window.addEventListener("keydown", markVoiceInteraction, { capture: true, passive: true });
   }
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("visibilitychange", () => syncCrowdAudioState(performance.now()));
+  }
 
-  function getCitizenVoicePools() {
-    if (cachedCitizenVoicePools) return cachedCitizenVoicePools;
+  const MALE_VOICE_RE = /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark|gordon|aaron|rishi|malcolm|lee|fred|ralph/i;
+  const FEMALE_VOICE_RE = /female|sonia|libby|aria|jenny|ava|emma|michelle|maisie|samantha|serena|martha|karen|moira|tessa|natasha|clara|neerja|molly|emily|nicky|victoria|fiona|allison|zoe|google us english/i;
+  const LEGACY_OR_NOVELTY_VOICE_RE = /microsoft (david|zira|mark|hazel|george|susan)\b|whisper|zarvox|trinoids|boing|albert|bad news|bells|bubbles|cellos|deranged|good news|hysterical|pipe organ|bahh|wobble|superstar|jester|espeak/i;
+
+  function getCitizenVoicePools(customVoices = null) {
+    if (!customVoices && cachedCitizenVoicePools) return cachedCitizenVoicePools;
     const empty = { female: [], male: [], all: [] };
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return empty;
+    if (!customVoices && (typeof window === "undefined" || !("speechSynthesis" in window))) return empty;
     try {
-      const voices = window.speechSynthesis.getVoices();
+      const voices = customVoices || window.speechSynthesis.getVoices();
       if (!voices || !voices.length) return empty;
       const enVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
       const rawPool = enVoices.length ? enVoices : voices;
-      const isLegacySapi = (v) => /microsoft (david|zira|mark|hazel|george|susan)\b/i.test(v.name || "");
-      const naturalPool = rawPool.filter((v) => !isLegacySapi(v));
+      const naturalPool = rawPool.filter((v) => !LEGACY_OR_NOVELTY_VOICE_RE.test(v.name || ""));
       const cleanPool = (naturalPool.length ? naturalPool : rawPool).slice().sort(
         (a, b) => scoreDemoSpeechVoice(b) - scoreDemoSpeechVoice(a)
       );
-      const maleRe = /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark/i;
-      const femaleRe = /female|sonia|libby|aria|jenny|ava|emma|michelle|maisie|samantha|serena|martha|karen|moira|tessa|natasha|clara|neerja|molly|emily|google us english/i;
+      const isTier1 = (v) => /online.*natural|natural.*online|neural/i.test(v.name || "");
       const male = [];
       const female = [];
       for (let i = 0; i < cleanPool.length; i++) {
         const v = cleanPool[i];
         const n = v.name || "";
-        if (maleRe.test(n) && !/female/i.test(n)) {
+        if (MALE_VOICE_RE.test(n) && !/female/i.test(n)) {
           male.push(v);
-        } else if (femaleRe.test(n)) {
+        } else if (FEMALE_VOICE_RE.test(n)) {
           female.push(v);
         } else {
           female.push(v);
         }
       }
-      cachedCitizenVoicePools = { female, male, all: cleanPool };
-      return cachedCitizenVoicePools;
+      const tier1Fem = female.filter(isTier1);
+      const tier1Male = male.filter(isTier1);
+      const tier1All = cleanPool.filter(isTier1);
+      const result = {
+        female: tier1Fem.length >= 3 ? tier1Fem : female,
+        male: tier1Male.length >= 3 ? tier1Male : male,
+        all: tier1All.length >= 6 ? tier1All : cleanPool
+      };
+      if (!customVoices) cachedCitizenVoicePools = result;
+      return result;
     } catch (_) {
       return empty;
     }
   }
 
-  function pickCitizenVoiceProfile(personId, sex, age, prevVoiceName = "", prevPitch = 1.0) {
-    const pools = getCitizenVoicePools();
+  function getEmotionProsody(b) {
+    const key = String((b && (b.cat || b.kind)) || "").toLowerCase();
+    const id = Math.abs(Math.trunc((b && b.personId) || 0));
+    const txt = String((b && b.text) || "");
+    let mood = "civic";
+    let pitchDelta = (((id % 7) - 3) * 0.01);
+    let rateDelta = 0;
+    let volMult = 1.0;
+
+    if (/birth|bond|coming_of_age|recovery|shock_boom|prosperity/.test(key)) {
+      mood = "joyful";
+      pitchDelta = 0.09;
+      rateDelta = 0.08;
+      volMult = 1.08;
+    } else if (/outbreak|shock_plague|clash/.test(key)) {
+      mood = "urgent";
+      pitchDelta = 0.11;
+      rateDelta = 0.13;
+      volMult = 1.12;
+    } else if (/debate|pol_shift|coalition|drama_culture/.test(key)) {
+      mood = "emphatic";
+      pitchDelta = (id % 2 === 0) ? 0.06 : -0.05;
+      rateDelta = 0.09;
+      volMult = 1.08;
+    } else if (/drama_revival/.test(key)) {
+      mood = "fervent";
+      pitchDelta = 0.07;
+      rateDelta = 0.06;
+      volMult = 1.07;
+    } else if (/drama_gilded/.test(key)) {
+      mood = "sharp";
+      pitchDelta = -0.05;
+      rateDelta = 0.04;
+      volMult = 1.04;
+    } else if (/couple|toddler|caregiving|courting/.test(key)) {
+      mood = "tender";
+      pitchDelta = 0.05;
+      rateDelta = -0.04;
+      volMult = 0.96;
+    } else if (/loss|separation|illness|shock_famine|struggle/.test(key)) {
+      mood = "somber";
+      pitchDelta = -0.10;
+      rateDelta = -0.11;
+      volMult = 0.86;
+    } else if (/elder|elderhood|faith|faith_shift|secular|youth|migration|inheritance/.test(key)) {
+      mood = "reflective";
+      pitchDelta = -0.03;
+      rateDelta = -0.06;
+      volMult = 0.94;
+    } else if (/merchant/.test(key)) {
+      mood = "brisk";
+      pitchDelta = -0.02;
+      rateDelta = 0.06;
+      volMult = 1.03;
+    }
+
+    if (txt.includes("!")) {
+      pitchDelta += 0.04;
+      rateDelta += 0.04;
+      volMult *= 1.04;
+    }
+    if (txt.includes("?")) {
+      pitchDelta += 0.05;
+      rateDelta += 0.01;
+    }
+    if (txt.includes("...") || txt.includes("—")) {
+      pitchDelta -= 0.03;
+      rateDelta -= 0.05;
+    }
+
+    return { mood, pitchDelta, rateDelta, volMult };
+  }
+
+  function pickCitizenVoiceProfile(personId, sex, age, prevVoiceName = "", prevPitch = 1.0, prevRate = 1.0, prosody = null, customPools = null) {
+    const pools = customPools || getCitizenVoicePools();
     const id = Math.abs(Math.trunc(personId || 0));
     const h1 = (((id * 2654435761) >>> 0) % 1000) / 1000;
     const h2 = (((id * 2246822519 + 17) >>> 0) % 1000) / 1000;
+    const h3 = (((id * 3266489917 + 41) >>> 0) % 1000) / 1000;
     const genderPool = sex === "M" ? pools.male : pools.female;
-    const pool = genderPool.length ? genderPool : pools.all;
+    const pool = (genderPool && genderPool.length) ? genderPool : (pools.all || []);
     let voice = null;
     if (pool.length) {
-      let idx = id % pool.length;
+      const idx = id % pool.length;
       voice = pool[idx];
       if (pool.length > 1 && voice && voice.name === prevVoiceName) {
-        voice = pool[(idx + 1) % pool.length];
+        voice = pool[(idx + 1 + (id % Math.max(1, pool.length - 1))) % pool.length];
       }
     }
-    const isMaleVoice = Boolean(voice && /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark/i.test(voice.name || "") && !/female/i.test(voice.name || ""));
+    const isMaleVoice = Boolean(voice && MALE_VOICE_RE.test(voice.name || "") && !/female/i.test(voice.name || ""));
     let pitch = 1.0;
-    let rate = 0.98;
+    let rate = 1.0;
     if (age < 15) {
-      pitch = 1.24 + (h1 - 0.5) * 0.12;
-      rate = 1.03 + (h2 - 0.5) * 0.08;
-    } else if (age >= 66) {
-      pitch = (sex === "M" ? 0.81 : 0.95) + (h1 - 0.5) * 0.10;
-      rate = 0.89 + (h2 - 0.5) * 0.08;
-    } else if (sex === "M") {
-      pitch = (isMaleVoice ? 0.93 : 0.81) + (h1 - 0.5) * 0.14;
-      rate = 0.97 + (h2 - 0.5) * 0.10;
+      pitch = 1.14 + h1 * 0.14;
+      rate = 1.03 + h2 * 0.12;
+    } else if (age >= 64) {
+      pitch = (sex === "M" ? 0.74 : 0.86) + h1 * 0.14;
+      rate = 0.82 + h2 * 0.12;
+    } else if (age < 32) {
+      pitch = (sex === "M" ? (isMaleVoice ? 0.88 : 0.86) : 1.04) + h1 * 0.16;
+      rate = 0.98 + h2 * 0.14;
     } else {
-      pitch = 1.08 + (h1 - 0.5) * 0.16;
-      rate = 0.98 + (h2 - 0.5) * 0.10;
+      pitch = (sex === "M" ? (isMaleVoice ? 0.80 : 0.78) : 0.94) + h1 * 0.18;
+      rate = 0.90 + h2 * 0.17;
     }
-    if (voice && voice.name === prevVoiceName && Math.abs(pitch - prevPitch) < 0.09) {
-      const nudge = pitch <= prevPitch ? -0.11 : 0.11;
-      pitch += nudge;
-      if (pitch < 0.72) pitch = prevPitch + 0.11;
-      else if (pitch > 1.38) pitch = prevPitch - 0.11;
+
+    if (prosody) {
+      pitch += prosody.pitchDelta || 0;
+      rate += prosody.rateDelta || 0;
     }
+
+    const vName = voice ? (voice.name || "") : "";
+    if (vName && vName === prevVoiceName) {
+      if (Math.abs(pitch - prevPitch) < 0.13) {
+        const dir = prevPitch > (sex === "M" ? 0.92 : 1.06) ? -1 : 1;
+        let shifted = prevPitch + dir * (0.14 + h3 * 0.05);
+        if (shifted < 0.72 || shifted > 1.32) shifted = prevPitch - dir * (0.14 + h3 * 0.05);
+        pitch = shifted;
+      }
+      if (Math.abs(rate - prevRate) < 0.07) {
+        const rDir = prevRate > 1.0 ? -1 : 1;
+        let rShifted = prevRate + rDir * 0.08;
+        if (rShifted < 0.80 || rShifted > 1.22) rShifted = prevRate - rDir * 0.08;
+        rate = rShifted;
+      }
+    }
+
     return {
       voice,
-      pitch: Math.max(0.72, Math.min(1.38, pitch)),
-      rate: Math.max(0.82, Math.min(1.18, rate))
+      pitch: Math.max(0.72, Math.min(1.32, pitch)),
+      rate: Math.max(0.80, Math.min(1.22, rate))
     };
   }
 
@@ -959,6 +1454,7 @@
     citizenVoiceBusy = false;
     lastCitizenSpeechEndedAt = nowMs;
     if (renderer) renderer.speakingChatKey = null;
+    syncCrowdAudioState(nowMs);
   }
 
   function stopCitizenVoice() {
@@ -974,7 +1470,11 @@
 
   function speakCitizenBalloon(b, nowMs) {
     if (!b || !b.text || typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
-    const spoken = String(b.text).replace(/\s*—\s*/g, ", ").replace(/&/g, "and").trim();
+    const spoken = String(b.text)
+      .replace(/\.\.\./g, ", ")
+      .replace(/\s*—\s*/g, ", ")
+      .replace(/&/g, "and")
+      .trim();
     if (!spoken) return;
     if (!spokenBalloonSet.has(b.key)) {
       spokenBalloonSet.add(b.key);
@@ -984,8 +1484,11 @@
         spokenBalloonSet.delete(old);
       }
     }
-    const profile = pickCitizenVoiceProfile(b.personId, b.sex, b.age, lastSpokenVoiceName, lastSpokenPitch);
-    const vol = Math.max(0.28, Math.min(0.90, 0.90 - ((b.camD - 140) / 520) * 0.52));
+    const prosody = getEmotionProsody(b);
+    const profile = pickCitizenVoiceProfile(b.personId, b.sex, b.age, lastSpokenVoiceName, lastSpokenPitch, lastSpokenRate, prosody);
+    const distT = Math.max(0, Math.min(1, (b.camD - 130) / 310));
+    const baseVol = 0.94 - distT * 0.62;
+    const vol = Math.max(0.25, Math.min(1.0, baseVol * prosody.volMult));
     try {
       const utter = new SpeechSynthesisUtterance(spoken);
       utter.lang = (profile.voice && profile.voice.lang) ? profile.voice.lang : "en-GB";
@@ -998,7 +1501,9 @@
       lastSpokenPersonId = b.personId;
       lastSpokenVoiceName = profile.voice ? profile.voice.name : "";
       lastSpokenPitch = profile.pitch;
+      lastSpokenRate = profile.rate;
       if (renderer) renderer.speakingChatKey = b.key;
+      syncCrowdAudioState(nowMs);
       utter.onend = () => finishCitizenVoice(performance.now());
       utter.onerror = () => finishCitizenVoice(performance.now());
       const maxMs = Math.min(7000, Math.max(2200, spoken.length * 95 + 1500));
@@ -1009,9 +1514,20 @@
     }
   }
 
+  const CITIZEN_VOICE_MAX_CAM_DIST = 430;
+  const CITIZEN_VOICE_STOP_CAM_DIST = 540;
+  const CITIZEN_VOICE_MAX_SPEAKER_D = 420;
+
   function tickCitizenVoices(nowMs) {
-    if (!ui.chatVoices || ui.paused || demoState.running || !userHasInteracted || citizenVoiceBusy) return;
-    const visible = renderer && renderer.visibleChatBalloons;
+    if (!ui.chatVoices || ui.paused || demoState.running || !userHasInteracted) return;
+    if (citizenVoiceBusy) {
+      if (renderer && renderer.distance > CITIZEN_VOICE_STOP_CAM_DIST) {
+        stopCitizenVoice();
+      }
+      return;
+    }
+    if (!renderer || renderer.distance > CITIZEN_VOICE_MAX_CAM_DIST) return;
+    const visible = renderer.visibleChatBalloons;
     if (!visible || !visible.length) return;
     if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis.speaking) return;
 
@@ -1019,26 +1535,43 @@
     if (lastSpokenPersonId !== null) {
       for (let i = 0; i < visible.length; i++) {
         const c = visible[i];
-        if (c.replyToId === lastSpokenPersonId && !spokenBalloonSet.has(c.key) && c.lifeT < 0.78 && c.camD <= 640) {
+        if (c.replyToId === lastSpokenPersonId && !spokenBalloonSet.has(c.key) && c.lifeT < 0.80 && c.camD <= 460) {
           replyCand = c;
           break;
         }
       }
     }
     if (replyCand) {
-      if (nowMs >= lastCitizenSpeechEndedAt + 360) {
+      if (nowMs >= lastCitizenSpeechEndedAt + 150) {
         speakCitizenBalloon(replyCand, nowMs);
       }
       return;
     }
 
-    if (nowMs < lastCitizenSpeechEndedAt + 1350) return;
+    if (nowMs < lastCitizenSpeechEndedAt + 950) return;
 
+    // Tier 1: Always prefer unspoken ambient conversations (especially 2-person opener+reply pairs)
     let best = null;
+    let bestRank = -1e9;
     for (let i = 0; i < visible.length; i++) {
       const c = visible[i];
-      if (!spokenBalloonSet.has(c.key) && c.lifeT < 0.72 && c.camD <= 640) {
-        if (!best || c.score > best.score) best = c;
+      if (c.isAmbient && !spokenBalloonSet.has(c.key) && c.lifeT < 0.72 && c.camD <= CITIZEN_VOICE_MAX_SPEAKER_D) {
+        const rank = (c.hasReply ? 1000 : 0) - c.camD * 0.5 + c.score * 0.25;
+        if (rank > bestRank) {
+          bestRank = rank;
+          best = c;
+        }
+      }
+    }
+    // Tier 2: Fall back to closest unspoken life-event balloon if no ambient conversation is waiting
+    if (!best) {
+      for (let i = 0; i < visible.length; i++) {
+        const c = visible[i];
+        if (!spokenBalloonSet.has(c.key) && c.lifeT < 0.72 && c.camD <= CITIZEN_VOICE_MAX_SPEAKER_D) {
+          if (!best || c.score > best.score) {
+            best = c;
+          }
+        }
       }
     }
     if (best) {
@@ -1051,7 +1584,10 @@
     demoState.runId++;
     setDemoCaption("");
     stopDemoSpeech();
+    lastCitizenSpeechEndedAt = performance.now() - 400;
+    syncCrowdAudioState(performance.now());
     setShockMenuOpen(false);
+    setDramaMenuOpen(false);
     if (demoState.rafId !== null) {
       cancelAnimationFrame(demoState.rafId);
       demoState.rafId = null;
@@ -1072,6 +1608,15 @@
     }
     if (tabPaneChats) {
       tabPaneChats.classList.remove("demo-highlight");
+    }
+    if (tabPaneRules) {
+      tabPaneRules.classList.remove("demo-highlight");
+    }
+    if (dramaPillBtn) {
+      dramaPillBtn.classList.remove("demo-highlight");
+    }
+    if (dramaMenu) {
+      dramaMenu.classList.remove("demo-highlight");
     }
     if (shockPillBtn) {
       shockPillBtn.classList.remove("demo-highlight");
@@ -1396,6 +1941,99 @@
       }
       if (!(await waitForDemoSpeech(runId))) return;
       tabPaneChats.classList.remove("demo-highlight");
+    }
+
+    // 5c. Switch to the Rules tab inside Society panel and explain Climate Dials + Group Rules
+    const rulesTabBtn = document.querySelector('[data-studio-tab="rules"]');
+    if (rulesTabBtn && tabPaneRules) {
+      setDemoCaption("Under Rules, you can reshape how groups treat each other.");
+      if (!(await moveCursorTo(rulesTabBtn, 700, runId))) return;
+      if (!(await demoWait(180, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      setStudioTab("rules");
+      if (sidebar) sidebar.scrollTop = 0;
+      tabPaneRules.classList.add("demo-highlight");
+      if (!(await demoWait(700, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+
+      setDemoCaption("Dial Tribalism, Wealth Gap, and Volatility up to drive enclaves, inequality, and sharp shifts.");
+      if (dialTribalismEl) {
+        if (!(await moveCursorTo(dialTribalismEl, 760, runId))) return;
+      }
+      if (!(await demoWait(1100, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+
+      if (sidebar && sidebar.scrollHeight > sidebar.clientHeight + 20) {
+        sidebar.scrollTo({ top: Math.min(340, sidebar.scrollHeight - sidebar.clientHeight), behavior: "smooth" });
+        if (!(await demoWait(650, runId))) return;
+      }
+      setDemoCaption("Or build custom group rules — like forcing rival parties to clash, taxing elites, or rallying a faith.");
+      if (btnAddRuleEl) {
+        if (!(await moveCursorTo(btnAddRuleEl, 760, runId))) return;
+      }
+      if (!(await demoWait(1150, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+
+      if (sidebar) sidebar.scrollTop = 0;
+      tabPaneRules.classList.remove("demo-highlight");
+    }
+
+    // 5d. Open Drama pill menu right after Rules and walk through all 4 scenarios with what to expect
+    if (dramaPillBtn && dramaMenu) {
+      setDemoCaption("Or jump straight into ready-made scenarios using the Drama menu down here.");
+      dramaPillBtn.classList.add("demo-highlight");
+      if (!(await moveCursorTo(dramaPillBtn, 920, runId))) return;
+      if (!(await demoWait(200, runId))) return;
+      if (!(await pulseCursorClick(runId))) return;
+      dramaPillBtn.classList.remove("demo-highlight");
+      setDramaMenuOpen(true);
+      dramaMenu.classList.add("demo-highlight");
+      if (!(await demoWait(650, runId))) return;
+      if (!(await waitForDemoSpeech(runId))) return;
+
+      const dramaTour = [
+        {
+          id: "gilded",
+          lens: "wealth",
+          text: "Gilded Divide favors the rich. Elites fortify hilltop enclaves while lower-income citizens clash over widening inequality."
+        },
+        {
+          id: "revival",
+          lens: "religion",
+          text: "Faith Revival sparks a Solari awakening. Devotion sweeps past normal limits, rallying believers and straining ties with Secular neighbors."
+        },
+        {
+          id: "culture_war",
+          lens: "politics",
+          text: "Culture War pits Conservatives against Egalitarians. Neighborhoods segregate, mixed couples split more easily, and rivals clash in the squares."
+        },
+        {
+          id: "pluralism",
+          lens: "politics",
+          text: "And Peace brings society back to calm, open mixing whenever you want a fresh baseline."
+        }
+      ];
+
+      for (let i = 0; i < dramaTour.length; i++) {
+        const sc = dramaTour[i];
+        setDramaMenuOpen(true);
+        const btn = dramaMenu.querySelector(`[data-social-preset="${sc.id}"]`);
+        setDemoCaption(sc.text);
+        if (btn) {
+          if (!(await moveCursorTo(btn, 680, runId))) return;
+          if (!(await demoWait(180, runId))) return;
+          if (!(await pulseCursorClick(runId))) return;
+        }
+        sim.applySocialPreset(sc.id);
+        renderRulesUI();
+        setLens(sc.lens);
+        if (!(await demoWait(1400, runId))) return;
+        if (!(await waitForDemoSpeech(runId))) return;
+      }
+
+      dramaMenu.classList.remove("demo-highlight");
+      setDramaMenuOpen(false);
+      if (!(await demoWait(350, runId))) return;
     }
 
     // 6. Close the top-right panel
@@ -1750,6 +2388,10 @@
         setShockMenuOpen(false);
         return;
       }
+      if (dramaMenu && !dramaMenu.classList.contains("hidden")) {
+        setDramaMenuOpen(false);
+        return;
+      }
       if (ui.selectedId !== null || ui.followSelected) {
         const wasSelected = ui.selectedId !== null;
         cancelCardDismiss();
@@ -1886,6 +2528,9 @@
       } else {
         matrixCache.corner.removeAttribute("data-tip");
       }
+    }
+    if (typeof renderMatrixQuickActions === "function") {
+      renderMatrixQuickActions();
     }
   }
 
@@ -3526,6 +4171,7 @@
     { key: "caregiving", label: "Caregiving", icon: "♥", color: "#67e8f9" },
     { key: "recovery", label: "Recovery", icon: "✚", color: "#4ade80" },
     { key: "inherit", label: "Inheritance", icon: "◈", color: "#f59e0b" },
+    { key: "clash", label: "Faction Clash", icon: "⚡", color: "#fb7185" },
     { key: "loss", label: "Bereavement / Loss", icon: "†", color: "#94a3b8" }
   ];
 
@@ -3543,7 +4189,10 @@
     { key: "civic", label: "Civic & Local Life", icon: "•", color: "#93c5d8" },
     { key: "shock_boom", label: "Shock: Boom", icon: "✦", color: "#4ade80" },
     { key: "shock_famine", label: "Shock: Famine", icon: "•", color: "#fb923c" },
-    { key: "shock_plague", label: "Shock: Plague", icon: "✚", color: "#f87171" }
+    { key: "shock_plague", label: "Shock: Plague", icon: "✚", color: "#f87171" },
+    { key: "drama_gilded", label: "Drama: Class Divide", icon: "◈", color: "#fbbf24" },
+    { key: "drama_revival", label: "Drama: Faith Revival", icon: "✧", color: "#c084fc" },
+    { key: "drama_culture", label: "Drama: Culture War", icon: "⚡", color: "#fb7185" }
   ];
 
   const CHAT_ROW_PITCH = 23;
@@ -3751,7 +4400,7 @@
       }
       if (ui.followSelected) {
         if (target && target.alive) {
-          renderer.followAgent(target);
+          renderer.followAgent(target, rawDt);
         } else {
           followTipState.deathHoldUntil = now + 2650;
           ui.followSelected = false;
@@ -3778,10 +4427,7 @@
         ec.timer += rawDt;
         const cuePos = ec.cue ? sim.getCuePosition(ec.cue) : null;
         if (cuePos && cuePos.valid) {
-          const followK = Math.min(1, rawDt * 6);
-          renderer.targetX += (cuePos.x - renderer.targetX) * followK;
-          renderer.targetZ += (cuePos.z - renderer.targetZ) * followK;
-          renderer._updateCamera();
+          renderer.trackTarget(cuePos.x, cuePos.z, rawDt, 5.5);
         }
         const isBirthCue = Boolean(ec.cue && ec.cue.kind === "births");
         const canTrigger = isBirthCue
@@ -3805,10 +4451,7 @@
         if (ec.kind !== "souls" && ec.focusId !== null && ec.focusId !== undefined) {
           const fp = sim.getPerson(ec.focusId);
           if (fp && fp.alive) {
-            const followK = Math.min(1, rawDt * 3.5);
-            renderer.targetX += (fp.x - renderer.targetX) * followK;
-            renderer.targetZ += (fp.z - renderer.targetZ) * followK;
-            renderer._updateCamera();
+            renderer.trackTarget(fp.x, fp.z, rawDt, 3.5);
           }
         }
         if (ec.timer >= 5.0) {
@@ -3889,7 +4532,7 @@
           targetX: focus.x,
           targetZ: focus.z,
           yaw: renderer.yaw + (focus.yawOffset || 0.28),
-          pitch: focus.pitch || 0.35,
+          pitch: focus.pitch || 0.24,
           distance: focus.distance || 340,
           duration: eventKind ? 4.6 : 5.4
         });
@@ -3909,12 +4552,16 @@
     });
 
     tickCitizenVoices(now);
+    tickCrowdAudio(now);
     updateFollowTooltip(now);
 
     uiAccum += rawDt;
     if (uiAccum >= 0.35) {
       uiAccum = 0;
       updateSidebar(false);
+      if (tensionMetaEl) {
+        tensionMetaEl.textContent = `Tension ${Math.round((sim.tensionLevel || 0) * 100)}%`;
+      }
       refreshAppTooltip();
     }
 
@@ -4067,6 +4714,298 @@
     });
   }
 
+  const GROUP_CATALOG = {
+    "wealth:rich": { label: "Rich (Top 25%)", short: "Rich", color: "#fbbf24", opposite: "wealth:poor" },
+    "wealth:mid": { label: "Middle Class", short: "Mid", color: "#94a3b8", opposite: "others" },
+    "wealth:poor": { label: "Poor (Bottom 25%)", short: "Poor", color: "#f87171", opposite: "wealth:rich" },
+    "rel:0": { label: "Solari", short: "SOL", color: "#e5b244", opposite: "rel:4" },
+    "rel:1": { label: "Aetheri", short: "AET", color: "#4298c9", opposite: "rel:3" },
+    "rel:2": { label: "Verdant", short: "VER", color: "#47ab6c", opposite: "rel:4" },
+    "rel:3": { label: "Vesper", short: "VES", color: "#c45c8a", opposite: "rel:1" },
+    "rel:4": { label: "Secular", short: "SEC", color: "#8d99a6", opposite: "rel:0" },
+    "pol:0": { label: "Egalitarian", short: "Egal", color: "#d94e4e", opposite: "pol:3" },
+    "pol:1": { label: "Liberal", short: "Lib", color: "#e6a73c", opposite: "pol:4" },
+    "pol:2": { label: "Centrist", short: "Ctr", color: "#ece9df", opposite: "others" },
+    "pol:3": { label: "Conservative", short: "Con", color: "#3b82c4", opposite: "pol:0" },
+    "pol:4": { label: "Traditionalist", short: "Trad", color: "#a35bb5", opposite: "pol:1" },
+    others: { label: "All Others", short: "Others", color: "#64748b", opposite: "others" }
+  };
+
+  const RULE_ACTION_TEXT = {
+    segregate: "segregates from",
+    rival: "clashes with",
+    proselytize: "recruits & spreads",
+    favor: "is favored (+income)",
+    tax: "taxed → transfers to",
+    rally: "rallies to hall"
+  };
+
+  const PRESET_LABELS = {
+    pluralism: "Peaceful",
+    gilded: "Gilded",
+    revival: "Revival",
+    culture_war: "Polarized",
+    custom: "Custom"
+  };
+
+  function populateGroupSelect(selEl, includeOthers) {
+    if (!selEl) return;
+    selEl.replaceChildren();
+    if (includeOthers) {
+      const opt = document.createElement("option");
+      opt.value = "others";
+      opt.textContent = "All Other Groups";
+      selEl.appendChild(opt);
+    }
+    const groups = [
+      ["Wealth Tiers", ["wealth:rich", "wealth:mid", "wealth:poor"]],
+      ["Faiths", ["rel:0", "rel:1", "rel:2", "rel:3", "rel:4"]],
+      ["Political Coalitions", ["pol:0", "pol:1", "pol:2", "pol:3", "pol:4"]]
+    ];
+    for (let g = 0; g < groups.length; g++) {
+      const [gLabel, keys] = groups[g];
+      const og = document.createElement("optgroup");
+      og.label = gLabel;
+      for (let k = 0; k < keys.length; k++) {
+        const key = keys[k];
+        const info = GROUP_CATALOG[key];
+        const opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = info.label;
+        og.appendChild(opt);
+      }
+      selEl.appendChild(og);
+    }
+  }
+
+  function syncRuleBuilderVisibility() {
+    if (!ruleActionEl || !ruleGroupBEl) return;
+    const act = ruleActionEl.value;
+    const needsB = act === "segregate" || act === "rival" || act === "tax";
+    ruleGroupBEl.classList.toggle("hidden", !needsB);
+  }
+
+  function findRuleId(groupA, action, groupB = null) {
+    const rules = sim.groupRules || [];
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i];
+      if (r.groupA === groupA && r.action === action && (r.groupB || null) === (groupB || null)) {
+        return r.id;
+      }
+    }
+    return -1;
+  }
+
+  function renderMatrixQuickActions() {
+    if (!mxQuickActionsEl) return;
+    const keys = Array.from(activeChartSeries);
+    if (keys.length === 0 || demoState.running) {
+      mxQuickActionsEl.classList.add("hidden");
+      return;
+    }
+    mxQuickActionsEl.classList.remove("hidden");
+    const selA = keys.length >= 2 ? keys[keys.length - 2] : keys[0];
+    const selB = keys.length >= 2 ? keys[keys.length - 1] : null;
+    const infoA = GROUP_CATALOG[selA] || { label: selA, short: selA, opposite: "others" };
+    const infoB = selB ? (GROUP_CATALOG[selB] || { label: selB, short: selB }) : null;
+
+    if (mxQaLabelEl) {
+      mxQaLabelEl.textContent = infoB
+        ? `${infoA.short} × ${infoB.short} (Quick Rule)`
+        : `${infoA.label} (Quick Rule)`;
+    }
+
+    const oppKey = infoB ? selB : (infoA.opposite || "others");
+    const oppShort = (GROUP_CATALOG[oppKey] && GROUP_CATALOG[oppKey].short) || "Others";
+    const qaBtns = mxQuickActionsEl.querySelectorAll("[data-mx-action]");
+    qaBtns.forEach((btn) => {
+      const act = btn.dataset.mxAction;
+      let targetA = selA;
+      let targetB = null;
+      if (act === "segregate") {
+        targetB = infoB ? selB : "others";
+        btn.textContent = infoB ? `Split` : `Segregate`;
+      } else if (act === "rival") {
+        targetB = oppKey;
+        btn.textContent = `Rival ${oppShort}`;
+      } else if (act === "rally") {
+        targetA = infoB ? selB : selA;
+        btn.textContent = `Rally`;
+      } else if (act === "proselytize") {
+        targetA = infoB ? selB : selA;
+        btn.textContent = `Recruit`;
+      } else if (act === "favor") {
+        targetA = infoB ? selB : selA;
+        btn.textContent = `Favor`;
+      }
+      const existingId = findRuleId(targetA, act, targetB);
+      btn.classList.toggle("active", existingId >= 0);
+    });
+  }
+
+  function renderRulesUI() {
+    const climate = sim.socialClimate || { tribalism: 0.25, wealthGap: 0.35, volatility: 0.30 };
+    const tPct = Math.round(climate.tribalism * 100);
+    const wPct = Math.round(climate.wealthGap * 100);
+    const vPct = Math.round(climate.volatility * 100);
+    if (dialTribalismEl && Number(dialTribalismEl.value) !== tPct) dialTribalismEl.value = String(tPct);
+    if (dialWealthGapEl && Number(dialWealthGapEl.value) !== wPct) dialWealthGapEl.value = String(wPct);
+    if (dialVolatilityEl && Number(dialVolatilityEl.value) !== vPct) dialVolatilityEl.value = String(vPct);
+    if (dialTribalismValEl) dialTribalismValEl.textContent = `${tPct}%`;
+    if (dialWealthGapValEl) dialWealthGapValEl.textContent = `${wPct}%`;
+    if (dialVolatilityValEl) dialVolatilityValEl.textContent = `${vPct}%`;
+    if (tensionMetaEl) tensionMetaEl.textContent = `Tension ${Math.round((sim.tensionLevel || 0) * 100)}%`;
+
+    const preset = sim.activePreset || "custom";
+    if (rulesPresetMetaEl) rulesPresetMetaEl.textContent = PRESET_LABELS[preset] || "Custom";
+    rulesPresetBtns.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.socialPreset === preset);
+    });
+
+    const rules = sim.groupRules || [];
+    if (dramaPillLabel && dramaPillBtn) {
+      const dNameMap = {
+        pluralism: "Peace",
+        gilded: "Gilded Divide",
+        revival: "Faith Revival",
+        culture_war: "Culture War",
+        custom: "Custom"
+      };
+      const isActiveDrama = preset !== "pluralism" || rules.length > 0;
+      dramaPillLabel.textContent = "Drama";
+      dramaPillBtn.classList.toggle("has-drama", isActiveDrama);
+      dramaPillBtn.setAttribute(
+        "data-tip",
+        isActiveDrama
+          ? `Active: ${dNameMap[preset] || "Custom"} · Tap to switch`
+          : "Switch society drama scenario"
+      );
+    }
+    if (rulesTabCountEl) {
+      rulesTabCountEl.textContent = String(rules.length);
+      rulesTabCountEl.classList.toggle("hidden", rules.length === 0);
+    }
+    if (rulesCountMetaEl) {
+      rulesCountMetaEl.textContent = `${rules.length} active`;
+    }
+
+    if (activeRulesListEl) {
+      activeRulesListEl.replaceChildren();
+      if (rules.length === 0) {
+        const hint = document.createElement("div");
+        hint.className = "rule-empty-hint";
+        hint.textContent = "No group rules active — pick a preset or add one above.";
+        activeRulesListEl.appendChild(hint);
+      } else {
+        for (let i = 0; i < rules.length; i++) {
+          const r = rules[i];
+          const infoA = GROUP_CATALOG[r.groupA] || { short: r.groupA, color: "#94a3b8" };
+          const infoB = r.groupB ? (GROUP_CATALOG[r.groupB] || { short: r.groupB, color: "#94a3b8" }) : null;
+          const pill = document.createElement("div");
+          pill.className = "rule-pill";
+          const txt = document.createElement("span");
+          txt.className = "rule-pill-text";
+          const bHtml = infoB
+            ? ` <i class="rule-dot" style="background:${infoB.color}"></i><b>${infoB.short}</b>`
+            : "";
+          txt.innerHTML = `<i class="rule-dot" style="background:${infoA.color}"></i><b>${infoA.short}</b> <span>${RULE_ACTION_TEXT[r.action] || r.action}</span>${bHtml}`;
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "rule-del-btn";
+          del.textContent = "×";
+          del.setAttribute("aria-label", "Remove rule");
+          del.addEventListener("click", () => {
+            sim.removeGroupRule(r.id);
+            renderRulesUI();
+          });
+          pill.append(txt, del);
+          activeRulesListEl.appendChild(pill);
+        }
+      }
+    }
+    renderMatrixQuickActions();
+  }
+
+  function initRulesUI() {
+    populateGroupSelect(ruleGroupAEl, false);
+    populateGroupSelect(ruleGroupBEl, true);
+    if (ruleGroupAEl) ruleGroupAEl.value = "pol:3";
+    if (ruleGroupBEl) ruleGroupBEl.value = "pol:0";
+    syncRuleBuilderVisibility();
+
+    if (ruleActionEl) {
+      ruleActionEl.addEventListener("change", syncRuleBuilderVisibility);
+    }
+
+    rulesPresetBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setDramaMenuOpen(false);
+        sim.applySocialPreset(btn.dataset.socialPreset);
+        renderRulesUI();
+      });
+    });
+
+    const onDialInput = () => {
+      sim.setSocialClimate({
+        tribalism: dialTribalismEl ? Number(dialTribalismEl.value) / 100 : undefined,
+        wealthGap: dialWealthGapEl ? Number(dialWealthGapEl.value) / 100 : undefined,
+        volatility: dialVolatilityEl ? Number(dialVolatilityEl.value) / 100 : undefined
+      });
+      renderRulesUI();
+    };
+    if (dialTribalismEl) dialTribalismEl.addEventListener("input", onDialInput);
+    if (dialWealthGapEl) dialWealthGapEl.addEventListener("input", onDialInput);
+    if (dialVolatilityEl) dialVolatilityEl.addEventListener("input", onDialInput);
+
+    if (btnAddRuleEl) {
+      btnAddRuleEl.addEventListener("click", () => {
+        const gA = ruleGroupAEl ? ruleGroupAEl.value : "pol:3";
+        const act = ruleActionEl ? ruleActionEl.value : "segregate";
+        const needsB = act === "segregate" || act === "rival" || act === "tax";
+        const gB = needsB && ruleGroupBEl ? ruleGroupBEl.value : null;
+        sim.addGroupRule(gA, act, gB);
+        renderRulesUI();
+      });
+    }
+
+    if (btnClearRulesEl) {
+      btnClearRulesEl.addEventListener("click", () => {
+        sim.clearGroupRules();
+        renderRulesUI();
+      });
+    }
+
+    if (mxQaOpenRulesBtn) {
+      mxQaOpenRulesBtn.addEventListener("click", () => setStudioTab("rules"));
+    }
+
+    if (mxQuickActionsEl) {
+      mxQuickActionsEl.querySelectorAll("[data-mx-action]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const keys = Array.from(activeChartSeries);
+          if (!keys.length) return;
+          const selA = keys.length >= 2 ? keys[keys.length - 2] : keys[0];
+          const selB = keys.length >= 2 ? keys[keys.length - 1] : null;
+          const infoA = GROUP_CATALOG[selA] || { opposite: "others" };
+          const act = btn.dataset.mxAction;
+          let targetA = selA;
+          let targetB = null;
+          if (act === "segregate") targetB = selB || "others";
+          else if (act === "rival") targetB = selB || infoA.opposite || "others";
+          else targetA = selB || selA;
+
+          const existingId = findRuleId(targetA, act, targetB);
+          if (existingId >= 0) sim.removeGroupRule(existingId);
+          else sim.addGroupRule(targetA, act, targetB);
+          renderRulesUI();
+        });
+      });
+    }
+
+    renderRulesUI();
+  }
+
+  initRulesUI();
   initAppTooltips();
   renderLensLegend(ui.lens);
   applyCameraPreset("director");

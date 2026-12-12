@@ -86,7 +86,12 @@
   <div class="glass-bar bottom-dock">
     <div class="bar-group">
       <button id="btn-speed" type="button" class="pill-btn speed-cycle-btn" data-tip="Cycle simulation speed (0.5×, 1×, 2×, 4×)">1&times;</button>
-      <button id="btn-cam-preset" type="button" class="pill-btn cam-preset-pill" data-tip="Cycle camera preset (C)">Cam: Director</button>
+      <button id="btn-cam-preset" type="button" class="pill-btn icon-pill-btn cam-preset-pill" aria-label="Camera: Director" data-tip="Camera: Director · Click to cycle (C)">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+          <path d="M2.5 5.2C2.5 4.54 3.04 4 3.7 4H5.3L6.2 2.8H9.8L10.7 4H12.3C12.96 4 13.5 4.54 13.5 5.2V11.5C13.5 12.16 12.96 12.7 12.3 12.7H3.7C3.04 12.7 2.5 12.16 2.5 11.5V5.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+          <circle cx="8" cy="8.3" r="2.2" stroke="currentColor" stroke-width="1.35"/>
+        </svg>
+      </button>
     </div>
     <div class="bar-divider"></div>
     <div class="bar-group shock-dropdown" id="shock-dropdown">
@@ -102,18 +107,30 @@
       <span id="shock-status" class="shock-badge" style="display:none;"></span>
     </div>
     <div class="bar-divider"></div>
+    <div class="bar-group drama-dropdown" id="drama-dropdown">
+      <div id="drama-menu" class="drama-menu hidden" role="menu" aria-label="Social drama presets">
+        <button type="button" class="pill-btn drama-opt active" data-social-preset="pluralism" role="menuitem" data-tip="Balanced mixing &amp; calm towns">Peace</button>
+        <button type="button" class="pill-btn drama-opt" data-social-preset="gilded" role="menuitem" data-tip="Extreme wealth gap &amp; elite enclaves">Gilded Divide</button>
+        <button type="button" class="pill-btn drama-opt" data-social-preset="revival" role="menuitem" data-tip="Solari surges past cap &amp; clashes with Secular">Faith Revival</button>
+        <button type="button" class="pill-btn drama-opt" data-social-preset="culture_war" role="menuitem" data-tip="Conservatives &amp; Egalitarians polarize &amp; clash">Culture War</button>
+      </div>
+      <button id="drama-pill-btn" type="button" class="pill-btn drama-trigger-btn" aria-haspopup="true" aria-expanded="false" aria-controls="drama-menu" data-tip="Switch society polarization preset">
+        <span id="drama-pill-label">Drama</span>
+        <span class="shock-caret" aria-hidden="true">&#9652;</span>
+      </button>
+    </div>
+    <div class="bar-divider"></div>
     <div class="bar-group">
-      <button id="btn-voices" type="button" class="pill-btn voices-pill-btn active" aria-pressed="true" data-tip="Read nearby citizen conversations aloud (V)">
-        <svg class="voices-icon-on" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+      <button id="btn-voices" type="button" class="pill-btn icon-pill-btn voices-pill-btn active" aria-pressed="true" aria-label="Toggle citizen voices &amp; nearby crowd ambience" data-tip="Toggle citizen voices & nearby crowd ambience (V)">
+        <svg class="voices-icon-on" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
           <path d="M2.5 6H5.2L8.6 3.2V12.8L5.2 10H2.5V6Z" fill="currentColor"/>
           <path d="M10.8 5.4C11.7 6.1 12.2 7.0 12.2 8C12.2 9.0 11.7 9.9 10.8 10.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
           <path d="M12.7 3.7C14.0 4.8 14.7 6.3 14.7 8C14.7 9.7 14.0 11.2 12.7 12.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
-        <svg class="voices-icon-off" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+        <svg class="voices-icon-off" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
           <path d="M2.5 6H5.2L8.6 3.2V12.8L5.2 10H2.5V6Z" fill="currentColor" opacity="0.55"/>
           <path d="M10.8 5.6L14.4 10.4M14.4 5.6L10.8 10.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
         </svg>
-        <span id="voices-pill-label">Voices</span>
       </button>
     </div>
   </div>
@@ -164,6 +181,7 @@
     <div class="studio-tabs" role="tablist">
       <button type="button" class="studio-tab active" data-studio-tab="stats" role="tab" aria-selected="true">Stats</button>
       <button type="button" class="studio-tab" data-studio-tab="chats" role="tab" aria-selected="false">Chats <span id="chat-tab-count" class="tab-pill">0</span></button>
+      <button type="button" class="studio-tab" data-studio-tab="rules" role="tab" aria-selected="false">Rules <span id="rules-tab-count" class="tab-pill hidden">0</span></button>
       <button type="button" class="studio-tab" data-studio-tab="view" role="tab" aria-selected="false">View</button>
     </div>
 
@@ -187,6 +205,19 @@
           <div class="mx-key">
             <span>Bright = max gain since start</span>
             <span><i class="mx-k-up"></i>Up <i class="mx-k-dn"></i>Down</span>
+          </div>
+          <div id="mx-quick-actions" class="mx-quick-actions hidden" aria-label="Quick actions for selected group">
+            <div class="mx-qa-head">
+              <span id="mx-qa-label" class="mx-qa-label">Selected Group</span>
+              <button id="mx-qa-open-rules" type="button" class="mx-qa-link" data-tip="Open full Rules tab">Rules &rsaquo;</button>
+            </div>
+            <div class="mx-qa-btns">
+              <button type="button" class="mx-qa-btn" data-mx-action="rally" data-tip="Gather selected faction around its hall">Rally</button>
+              <button type="button" class="mx-qa-btn" data-mx-action="proselytize" data-tip="Spread ideology &amp; remove equilibrium cap">Recruit</button>
+              <button type="button" class="mx-qa-btn" data-mx-action="favor" data-tip="Boost income &amp; reduce upkeep for this group">Favor</button>
+              <button type="button" class="mx-qa-btn" data-mx-action="segregate" data-tip="Keep distance &amp; block mixed marriages">Segregate</button>
+              <button type="button" class="mx-qa-btn mx-qa-danger" data-mx-action="rival" data-tip="Spark open street clashes with rival group">Rival!</button>
+            </div>
           </div>
         </div>
       </div>
@@ -221,6 +252,66 @@
             <span id="chat-ambient-meta" class="sec-meta">0</span>
           </div>
           <div id="chat-stats-ambient" class="chat-stat-list"></div>
+        </div>
+      </div>
+
+      <div id="tab-panel-rules" class="studio-pane">
+        <div class="hud-section">
+          <div class="sec-head">
+            <span>Drama Presets</span>
+            <span id="rules-preset-meta" class="sec-meta">Peaceful</span>
+          </div>
+          <div class="rules-preset-grid">
+            <button type="button" class="preset-btn active" data-social-preset="pluralism" data-tip-title="Pluralist Peace" data-tip="Balanced mixing, open intermarriage, calm towns">Pluralist Peace</button>
+            <button type="button" class="preset-btn" data-social-preset="gilded" data-tip-title="Gilded Divide" data-tip="Extreme wealth gap, elite enclaves &amp; class clashes">Gilded Divide</button>
+            <button type="button" class="preset-btn" data-social-preset="revival" data-tip-title="Faith Revival" data-tip="Solari surges past cap &amp; clashes with Secular folk">Faith Revival</button>
+            <button type="button" class="preset-btn" data-social-preset="culture_war" data-tip-title="Culture War" data-tip="Conservatives &amp; Egalitarians polarize &amp; split cities">Culture War</button>
+          </div>
+        </div>
+
+        <div class="hud-section">
+          <div class="sec-head">
+            <span>Social Climate</span>
+            <span id="tension-meta" class="sec-meta">Tension 22%</span>
+          </div>
+          <div class="climate-dial-list">
+            <label class="climate-dial-row" data-tip="Controls spatial sorting, out-group avoidance &amp; endogamy">
+              <div class="dial-top"><span>Tribalism</span><span id="dial-tribalism-val" class="dial-val">25%</span></div>
+              <input id="dial-tribalism" type="range" min="0" max="100" step="1" value="25">
+            </label>
+            <label class="climate-dial-row" data-tip="Controls rich compounding vs progressive upkeep &amp; floor aid">
+              <div class="dial-top"><span>Wealth Gap</span><span id="dial-wealth-gap-val" class="dial-val">35%</span></div>
+              <input id="dial-wealth-gap" type="range" min="0" max="100" step="1" value="35">
+            </label>
+            <label class="climate-dial-row" data-tip="Controls conversion speed, party shifts &amp; street clashes">
+              <div class="dial-top"><span>Volatility</span><span id="dial-volatility-val" class="dial-val">30%</span></div>
+              <input id="dial-volatility" type="range" min="0" max="100" step="1" value="30">
+            </label>
+          </div>
+        </div>
+
+        <div class="hud-section hud-section-last">
+          <div class="sec-head">
+            <span>Group Rules</span>
+            <span id="rules-count-meta" class="sec-meta">0 active</span>
+          </div>
+          <div class="rule-builder">
+            <select id="rule-group-a" class="rule-select" aria-label="Primary Group"></select>
+            <select id="rule-action" class="rule-select" aria-label="Group Behavior">
+              <option value="segregate">Segregate from</option>
+              <option value="rival">Rival with (clash)</option>
+              <option value="proselytize">Recruit / Spread</option>
+              <option value="favor">Favor wealth &amp; upkeep</option>
+              <option value="tax">Tax &rarr; transfer to</option>
+              <option value="rally">Rally to stronghold</option>
+            </select>
+            <select id="rule-group-b" class="rule-select" aria-label="Target Group"></select>
+            <div class="rule-builder-btns">
+              <button id="btn-add-rule" type="button" class="lens-chip rule-add-btn">+ Add Rule</button>
+              <button id="btn-clear-rules" type="button" class="lens-chip rule-clear-btn">Clear</button>
+            </div>
+          </div>
+          <div id="active-rules-list" class="active-rules-list"></div>
         </div>
       </div>
 

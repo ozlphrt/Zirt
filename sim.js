@@ -149,7 +149,8 @@
         caregiving: 0,
         recovery: 0,
         inherit: 0,
-        loss: 0
+        loss: 0,
+        clash: 0
       };
       this.chatTotal = 0;
       this.ambientChatCounts = {
@@ -166,7 +167,10 @@
         civic: 0,
         shock_boom: 0,
         shock_famine: 0,
-        shock_plague: 0
+        shock_plague: 0,
+        drama_gilded: 0,
+        drama_revival: 0,
+        drama_culture: 0
       };
       this.ambientChatTotal = 0;
       this._ambientSampleAccum = 0;
@@ -175,6 +179,12 @@
       this.totalDeaths = 0;
       this.maxGen = 1;
       this.shock = null;
+      this.socialClimate = { tribalism: 0.25, wealthGap: 0.35, volatility: 0.30 };
+      this.groupRules = [];
+      this._ruleNextId = 1;
+      this.activePreset = "pluralism";
+      this.tensionLevel = 0;
+      this._clashPulse = 0;
       this.history = [];
       this._histAccum = 0;
       this._tickCount = 0;
@@ -602,6 +612,7 @@
         bondCooldown: opts.bondCooldown || 0,
         religionCooldown: 0,
         politicsCooldown: 0,
+        _clashCd: 0,
         migrateSpotId: -1,
         migrateTimer: 0,
         conversions: 0,
@@ -736,257 +747,198 @@
       const target = ctx.target || "";
       const faith = ctx.faith || "";
       const pol = ctx.pol || "";
-      const child = ctx.child || "little one";
+      const child = ctx.child || "our baby";
       switch (kind) {
         case "bond":
           return this._pickFreshChat([
-            target ? `${target}, walk with me?` : "Stay by my side",
-            target ? `Forever with ${target}` : "Found my true partner!",
-            "Let's build a home together",
-            "Two paths become one!",
-            "My heart is yours",
-            target ? `Glad I met ${target}` : "Our story starts today",
-            "Through every season together",
-            "Finally found my match!",
-            target ? `${target} & I, side by side` : "Let's share this journey",
-            target ? `You're home to me, ${target}` : "You feel like home",
-            "Hand in hand from today",
-            "Never walking alone again",
-            "Cheers to our new life!",
-            target ? `Lucky I spotted ${target}` : "Met at the right hour",
-            "Counting years together now"
+            target ? `Hey ${target}, care to share this walk?` : "Glad I don't have to walk alone anymore.",
+            target ? `Honestly, ${target}, I'm so glad we found each other.` : "Feels like I finally found my match.",
+            "I think we'd build a great home together.",
+            "Funny how our paths crossed at just the right time.",
+            "You already feel like home to me, honestly.",
+            target ? `${target}, here's to the seasons ahead!` : "Cheers to starting our new life together!",
+            "Whatever tomorrow brings, I'm in with you.",
+            "Feels great knowing you're right beside me.",
+            target ? `Lucky day I bumped into ${target} out here.` : "Best day I've had in ages.",
+            "Let's take the road ahead hand in hand."
           ], "bond");
+        case "clash":
+          return this._pickFreshChat([
+            "Back off—this plaza isn't yours!",
+            "We're done being pushed aside here!",
+            "Keep your rules out of our quarter!",
+            "Try living a week on what we earn!",
+            "This city won't bend to your lot!",
+            "Everyone around here has had enough!",
+            "Stay on your own side of the hill!",
+            "Not another word—leave us alone!",
+            "You people never listen to anyone else!",
+            "Enough already—this square belongs to us too!"
+          ], "clash");
         case "divorce":
           return this._pickFreshChat([
-            target ? `Goodbye, ${target}...` : "We've drifted apart...",
-            "Time to walk my own path",
-            "Our roads divide here",
-            target ? `${target}, we grew too far` : "Best we go separate ways",
-            "Needing a fresh start alone",
-            "We tried, it wasn't meant",
-            "Wishing you peace, farewell",
-            "Better apart than together",
-            "Two lives pulling opposite ways",
-            "Packing up for a quiet start",
-            "Too many storms between us",
-            target ? `Go gently, ${target}` : "Parting with heavy hearts",
-            "Turning a lonely new page"
+            target ? `${target}, I think we've grown too far apart.` : "I think it's time we walked separate roads.",
+            "It's honestly best for both of us to start fresh.",
+            "We tried hard, though our paths divide right here.",
+            target ? `${target}, I really wish you peace going forward.` : "Wishing you peace, even if we part ways.",
+            "I just need quiet space to find myself again.",
+            "Better to part kindly than keep pulling opposite ways.",
+            "Guess some chapters just close on their own.",
+            "Time to pack up and turn a new page today."
           ], "divorce");
         case "birth":
           return this._pickFreshChat([
-            `Welcome, ${child}!`,
-            `Look at little ${child}!`,
-            `Our ${child} is finally here!`,
-            `Hold ${child} close!`,
-            `So tiny and bright, ${child}!`,
-            `Blessings on little ${child}`,
-            "A new heartbeat joins us!",
-            `Meet our newborn, ${child}!`,
-            `Dream big, little ${child}`,
-            `Safe in our arms, ${child}`,
-            `First breath of ${child}!`,
-            `Here's to your life, ${child}`,
-            `Look at those tiny hands, ${child}`,
-            `Our family just grew, ${child}!`,
-            `What a bright morning, ${child}!`
+            `Look at little ${child}—they're finally here!`,
+            `Oh, meet ${child} everyone!`,
+            `I can't get over how tiny ${child} is.`,
+            `Welcome to town, ${child}—we've been waiting!`,
+            `Hold ${child} close, look at those bright eyes!`,
+            `Our home just got way livelier with ${child} around.`,
+            `Safe right here in our arms—hi ${child} won't mind!`,
+            `${child} finally arrived—what a bright morning!`,
+            `Look at ${child}'s tiny hands, seriously!`
           ], "birth");
         case "politics":
           return this._pickFreshChat([
-            `Joining ${pol}!`,
-            `${pol} speaks for us`,
-            `Time for ${pol} leadership`,
-            `Standing with ${pol} now`,
-            `${pol} has my full voice`,
-            `Better future with ${pol}`,
-            `Proud to back ${pol}`,
-            `${pol} makes real sense`,
-            `New chapter under ${pol}`,
-            `Signing up with ${pol}`,
-            `${pol} earns my trust`,
-            `Ready for the ${pol} vision`,
-            `Put ${pol} on the council!`,
-            `Changing sides for ${pol}`,
-            `${pol} fits tomorrow best`
+            `Yeah, I'm backing ${pol} from today on.`,
+            `Honestly, ${pol} makes the most sense for tomorrow.`,
+            `Count me in—I'm going with ${pol} this cycle.`,
+            `Feels like ${pol} actually gets what folks need.`,
+            `I'm ready to support what ${pol} stands for.`,
+            `About time for some ${pol} voices on council.`,
+            `I switched over to ${pol} after hearing them out.`,
+            `Feels right putting my vote behind ${pol}.`,
+            `Think our city gets stronger with ${pol}.`,
+            `Gonna sign up and help ${pol} out this year.`
           ], "politics");
         case "faith":
           if (faith === "Secular") {
             return this._pickFreshChat([
-              "Charting my own path",
-              "Reason guides my steps",
-              "Finding truth in inquiry",
-              "Stepping beyond old dogma",
-              "Questioning with open eyes",
-              "Science & conscience first",
-              "Peace in a secular mind",
-              "Evidence lights the way",
-              "Thinking freely at last",
-              "Grounded in what I observe",
-              "Ethics without the temples",
-              "Curious about this world"
+              "Honestly, I'd rather let reason guide me now.",
+              "Stepping back from the temples to think things over.",
+              "Found real calm just staying curious and open.",
+              "Going to figure out my own path from here.",
+              "Questions and evidence feel clearer to me lately.",
+              "Just wondering how this whole world ticks on its own.",
+              "Leaving old rules behind for an open mind.",
+              "Staying grounded in what I can see and test."
             ], "secular");
           }
           return this._pickFreshChat([
-            `Embracing ${faith} today`,
-            `${faith} brings inner peace`,
-            faith && ctx.shared ? `Following ${faith} together` : `${faith} speaks to my soul`,
-            `Found light in ${faith}`,
-            `Walking in ${faith}'s grace`,
-            `${faith} answers my doubts`,
-            `My heart turns to ${faith}`,
-            faith && target ? `${target} showed me ${faith}` : `Renewed by ${faith}`,
-            `Quiet strength in ${faith}`,
-            `${faith} gave me clarity`,
-            `Lighting a lamp for ${faith}`,
-            `Stepping into ${faith} life`,
-            `At home among ${faith}`,
-            `Honoring ${faith} tonight`
+            `Found real calm joining ${faith} today.`,
+            faith && ctx.shared ? `Feels awesome sharing ${faith} together.` : `${faith} finally answered a lot of my questions.`,
+            faith && target ? `${target} showed me what ${faith} really means.` : `Heart feels lighter since finding ${faith}.`,
+            `Lighting a lantern for ${faith} tonight.`,
+            `Already feel at home with ${faith} neighbors.`,
+            `Stepping into a steadier rhythm with ${faith}.`,
+            `Quiet strength was right there in ${faith}.`,
+            `Didn't expect to feel this settled in ${faith}.`,
+            `Feels right honoring ${faith} in this chapter.`,
+            `Grateful for the clarity ${faith} gave me.`
           ], "faith");
         case "illness":
           return this._pickFreshChat([
-            "I don't feel well...",
-            "Keep back, I'm feverish!",
-            "Caught a heavy chill...",
-            "Need rest, legs feel weak",
-            "Someone fetch a healer...",
-            "Can barely catch my breath",
-            "My head is spinning...",
-            "Stay clear, don't catch this!",
-            "Shivering in this warm air...",
-            "Every step feels uphill...",
-            "Throat burns like embers...",
-            "Please keep your distance...",
-            "Weakness hit me fast..."
+            "Stay back a step—pretty sure I caught a fever.",
+            "Ugh, I don't feel right at all today.",
+            "Legs feel heavy; better go sit down.",
+            "Could somebody grab a healer? Everything's spinning.",
+            "Can barely catch my breath on this hill.",
+            "Don't get too close—wouldn't want to pass this on.",
+            "Shivering even in this mild evening air.",
+            "Fever hit fast—heading indoors to lie down."
           ], "illness");
         case "recovery":
           return this._pickFreshChat([
-            "Feeling much better!",
-            "Recovered and stronger!",
-            "Finally broke the fever!",
-            "Good to breathe clear again",
-            "Back on my feet at last!",
-            "Dark days are behind me",
-            "Grateful to be healthy again",
-            "Strength is returning fast!",
-            "Food finally tastes sweet!",
-            "Walking without swaying now!",
-            "Glad I pulled right through",
-            "Color's back in my cheeks!",
-            "Morning sun hits different now"
+            "Thank goodness, that fever finally broke!",
+            "Back on my feet and feeling way stronger already.",
+            "Man, feels good breathing clear air again!",
+            "Morning sun hits different after being laid up.",
+            "Food actually has flavor again—what a relief!",
+            "So glad I made it past that rough week.",
+            "Color's finally coming back to my face!",
+            "Rough few days there, though I'm mending fast."
           ], "recovery");
         case "outbreak":
           return this._pickFreshChat([
-            "Outbreak! Stay clear!",
-            "Fever is hitting hard...",
-            "Warn the neighbors — plague!",
-            "Need healers right away!",
-            "Quarantine this street!",
-            "Caught the outbreak fever...",
-            "Spreading down the plaza!",
-            "Bring clean water quickly!",
-            "Keep the children indoors!",
-            "This wave hit half the block",
-            "Sound the clinic bell!",
-            "Too many sick all at once..."
+            "Heads up—there's an outbreak down this lane!",
+            "Tell the neighbors; this fever's moving fast.",
+            "Keep everyone inside if you can tonight!",
+            "We need healers over at the plaza quick.",
+            "Somebody bring clean water down to this block!",
+            "Half the street came down sick all at once.",
+            "Ring the clinic bell—people need help fast!",
+            "Steer clear of the crowd till it settles!"
           ], "outbreak");
         case "caregiving":
           return this._pickFreshChat([
-            target ? `Rest up, ${target}, I've got you` : "Rest up, I've got you",
-            "Don't push yourself today",
-            "Stay warm, I'll watch over you",
-            "You'll pull through this",
-            "Fetching medicine right now",
-            "Take it slow beside me",
-            "Lean on my shoulder today",
-            "Made warm broth for you",
-            "Not leaving till you mend",
-            target ? `Just breathe, ${target}` : "Just breathe easy now",
-            "Sit down, let me carry this",
-            "Healer says you're turning",
-            "One quiet hour at a time"
+            target ? `${target}, take it easy—I've got everything handled.` : "Just rest up, I've got things covered.",
+            "Don't push yourself today—lean on me.",
+            "Made hot broth for you; take it nice and slow.",
+            "Not going anywhere till you're back on your feet.",
+            target ? `Hey ${target}, just breathe easy for now.` : "Breathe easy, you'll pull right through.",
+            "Sit back and let me handle the heavy lifting.",
+            "Healer says you're already turning the corner!",
+            "One quiet hour at a time—I'm right here."
           ], "caregiving");
         case "loss":
           return this._pickFreshChat([
-            target ? `Rest in peace, ${target}...` : "Rest in peace, dear...",
-            "I'll carry your memory always",
-            "Gone far too soon...",
-            "The house feels so quiet now",
-            target ? `Farewell, dear ${target}...` : "Forever in my heart",
-            "Never forgotten, always missed",
-            "Half my shadow left today...",
-            "Hard waking without you...",
-            target ? `Peace to your soul, ${target}` : "Peace to your soul...",
-            "Till we meet beyond hills",
-            "Every corner recalls your laugh",
-            "Keeping your lantern lit...",
-            "Our bench feels empty now"
+            target ? `Rest easy, ${target}—never going to forget you.` : "Rest easy, dear friend. Always missed.",
+            "House feels way too quiet without your laugh.",
+            "Gone too soon, though I'll carry your stories.",
+            target ? `${target}, every corner still brings back your laugh.` : "Every path still reminds me of you.",
+            "Tough waking up knowing that bench is empty.",
+            target ? `Wishing peace to ${target}'s soul tonight.` : "Keeping your lantern lit tonight.",
+            "Feels like half my shadow walked away today.",
+            "Thanks for every mile we shared together."
           ], "loss");
         case "inherit":
           return this._pickFreshChat([
-            target ? `Honoring ${target}'s legacy` : "Honoring their legacy",
-            "I'll steward this wisely",
-            "Carrying our family forward",
-            "Grateful for what they built",
-            "A solemn gift to protect",
-            "Their hard work lives on",
-            "Keeping the household steady",
-            "Passing roots down intact",
-            "Using this for our kin's good",
-            target ? `${target} left us standing strong` : "Standing on steady shoulders",
-            "Heavy trust in my hands now",
-            "Remembering every sacrifice"
+            target ? `I'll do right by what ${target} built up.` : "I'll look after what they left behind.",
+            "Keeping the home steady for whoever comes next.",
+            "Really grateful for every sacrifice they made.",
+            "Feels like a pretty big responsibility now.",
+            target ? `${target} left our family standing on solid ground.` : "Time to carry our family forward smartly.",
+            "All their hard work won't go to waste.",
+            "I'll put this to good use for the whole kin.",
+            "Best way to honor them is staying steady."
           ], "inherit");
         case "coming_of_age":
           return this._pickFreshChat([
-            "Finally 18 — my own chapter!",
-            "Ready to make my mark!",
-            "Time to build my future",
-            "Grown up and stepping out!",
-            "New adulthood begins today",
-            "Charting my own destiny",
-            "Old enough for the guild hall!",
-            "Time to earn my own bread",
-            "Watching no one hold me back",
-            "Eighteen winters behind me!",
-            "Stepping into the wider city",
-            "Whose voice joins the council?",
-            "First year as my own master!"
+            "Eighteen today—time to make my own mark!",
+            "Finally grown up and ready to explore town.",
+            "Excited to earn my own keep and start fresh.",
+            "Old enough for the guild hall now—let's go!",
+            "New adulthood starts right here, right now.",
+            "Wonder what kind of work I'll try first?",
+            "Eighteen winters behind me, whole valley ahead!",
+            "Ready to step out and meet the city."
           ], "coming_of_age");
         case "elderhood":
           return this._pickFreshChat([
-            "Sixty-eight years flew by...",
-            "Entering my golden years",
-            "Time to pass on wisdom",
-            "Proud of the life I lived",
-            "Watching the next gen rise",
-            "Earned a slower pace now",
-            "Seen six mayors come and go",
-            "Gray hair suits the basin",
-            "More stories left to tell!",
-            "Younger boots walk faster now",
-            "Counting grandchildren's steps",
-            "Still here for dusk strolls",
-            "Long road, worth every mile"
+            "Sixty-eight years really flew right by, huh?",
+            "Think I've earned a slower evening walk now.",
+            "Love watching the younger kids take charge.",
+            "Seen six mayors come and go from that hall!",
+            "Younger boots walk faster, though I still keep up.",
+            "Guess gray hair suits this old hill okay.",
+            "Still got plenty of stories left for this bench.",
+            "Long road behind me, worth every mile."
           ], "elderhood");
         case "migration": {
           const city = ctx.city || "a new city";
           return this._pickFreshChat([
-            `Arrived in ${city}!`,
-            `Starting fresh at ${city}`,
-            `New horizons in ${city}`,
-            `Hoping ${city} feels like home`,
-            `Finally reached ${city}!`,
-            `Settling into ${city} life`,
-            `Long walk to reach ${city}`,
-            `${city} skyline looks bright`,
-            `Seeking fortune in ${city}`,
-            `First morning here in ${city}`,
-            `Time to meet ${city} folk`,
-            `${city} felt worth the trek`,
-            `Making roots inside ${city}`
+            `Finally made it to ${city}! Feels lively already.`,
+            `Starting fresh in ${city}—hope it feels like home.`,
+            `Long walk getting to ${city}, totally worth it.`,
+            `${city}'s skyline looks even better up close.`,
+            `First morning in ${city}—time to meet some neighbors!`,
+            `Settling into ${city} life one step at a time.`,
+            `Hoping to put down some good roots in ${city}.`,
+            `Excited to see what ${city} has going on.`
           ], "migration");
         }
         default:
-          return this._pickFreshChat(["Quiet day in town", "Keep moving forward"], "default");
+          return this._pickFreshChat(["Quiet day in town.", "Just taking an easy walk."], "default");
       }
     }
 
@@ -1033,6 +985,30 @@
       this.ambientChatTotal = (this.ambientChatTotal || 0) + 1;
     }
 
+    getActiveDramaChatThemes() {
+      if (this.activePreset === "gilded") return ["drama_gilded"];
+      if (this.activePreset === "revival") return ["drama_revival"];
+      if (this.activePreset === "culture_war") return ["drama_culture"];
+      if (this.activePreset === "pluralism") return [];
+
+      const themes = [];
+      const rules = this.groupRules || [];
+      const climate = this.socialClimate || { tribalism: 0.25, wealthGap: 0.35, volatility: 0.30 };
+      const hasGroupPrefix = (prefix) => rules.some(
+        (r) => (r.groupA && r.groupA.startsWith(prefix)) || (r.groupB && r.groupB.startsWith(prefix))
+      );
+      if (climate.wealthGap >= 0.70 || hasGroupPrefix("wealth:")) {
+        themes.push("drama_gilded");
+      }
+      if (hasGroupPrefix("rel:")) {
+        themes.push("drama_revival");
+      }
+      if (climate.tribalism >= 0.68 || hasGroupPrefix("pol:")) {
+        themes.push("drama_culture");
+      }
+      return themes;
+    }
+
     _sampleCityAmbientChats(dt) {
       if (!this.people || this.people.length === 0) return;
       this._ambientSampleAccum = (this._ambientSampleAccum || 0) + dt;
@@ -1042,12 +1018,16 @@
         loops++;
         const n = this.people.length;
         const shockCat = (this.shock && this.shock.remaining > 0) ? `shock_${this.shock.type}` : null;
+        const dramaThemes = this.getActiveDramaChatThemes();
         for (let s = 0; s < 3; s++) {
           const p = this.people[(Math.random() * n) | 0];
           if (!p || !p.alive || p.age < 16) continue;
           const eligible = [];
           if (shockCat) {
             eligible.push(shockCat, shockCat);
+          }
+          for (let d = 0; d < dramaThemes.length; d++) {
+            eligible.push(dramaThemes[d], dramaThemes[d]);
           }
           if (p.partner && p.partner.alive && Math.hypot(p.x - p.partner.x, p.z - p.partner.z) < 48) {
             eligible.push("couple");
@@ -1088,13 +1068,21 @@
             if (!p.partner && !other.partner && p.sex !== other.sex && p.age >= 18 && other.age >= 18) {
               eligible.push("courting");
             }
-            if (other.politics !== p.politics) eligible.push("debate");
-            else eligible.push("coalition");
-            if (other.religion !== p.religion) eligible.push("interfaith");
+            if (other.politics !== p.politics) {
+              eligible.push("debate");
+              if (dramaThemes.includes("drama_culture")) eligible.push("debate");
+            } else {
+              eligible.push("coalition");
+              if (dramaThemes.includes("drama_culture")) eligible.push("coalition");
+            }
+            if (other.religion !== p.religion) {
+              eligible.push("interfaith");
+              if (dramaThemes.includes("drama_revival")) eligible.push("interfaith");
+            }
           }
           if (p.age >= 68) eligible.push("elder");
-          if (p.wealth < 15) eligible.push("struggle");
-          if (p.wealth > 180) eligible.push("affluent");
+          if (p.wealth < 15 || (dramaThemes.includes("drama_gilded") && p.wealth < 30)) eligible.push("struggle");
+          if (p.wealth > 180 || (dramaThemes.includes("drama_gilded") && p.wealth > 90)) eligible.push("affluent");
           if (other || eligible.length === 0) eligible.push("civic");
           if (eligible.length > 0) {
             this.recordAmbientChat(pick(eligible));
@@ -1124,6 +1112,129 @@
           }
         }
       }
+    }
+
+    _parseGroupKey(key) {
+      const k = String(key || "");
+      if (k.startsWith("pol:")) return { kind: 0, val: parseInt(k.slice(4), 10) || 0 };
+      if (k.startsWith("rel:")) return { kind: 1, val: parseInt(k.slice(4), 10) || 0 };
+      if (k === "wealth:rich") return { kind: 2, val: 2 };
+      if (k === "wealth:mid") return { kind: 2, val: 1 };
+      if (k === "wealth:poor") return { kind: 2, val: 0 };
+      return { kind: 3, val: 0 };
+    }
+
+    matchesParsedGroup(p, parsed, q25, q75) {
+      if (!p || !parsed) return false;
+      if (parsed.kind === 0) return p.politics === parsed.val;
+      if (parsed.kind === 1) return p.religion === parsed.val;
+      if (parsed.kind === 2) {
+        if (parsed.val === 2) return p.wealth >= q75;
+        if (parsed.val === 0) return p.wealth < q25;
+        return p.wealth >= q25 && p.wealth < q75;
+      }
+      return false;
+    }
+
+    matchesGroup(p, key, q25 = 10, q75 = 40) {
+      return this.matchesParsedGroup(p, this._parseGroupKey(key), q25, q75);
+    }
+
+    _pairMatchesRule(p, other, rule, q25, q75) {
+      const aP = this.matchesParsedGroup(p, rule._a, q25, q75);
+      const aO = this.matchesParsedGroup(other, rule._a, q25, q75);
+      if (!aP && !aO) return false;
+      if (!rule._b || rule._b.kind === 3) {
+        return aP ? !aO : !aP;
+      }
+      const bP = this.matchesParsedGroup(p, rule._b, q25, q75);
+      const bO = this.matchesParsedGroup(other, rule._b, q25, q75);
+      return (aP && bO) || (aO && bP);
+    }
+
+    setSocialClimate(partial) {
+      if (!partial || typeof partial !== "object") return this.socialClimate;
+      if (partial.tribalism !== undefined) this.socialClimate.tribalism = clamp(Number(partial.tribalism), 0, 1);
+      if (partial.wealthGap !== undefined) this.socialClimate.wealthGap = clamp(Number(partial.wealthGap), 0, 1);
+      if (partial.volatility !== undefined) this.socialClimate.volatility = clamp(Number(partial.volatility), 0, 1);
+      this.activePreset = "custom";
+      return { ...this.socialClimate };
+    }
+
+    addGroupRule(groupA, action, groupB = null) {
+      const aKey = String(groupA || "pol:3");
+      const act = String(action || "segregate");
+      const needsB = act === "segregate" || act === "rival";
+      let bKey = (act === "proselytize" || act === "favor" || act === "rally") ? null : (groupB || (needsB ? "others" : null));
+      if (bKey === aKey) bKey = needsB ? "others" : null;
+
+      for (let i = 0; i < this.groupRules.length; i++) {
+        const r = this.groupRules[i];
+        if (r.groupA === aKey && r.action === act && (r.groupB || null) === (bKey || null)) {
+          return r;
+        }
+      }
+      if (this.groupRules.length >= 8) {
+        this.groupRules.shift();
+      }
+      const rule = {
+        id: this._ruleNextId++,
+        groupA: aKey,
+        action: act,
+        groupB: bKey,
+        _a: this._parseGroupKey(aKey),
+        _b: bKey ? this._parseGroupKey(bKey) : null,
+        _taxAccum: 0,
+        _payout: 0
+      };
+      this.groupRules.push(rule);
+      this.activePreset = "custom";
+      return rule;
+    }
+
+    removeGroupRule(id) {
+      const idx = this.groupRules.findIndex((r) => r.id === id);
+      if (idx >= 0) {
+        this.groupRules.splice(idx, 1);
+        this.activePreset = this.groupRules.length ? "custom" : this.activePreset;
+        return true;
+      }
+      return false;
+    }
+
+    clearGroupRules() {
+      this.groupRules = [];
+      this.activePreset = "custom";
+    }
+
+    applySocialPreset(presetId) {
+      this.groupRules = [];
+      if (presetId === "gilded") {
+        this.socialClimate = { tribalism: 0.68, wealthGap: 0.90, volatility: 0.50 };
+        this.addGroupRule("wealth:rich", "favor");
+        this.addGroupRule("wealth:rich", "segregate", "wealth:poor");
+        this.addGroupRule("wealth:rich", "rally");
+        this.addGroupRule("wealth:poor", "rival", "wealth:rich");
+      } else if (presetId === "revival") {
+        this.socialClimate = { tribalism: 0.72, wealthGap: 0.40, volatility: 0.78 };
+        this.addGroupRule("rel:0", "proselytize");
+        this.addGroupRule("rel:0", "rally");
+        this.addGroupRule("rel:0", "rival", "rel:4");
+        this.addGroupRule("rel:0", "segregate", "rel:4");
+      } else if (presetId === "culture_war") {
+        this.socialClimate = { tribalism: 0.85, wealthGap: 0.58, volatility: 0.85 };
+        this.addGroupRule("pol:3", "rival", "pol:0");
+        this.addGroupRule("pol:3", "segregate", "pol:0");
+        this.addGroupRule("pol:3", "rally");
+        this.addGroupRule("pol:0", "rally");
+        this.addGroupRule("pol:3", "proselytize");
+        this.addGroupRule("pol:0", "proselytize");
+      } else {
+        this.socialClimate = { tribalism: 0.20, wealthGap: 0.30, volatility: 0.25 };
+        presetId = "pluralism";
+      }
+      this.activePreset = presetId;
+      return presetId;
     }
 
     getPerson(id) {
@@ -1500,12 +1611,82 @@
       const localPol = this._localPol;
       const localRel = this._localRel;
 
+      const tribal = this.socialClimate ? this.socialClimate.tribalism : 0.25;
+      const wGap = this.socialClimate ? this.socialClimate.wealthGap : 0.35;
+      const volat = this.socialClimate ? this.socialClimate.volatility : 0.30;
+      const rules = this.groupRules || [];
+      this._clashPulse = Math.max(0, (this._clashPulse || 0) - dt * 0.45);
+      this.tensionLevel = clamp(
+        tribal * 0.45 + volat * 0.25 + Math.min(0.45, rules.length * 0.08) + this._clashPulse * 0.35,
+        0,
+        1
+      );
+
+      const segRules = [];
+      const rivalRules = [];
+      const favorRules = [];
+      const taxRules = [];
+      const rallyRules = [];
+      const polRecruit = [false, false, false, false, false];
+      const relRecruit = [false, false, false, false, false];
+
+      for (let r = 0; r < rules.length; r++) {
+        const rule = rules[r];
+        if (rule.action === "segregate") segRules.push(rule);
+        else if (rule.action === "rival") rivalRules.push(rule);
+        else if (rule.action === "favor") favorRules.push(rule);
+        else if (rule.action === "rally") rallyRules.push(rule);
+        else if (rule.action === "proselytize") {
+          if (rule._a.kind === 0 && rule._a.val >= 0 && rule._a.val < 5) polRecruit[rule._a.val] = true;
+          else if (rule._a.kind === 1 && rule._a.val >= 0 && rule._a.val < 5) relRecruit[rule._a.val] = true;
+        } else if (rule.action === "tax") {
+          const payRecip = rule._b && rule._b.kind !== 3 ? rule._b : this._parseGroupKey("wealth:poor");
+          let recipCount = 0;
+          for (let i = 0; i < n; i++) {
+            if (this.matchesParsedGroup(people[i], payRecip, q25, q75)) recipCount++;
+          }
+          rule._payout = recipCount > 0 && rule._taxAccum > 0
+            ? Math.min(18 * dt + 2, rule._taxAccum / recipCount)
+            : 0;
+          rule._taxAccum = 0;
+          rule._payRecip = payRecip;
+          taxRules.push(rule);
+        }
+      }
+
+      const findGroupSpot = (parsed) => {
+        if (!spotCount || !parsed) return null;
+        if (parsed.kind === 0) {
+          for (let h = 0; h < spotCount; h++) {
+            if (spots[h].polBias === parsed.val) return spots[h];
+          }
+          return spots[parsed.val % spotCount];
+        }
+        if (parsed.kind === 1) {
+          for (let h = 0; h < spotCount; h++) {
+            if (spots[h].faithBias === parsed.val) return spots[h];
+          }
+          return spots[parsed.val % spotCount];
+        }
+        if (parsed.kind === 2) {
+          let chosen = spots[0];
+          for (let h = 1; h < spotCount; h++) {
+            if (parsed.val === 2 && spots[h].baseRichness > chosen.baseRichness) chosen = spots[h];
+            else if (parsed.val === 0 && spots[h].baseRichness < chosen.baseRichness) chosen = spots[h];
+          }
+          return chosen;
+        }
+        return spots[0];
+      };
+      const rallyTargets = rallyRules.map((rule) => findGroupSpot(rule._a));
+
       for (let i = 0; i < n; i++) {
         const p = people[i];
         const prevAge = p.age;
         p.age += dYears;
         if (p._careChatCd > 0) p._careChatCd -= dt;
         if (p._migChatCd > 0) p._migChatCd -= dt;
+        if (p._clashCd > 0) p._clashCd -= dt;
         if (prevAge < 18 && p.age >= 18) {
           this._emitChat("coming_of_age", p, this._eventChatLine("coming_of_age"), "#a78bfa", "★", 3, 11.5);
         } else if (prevAge < 68 && p.age >= 68) {
@@ -1558,8 +1739,8 @@
             const u = 1 - (d2 - rInner2) / (rMax2 - rInner2);
             inSpotRichness += s.richness * u * u;
           }
-          const polMatchBonus = s.polBias === p.politics ? 1 + 0.24 * p.polStrength : 1.0;
-          const faithMatchBonus = s.faithBias === p.religion ? 1 + 0.22 * p.faithStrength : 1.0;
+          const polMatchBonus = s.polBias === p.politics ? 1 + (0.24 + tribal * 0.42) * p.polStrength : 1.0;
+          const faithMatchBonus = s.faithBias === p.religion ? 1 + (0.22 + tribal * 0.42) * p.faithStrength : 1.0;
           const originBonus = s.id === p.originCityId ? 1.14 : 1.0;
           const score = (s.richness * s.richness * s.crowdMult * polMatchBonus * faithMatchBonus * originBonus) / (d2 + 18000);
           if (score > bestPull) {
@@ -1603,6 +1784,19 @@
             const pull = 26 * needFactor * (over / (over + 0.35));
             ax += (bestDx / d) * pull;
             az += (bestDz / d) * pull;
+          }
+        }
+        for (let r = 0; r < rallyRules.length; r++) {
+          const rs = rallyTargets[r];
+          if (rs && this.matchesParsedGroup(p, rallyRules[r]._a, q25, q75)) {
+            const rdx = rs.x - p.x;
+            const rdz = rs.z - p.z;
+            const rd = Math.hypot(rdx, rdz);
+            const ringDist = rs.radius * 0.42;
+            if (rd > ringDist && rd > 1) {
+              ax += (rdx / rd) * 28;
+              az += (rdz / rd) * 28;
+            }
           }
         }
         if (curCityId >= 0) {
@@ -1768,12 +1962,58 @@
                         const polMatch = 1 - polDist;
                         const relMatch = p.religion === other.religion ? 1.0 : 0.25;
                         const affinity = (polMatch * 0.6 + relMatch * 0.4) - 0.52;
+                        const inGroupMult = 0.75 + tribal * 1.45;
+                        const outRepelBase = 3.0 + tribal * 18.0;
+                        const wealthSplit = tribal > 0.45 && ((p.wealth >= q75 && other.wealth < q25) || (p.wealth < q25 && other.wealth >= q75));
                         if (affinity > 0) {
-                          sAx += (dx / d) * affinity * 11 * convScale;
-                          sAz += (dz / d) * affinity * 11 * convScale;
-                        } else if (polDist >= 0.75) {
-                          sAx -= (dx / d) * 5.0 * convScale;
-                          sAz -= (dz / d) * 5.0 * convScale;
+                          sAx += (dx / d) * affinity * 11 * inGroupMult * convScale;
+                          sAz += (dz / d) * affinity * 11 * inGroupMult * convScale;
+                        } else if (polDist >= 0.75 || (tribal > 0.45 && (p.religion !== other.religion || wealthSplit))) {
+                          sAx -= (dx / d) * outRepelBase * convScale;
+                          sAz -= (dz / d) * outRepelBase * convScale;
+                        }
+
+                        var pairSeg = false;
+                        var pairRival = false;
+                        for (let rr = 0; rr < segRules.length; rr++) {
+                          if (this._pairMatchesRule(p, other, segRules[rr], q25, q75)) {
+                            pairSeg = true;
+                            sAx -= (dx / d) * 24;
+                            sAz -= (dz / d) * 24;
+                            break;
+                          }
+                        }
+                        for (let rr = 0; rr < rivalRules.length; rr++) {
+                          if (this._pairMatchesRule(p, other, rivalRules[rr], q25, q75)) {
+                            pairRival = true;
+                            sAx -= (dx / d) * 34;
+                            sAz -= (dz / d) * 34;
+                            if (d2 < 1225 && (p._clashCd || 0) <= 0 && Math.random() < (0.045 + volat * 0.08) * dt * 3) {
+                              p._clashCd = 14;
+                              other._clashCd = 14;
+                              this._clashPulse = Math.min(1, (this._clashPulse || 0) + 0.22);
+                              this._emitFx("shift", (p.x + other.x) * 0.5, 0, (p.z + other.z) * 0.5, "#f87171", 28, p.id);
+                              this._recordAction("politics", p.x, p.z, `Rival clash (${p.name})`, p.id);
+                              this._emitChat("clash", p, this._eventChatLine("clash"), "#fb7185", "⚡", 4, 11.5, other.id);
+                              if (p.migrateTimer <= 0 && spotCount > 1 && Math.random() < 0.25) {
+                                let friendSpot = -1;
+                                let bestFriendScore = -1;
+                                for (let h = 0; h < spotCount; h++) {
+                                  const fs = spots[h];
+                                  const fScore = (fs.polBias === p.politics ? 2.0 : 0.8) * (fs.faithBias === p.religion ? 1.8 : 0.9) * fs.richness;
+                                  if (fScore > bestFriendScore) {
+                                    bestFriendScore = fScore;
+                                    friendSpot = h;
+                                  }
+                                }
+                                if (friendSpot >= 0) {
+                                  p.migrateSpotId = friendSpot;
+                                  p.migrateTimer = randRange(7, 12);
+                                }
+                              }
+                            }
+                            break;
+                          }
                         }
                       }
 
@@ -1793,14 +2033,21 @@
                       }
                     }
 
-                    // Neighborhood religion drift (weighted by persuader devotion + crisis revival)
+                    // Neighborhood religion drift (weighted by persuader devotion + campaign recruitment + crisis revival)
                     if (d2 < 1600 && Math.random() < influenceProb * 3) {
-                      if (relOpenness > 0 && other.religion !== p.religion) {
-                        const sat = Math.max(0.15, 1 - Math.max(0, globalRelShare[other.religion] - 0.32) * 3.5);
+                      const canRecruitExtra = relRecruit[other.religion] && p.conversions < 3;
+                      const effOpenness = canRecruitExtra && relOpenness === 0 && p.religionCooldown <= 0 && p.age >= 15
+                        ? 0.65 * clamp(1.32 - p.faithStrength, 0.2, 1.1)
+                        : relOpenness;
+                      if (effOpenness > 0 && other.religion !== p.religion) {
+                        const sat = relRecruit[other.religion]
+                          ? 1.0
+                          : Math.max(0.15, 1 - Math.max(0, globalRelShare[other.religion] - 0.32) * 3.5);
                         const waveBoost = 1 + Math.max(0, this.faithWave[other.religion]) * 1.1;
                         const crisisFaithBoost = (shockType === "famine" || shockType === "plague") && other.religion !== 4 ? 1.55 : 1.0;
-                        const persuaderBoost = 0.35 + other.faithStrength * 1.15;
-                        if (Math.random() < 0.00042 * relOpenness * persuaderBoost * waveBoost * crisisFaithBoost * sat) {
+                        const persuaderBoost = (0.35 + other.faithStrength * 1.15) * (relRecruit[other.religion] ? 3.4 : 1.0);
+                        const volMult = 0.65 + volat * 1.85;
+                        if (Math.random() < 0.00042 * effOpenness * persuaderBoost * waveBoost * crisisFaithBoost * sat * volMult) {
                           p.religion = other.religion;
                           p.religionCooldown = 18;
                           p.conversions++;
@@ -1852,9 +2099,10 @@
                       const ageCompat = ageGap <= 8 ? 1.0 : clamp(1 - (ageGap - 8) / 14, 0.15, 1.0);
                       const avgPolStr = (p.polStrength + other.polStrength) * 0.5;
                       const avgFaithStr = (p.faithStrength + other.faithStrength) * 0.5;
-                      const polCompat = clamp(1 - polDist * (0.25 + avgPolStr * 0.55), 0.18, 1.0);
-                      const relCompat = p.religion === other.religion ? 1.0 : clamp(1.05 - avgFaithStr * 0.72, 0.20, 0.92);
-                      if (Math.random() < 6.0 * ageCompat * polCompat * relCompat * dt) {
+                      const polCompat = clamp(1 - polDist * (0.25 + (avgPolStr + tribal * 0.45) * 0.55), tribal > 0.65 ? 0.05 : 0.18, 1.0);
+                      const relCompat = p.religion === other.religion ? 1.0 : clamp(1.05 - (avgFaithStr + tribal * 0.4) * 0.72, tribal > 0.65 ? 0.05 : 0.20, 0.92);
+                      const rulePairBlock = (pairSeg || pairRival) ? 0.06 : 1.0;
+                      if (Math.random() < 6.0 * ageCompat * polCompat * relCompat * rulePairBlock * dt) {
                         p.partnerId = other.id;
                         p.partner = other;
                         p.widowed = false;
@@ -1941,12 +2189,20 @@
             }
           }
 
-          // Rare high-conviction ideological separation when partners drift onto extremes with no young child
+          // Ideological separation when partners clash (amplified by tribalism & active rival/segregate rules)
           if (partner && partner.alive && p.id < partner.id) {
             const polGap = Math.abs(p.politics - partner.politics) * 0.25;
-            const polClash = polGap >= 0.75 && p.polStrength > 0.75 && partner.polStrength > 0.75;
-            const faithClash = p.religion !== partner.religion && p.faithStrength > 0.75 && partner.faithStrength > 0.75;
-            if ((polClash || faithClash) && Math.random() < 0.025 * dYears * 3) {
+            const polClash = polGap >= (tribal > 0.60 ? 0.50 : 0.75) && p.polStrength > (tribal > 0.60 ? 0.55 : 0.75) && partner.polStrength > (tribal > 0.60 ? 0.55 : 0.75);
+            const faithClash = p.religion !== partner.religion && p.faithStrength > (tribal > 0.60 ? 0.55 : 0.75) && partner.faithStrength > (tribal > 0.60 ? 0.55 : 0.75);
+            let coupleRuleClash = false;
+            for (let rr = 0; rr < rivalRules.length && !coupleRuleClash; rr++) {
+              if (this._pairMatchesRule(p, partner, rivalRules[rr], q25, q75)) coupleRuleClash = true;
+            }
+            for (let rr = 0; rr < segRules.length && !coupleRuleClash; rr++) {
+              if (this._pairMatchesRule(p, partner, segRules[rr], q25, q75)) coupleRuleClash = true;
+            }
+            const clashMult = 1 + tribal * 3.5 + (coupleRuleClash ? 4.0 : 0);
+            if ((polClash || faithClash || coupleRuleClash) && Math.random() < 0.025 * clashMult * dYears * 3) {
               let hasYoungChild = false;
               for (let k = 0; k < p.childrenIds.length; k++) {
                 const kc = this.archive.get(p.childrenIds[k]);
@@ -2163,13 +2419,39 @@
             cityEconMult = 1.12;
           }
         }
-        const income = inSpotRichness * 7.4 * adultWork * crowdPenalty * relIncomeMult * cityEconMult * dt;
-        const progUpkeep = Math.max(0, p.wealth - 80) * 0.0032;
-        const upkeep = (1.25 + crowdPressure * 2.1 + progUpkeep) * dt + civicTax;
+        let income = inSpotRichness * 7.4 * adultWork * crowdPenalty * relIncomeMult * cityEconMult * dt;
+        if (wGap > 0.40 && p.wealth > q75) {
+          income += p.wealth * 0.0045 * (wGap - 0.35) * dt;
+        } else if (wGap < 0.35 && p.wealth < q25) {
+          income += (0.35 - wGap) * 4.2 * dt;
+        }
+        let favoredIncomeMult = 1.0;
+        let favoredUpkeepMult = 1.0;
+        for (let rr = 0; rr < favorRules.length; rr++) {
+          if (this.matchesParsedGroup(p, favorRules[rr]._a, q25, q75)) {
+            favoredIncomeMult = 1.52;
+            favoredUpkeepMult = 0.72;
+            break;
+          }
+        }
+        income *= favoredIncomeMult;
+        const progUpkeep = Math.max(0, p.wealth - 80) * 0.0032 * Math.max(0.2, 1.7 - wGap * 1.45);
+        let upkeep = ((1.25 + crowdPressure * 2.1 + progUpkeep) * dt + civicTax) * favoredUpkeepMult;
+        for (let rr = 0; rr < taxRules.length; rr++) {
+          const tr = taxRules[rr];
+          if (this.matchesParsedGroup(p, tr._a, q25, q75)) {
+            const extraTax = p.wealth * 0.014 * dt;
+            upkeep += extraTax;
+            tr._taxAccum += extraTax;
+          }
+          if (tr._payout > 0 && tr._payRecip && this.matchesParsedGroup(p, tr._payRecip, q25, q75)) {
+            income += tr._payout;
+          }
+        }
         p.wealth = Math.max(0, p.wealth + income - upkeep);
 
-        // Dynamic political coalition realignment (spectrum inertia + conviction persuasion + softer waves)
-        if (doSocial && p.age >= 16 && p.politicsCooldown <= 0 && Math.random() < realignProb * 3) {
+        // Dynamic political coalition realignment (spectrum inertia + volatility + recruitment + conviction persuasion)
+        if (doSocial && p.age >= 16 && p.politicsCooldown <= 0 && Math.random() < realignProb * (0.65 + volat * 1.85) * 3) {
           const isCrisis = shockType === "famine" || shockType === "plague";
           const isBoom = shockType === "boom";
           const loyalty = 0.70 + p.polStrength * 1.15 + (p.age > 35 ? 0.35 : 0);
@@ -2183,9 +2465,9 @@
           let bestScore = -1e9;
 
           for (let c = 0; c < 5; c++) {
-            const antiMonopoly =
-              -Math.max(0, globalPolShare[c] - 0.38) * 1.3 +
-              Math.max(0, 0.10 - globalPolShare[c]) * 2.6;
+            const antiMonopoly = polRecruit[c]
+              ? 0.85
+              : (-Math.max(0, globalPolShare[c] - 0.38) * 1.3 + Math.max(0, 0.10 - globalPolShare[c]) * 2.6);
             let s = (c === p.politics ? loyalty : -Math.abs(c - p.politics) * leapPenalty)
               + (localPol[c] / nbrDenom) * 1.05
               + this.polWave[c] * 0.42
@@ -2608,8 +2890,8 @@
             x: (best.x + prt.x) * 0.5,
             z: (best.z + prt.z) * 0.5,
             label: `Expecting · ${best.name} & ${prt.name}`,
-            pitch: 0.36,
-            distance: 255,
+            pitch: 0.24,
+            distance: 265,
             yawOffset: 0.28
           };
         }
@@ -2636,8 +2918,8 @@
             x: best.x,
             z: best.z,
             label: `Twilight · ${best.name}`,
-            pitch: 0.24,
-            distance: 265,
+            pitch: 0.20,
+            distance: 270,
             yawOffset: 0.32
           };
         }
@@ -2676,8 +2958,8 @@
             x: (bestA.x + bestB.x) * 0.5,
             z: (bestA.z + bestB.z) * 0.5,
             label: `Meeting · ${bestA.name} & ${bestB.name}`,
-            pitch: 0.38,
-            distance: 245,
+            pitch: 0.24,
+            distance: 260,
             yawOffset: 0.26
           };
         }
@@ -2715,8 +2997,8 @@
             x: pickAgent.x,
             z: pickAgent.z,
             label: `Turning point · ${pickAgent.name}`,
-            pitch: 0.40,
-            distance: 255,
+            pitch: 0.26,
+            distance: 275,
             yawOffset: 0.28
           };
         }
@@ -2744,8 +3026,8 @@
             x: best.x,
             z: best.z,
             label: `Health watch · ${best.name}`,
-            pitch: 0.38,
-            distance: 260,
+            pitch: 0.25,
+            distance: 275,
             yawOffset: 0.28
           };
         }
@@ -3099,11 +3381,11 @@
 
     getActionFocus(kind = "director", excludeKind = null, directorBeat = 0) {
       const specs = {
-        births: { fxTypes: ["birth"], actTypes: ["birth"], pitch: 0.34, distance: 310, yawOffset: 0.28 },
-        bonds: { fxTypes: ["pair"], actTypes: ["bond"], pitch: 0.33, distance: 290, yawOffset: -0.26 },
-        souls: { fxTypes: ["death"], actTypes: ["death"], pitch: 0.22, distance: 340, yawOffset: 0.24 },
-        crisis: { fxTypes: [], actTypes: ["illness", "death"], pitch: 0.44, distance: 490, yawOffset: 0.30 },
-        shifts: { fxTypes: [], actTypes: ["politics", "faith"], pitch: 0.48, distance: 560, yawOffset: -0.25 }
+        births: { fxTypes: ["birth"], actTypes: ["birth"], pitch: 0.24, distance: 320, yawOffset: 0.28 },
+        bonds: { fxTypes: ["pair"], actTypes: ["bond"], pitch: 0.23, distance: 300, yawOffset: -0.26 },
+        souls: { fxTypes: ["death"], actTypes: ["death"], pitch: 0.19, distance: 340, yawOffset: 0.24 },
+        crisis: { fxTypes: [], actTypes: ["illness", "death"], pitch: 0.27, distance: 480, yawOffset: 0.30 },
+        shifts: { fxTypes: [], actTypes: ["politics", "faith"], pitch: 0.28, distance: 540, yawOffset: -0.25 }
       };
 
       const pickForKind = (k) => {
@@ -3140,7 +3422,7 @@
             x: spot.x,
             z: spot.z,
             label: `Skyline over ${spot.name}`,
-            pitch: 0.23,
+            pitch: 0.19,
             distance: 1320,
             yawOffset: 0.38,
             personId: null,
@@ -3387,6 +3669,10 @@
         polRelMatrix,
         leadingBloc,
         shock: this.shock ? { ...this.shock } : null,
+        tensionLevel: this.tensionLevel || 0,
+        socialClimate: this.socialClimate ? { ...this.socialClimate } : { tribalism: 0.25, wealthGap: 0.35, volatility: 0.30 },
+        groupRules: (this.groupRules || []).map((r) => ({ id: r.id, groupA: r.groupA, action: r.action, groupB: r.groupB })),
+        activePreset: this.activePreset || "pluralism",
         chatCounts: this.chatCounts ? { ...this.chatCounts } : {},
         chatTotal: this.chatTotal || 0,
         ambientChatCounts: this.ambientChatCounts ? { ...this.ambientChatCounts } : {},

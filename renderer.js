@@ -2463,6 +2463,19 @@
       return chosen;
     }
 
+    _pickFreshPair(pairs, cat = "general") {
+      if (!pairs || !pairs.length) return { text: "", reply: "" };
+      const byCat = this._recentAmbByCat || (this._recentAmbByCat = Object.create(null));
+      const recent = byCat[cat] || (byCat[cat] = []);
+      const fresh = pairs.filter((pair) => !recent.includes(pair[0]));
+      const src = fresh.length ? fresh : pairs;
+      const chosen = src[Math.floor(Math.random() * src.length)];
+      const maxKeep = Math.min(Math.max(1, pairs.length - 1), 9);
+      recent.push(chosen[0]);
+      while (recent.length > maxKeep) recent.shift();
+      return { text: chosen[0], reply: chosen[1] };
+    }
+
     _nearestCityName(p, sim) {
       const spots = sim && sim.hotspots;
       if (!spots || !spots.length) return "the basin";
@@ -2490,64 +2503,105 @@
 
       if (shockType && Math.random() < 0.45) {
         if (shockType === "boom") {
-          return {
-            category: "shock_boom",
-            text: this._pickFreshAmbient([
-              `Trade is booming in ${city}!`,
-              "Markets are overflowing!",
-              "Everyone's hiring this year",
-              "Never seen profits this high!",
-              `${city} feels electric today`,
-              "Merchants can't unpack fast enough",
-              "Orders doubled overnight!",
-              `Busy docks down at ${city}`,
-              "Best wages we've seen in years",
-              "Even small stalls are thriving!",
-              "Golden season across the basin"
-            ], "shock_boom"),
-            accent: "#4ade80",
-            icon: "✦"
-          };
+          const picked = this._pickFreshPair([
+            [`Man, business in ${city} is flying right now!`, "Right? Every shop on the street is packed."],
+            ["Have you seen the docks today? Crazy busy.", "Oh yeah, boats have been unloading since dawn."],
+            ["My orders literally doubled overnight.", "Same here—can barely keep up with it all."],
+            ["Feels like everybody's hiring this year.", "Even the corner bakery took on two extra hands."],
+            ["Best paychecks we've seen in years, honestly.", "Makes the walk home feel a whole lot lighter."],
+            [`${city} has such a buzz to it tonight.`, "Whole square feels alive right now."],
+            ["Even the little stalls are doing great.", "About time hard work paid off around here."],
+            ["What a season we're having across the valley.", "Hope it keeps rolling straight through autumn."]
+          ], "shock_boom");
+          return { category: "shock_boom", text: picked.text, reply: picked.reply, accent: "#4ade80", icon: "✦" };
         }
         if (shockType === "famine") {
-          return {
-            category: "shock_famine",
-            text: this._pickFreshAmbient([
-              "Grain stores are running low...",
-              "Hope the harvest turns soon",
-              `Hard winter near ${city}`,
-              "Rationing every last loaf",
-              "We have to share what we have",
-              "Wagons arrived half-empty again",
-              "Shelves are bare at dusk",
-              `Dry wind blowing through ${city}`,
-              "Stretching soup for another day",
-              "Even wealthy houses feel it",
-              "Saving seeds for next spring"
-            ], "shock_famine"),
-            accent: "#fb923c",
-            icon: "•"
-          };
+          const picked = this._pickFreshPair([
+            ["Grain supplies are getting pretty tight.", "Yeah, we've been stretching every loaf all week."],
+            ["Did the supply wagons arrive half-empty again?", "Half-empty, yep. Whole street's rationing now."],
+            [`Tough winter we're having out near ${city}.`, "We'll make it if we look out for each other."],
+            ["Really hoping the harvest turns around soon.", "Same—everyone's still saving seeds for spring."],
+            ["Shelves look pretty bare down at the market.", "Even the bigger houses are cutting portions."],
+            ["Got enough in the pot for supper tonight?", "Barely, though let's pool whatever we've got."],
+            [`That cold wind through ${city} isn't helping.`, "No kidding. Let's go check on the older folks."],
+            ["Strange rationing every crust like this.", "At least the neighbors are pulling together."]
+          ], "shock_famine");
+          return { category: "shock_famine", text: picked.text, reply: picked.reply, accent: "#fb923c", icon: "•" };
         }
         if (shockType === "plague") {
-          return {
-            category: "shock_plague",
-            text: this._pickFreshAmbient([
-              "Keep distance, fever spreads!",
-              `Healers are swamped in ${city}`,
-              "Checking on our neighbors...",
-              "Stay strong through the fever",
-              "Wash hands and keep clear",
-              "Streets look quieter tonight",
-              "Leaving herbs on the porch",
-              "Praying the clinics hold out",
-              `Avoid packed lanes in ${city}`,
-              "Keep lanterns lit for sick kin",
-              "Wait out this contagion indoors"
-            ], "shock_plague"),
-            accent: "#f87171",
-            icon: "✚"
-          };
+          const picked = this._pickFreshPair([
+            ["Be careful—people are still catching that fever.", "Got it, I've been steering clear of packed lanes."],
+            [`Heard the healers in ${city} are totally swamped.`, "Let's drop fresh herbs on their doorstep later."],
+            ["Just checking how everyone's holding up over here.", "Half our block's staying inside tonight."],
+            [`The streets near ${city} feel so empty tonight.`, "Better safe indoors till this whole thing blows over."],
+            ["Clinic's running out of clean cloth again.", "I've got spare linen—I'll bring a bundle over."],
+            ["Staying out of the big crowds, I hope?", "Definitely. Just stepped out for fresh water."],
+            ["How are the folks down your road doing?", "Tired mostly, though nobody's taking silly risks."],
+            ["Left a warm lantern out for sick neighbors.", "Small things help a ton on nights like this."]
+          ], "shock_plague");
+          return { category: "shock_plague", text: picked.text, reply: picked.reply, accent: "#f87171", icon: "✚" };
+        }
+      }
+
+      const dramaThemes = sim.getActiveDramaChatThemes ? sim.getActiveDramaChatThemes() : [];
+      if (dramaThemes.length > 0 && Math.random() < 0.52) {
+        const theme = dramaThemes[(Math.random() * dramaThemes.length) | 0];
+        if (theme === "drama_gilded") {
+          const pairs = p.wealth >= 75
+            ? [
+                ["Honestly, the hilltop lanes ought to stay private.", "Right? Keep the noise down in the lower valleys."],
+                ["Rents doubled again—best return we've seen in years.", "And the finest estates stay in proper hands."],
+                ["Only investors belong on this ridge, don't you think?", "Agreed. Too many cramped stalls crowding the view."],
+                [`Notice how clean ${city}'s upper terrace is lately?`, "Worth every coin to keep it exclusive."],
+                ["Lower-lane wages are none of my ledger's concern.", "Exactly—everyone earns what their station demands."],
+                ["Let's keep our trade deals inside our own circle.", "Good call. Trust stays much stronger up here."]
+              ]
+            : [
+                ["Half this town's coin sits locked up on that ridge!", "While the rest of us pull double shifts for scraps."],
+                ["Did they really hike stall rents again this morning?", "Yeah—rules only squeeze folks working down here."],
+                ["Up on the hill they're feasting while bread jumps twice.", "Wait till the lower quarters finally push back."],
+                ["Tired of getting pushed out of every decent plaza!", "Funny how our pockets shrink while theirs grow fatter."],
+                [`Walked past the velvet halls near ${city}—must be nice.`, "Feels like two completely different worlds now."],
+                ["Tax breaks for the rich and higher fees for us?", "Nobody down here forgets who wrote these terms."]
+              ];
+          const picked = this._pickFreshPair(pairs, "drama_gilded");
+          return { category: "drama_gilded", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "◈" };
+        }
+        if (theme === "drama_revival") {
+          const rName = rel ? rel.name : "Solari";
+          const pairs = p.religion !== 4
+            ? [
+                [`The ${rName} bells are ringing across every single hill!`, `About time the whole valley remembered its faith.`],
+                [`More folks joined our ${rName} vigil tonight!`, `You can feel a real awakening sweeping through ${city}.`],
+                ["Secular pride has blinded half the square for years.", `Keep speaking out—every quarter needs the truth!`],
+                [`Don't compromise with folks who reject ${rName}!`, "Not a step back! Our halls are packed to the doors."],
+                ["Walk with faithful neighbors, not skeptics.", "Right—our devotion is turning this whole city around."],
+                [`Even outsiders are asking about ${rName} now.`, "The revival's only getting stronger every sunset!"]
+              ]
+            : [
+                ["They're preaching on every single corner lately!", "Seriously—can't even cross the square without a sermon."],
+                [`Feels like ${city} council meetings turned into revival halls.`, "I just want civic peace without constant pressure."],
+                ["Tried telling them I don't want to convert.", "And they followed you all the way down the lane?"],
+                ["Miss when all five quarters respected private conscience.", "Now everything feels like an argument over belief."],
+                ["Half the banners got swapped out overnight!", "Keep your head down—it's tense by the fountain."],
+                ["Can't even grab bread without getting lectured!", "Wish folks would just leave neighbors alone."]
+              ];
+          const picked = this._pickFreshPair(pairs, "drama_revival");
+          return { category: "drama_revival", text: picked.text, reply: picked.reply, accent: "#c084fc", icon: "✧" };
+        }
+        if (theme === "drama_culture") {
+          const pName = pol ? pol.name : "our side";
+          const picked = this._pickFreshPair([
+            ["Did you see that heated march outside the hall?", "Yeah, nobody even talks across the aisle anymore."],
+            ["Half the block boycotted rival stalls this week.", "Wait till the next cycle—it's only getting louder."],
+            [`You're either backing ${pName} or standing in our way!`, "Whoa, calm down—that's why neighbors stopped speaking!"],
+            ["Even old friends are splitting over politics now.", "I know—mixed couples on our lane argue nonstop."],
+            [`Keep ${pName} strong and push the rivals out!`, "Everyone's picking corners across the whole basin."],
+            [`${city} won't hold together if this feud keeps climbing.`, "Tell that to the crowds shouting by the gate!"],
+            ["Honestly, I avoid crossing through their quarter now.", "Same here—feels like one spark starts a shouting match."],
+            ["Never seen the town this sharply divided.", "Flags, banners, arguments—every single street feels wired."]
+          ], "drama_culture");
+          return { category: "drama_culture", text: picked.text, reply: picked.reply, accent: "#fb7185", icon: "⚡" };
         }
       }
 
@@ -2556,98 +2610,73 @@
       if (relation === "couple") {
         options.push({
           category: "couple",
-          build: () => ({
-            category: "couple",
-            text: this._pickFreshAmbient([
-              `Lovely twilight, ${otherFirst || "dear"}`,
-              `Walk with me toward ${city}?`,
-              "Glad we're in this together",
-              "How's your spirit holding up?",
-              otherFirst ? `${otherFirst}, look at that sky` : "Best part of my day",
-              "Still feels like day one",
-              "Let's grab supper by the hill",
-              "Everything's calmer with you",
-              "Notice how warm the lights look?",
-              "Race you to the courtyard bench",
-              otherFirst ? `What's on your mind, ${otherFirst}?` : "Share a quiet mile?",
-              "Home's wherever we wander",
-              "Good day or hard day, we're fine",
-              "Pick up tea near the plaza?",
-              "Glad I slowed down for you"
-            ], "couple"),
-            accent: "#f4b860",
-            icon: "♥"
-          })
+          build: () => {
+            const picked = this._pickFreshPair([
+              [otherFirst ? `${otherFirst}, what a gorgeous evening.` : "What a gorgeous evening out.", "Isn't it? Best walk we've had all week."],
+              [`Want to wander toward ${city} for a bit?`, "Sure! Let's take the upper path."],
+              [otherFirst ? `Hey ${otherFirst}, how are you holding up today?` : "How are you holding up today?", "Much better now that we're off the clock."],
+              ["Look at how warm those lanterns glow on the hill.", "Makes the whole town look golden."],
+              ["Still love just walking slow like this together.", "Yeah, I wouldn't trade these quiet miles."],
+              ["Wanna grab hot tea down by the square?", "Oh, tea sounds amazing right now."],
+              [otherFirst ? `${otherFirst}, you look pretty thoughtful today.` : "Hey, what's got you so quiet?", "Nothing bad—just enjoying the peace with you."],
+              ["Notice how nice that breeze feels tonight?", "Oh yeah, warm evening air makes everything calmer."],
+              ["Wait—should we pick up supper on the way home?", "Yes please, I'm starving after today!"]
+            ], "couple");
+            return { category: "couple", text: picked.text, reply: picked.reply, accent: "#f4b860", icon: "♥" };
+          }
         });
       }
 
       if (relation === "child") {
         const isToddler = Boolean(other && other.age < 4);
         const childCat = isToddler ? "toddler" : "youth";
-        const lines = isToddler
+        const pairs = isToddler
           ? [
-              `Easy steps, ${otherFirst}!`,
-              `Watch your footing, ${otherFirst}`,
-              `Hold my hand, little ${otherFirst}`,
-              "Not too fast on the slope!",
-              `Look at the towers, ${otherFirst}!`,
-              `Who's walking so tall, ${otherFirst}?`,
-              "Careful near the cobblestones",
-              `Hear the bells, little ${otherFirst}?`,
-              "Up the path we go!",
-              `Stay in my shadow, ${otherFirst}`,
-              "No running ahead of me!",
-              `Spot the flags up high, ${otherFirst}?`
+              [otherFirst ? `${otherFirst}, easy steps now!` : "Easy steps on the hill!", "I'm holding right on!"],
+              [otherFirst ? `Hey ${otherFirst}, watch those stones.` : "Watch those stones right there.", "Whoa—careful! I got it!"],
+              [otherFirst ? `${otherFirst}, take my hand going up.` : "Take my hand going uphill.", "Okay! Walking super slow."],
+              ["Not too fast on the slope, okay buddy?", "Look how huge those towers are!"],
+              [otherFirst ? `${otherFirst}, see the bright flags up there?` : "Can you spot the flags up high?", "Yeah! Look at the colors!"],
+              ["Hear the town bells ringing right now?", "Ding dong, ding dong!"],
+              [otherFirst ? `${otherFirst}, stick right beside me.` : "Stick right beside me on the path.", "Right next to you!"],
+              ["Look who's walking all big today!", "Me! Watch how steady I go!"]
             ]
           : [
-              `Keep close near ${city}, ${otherFirst}`,
-              `Stay right beside me, ${otherFirst}`,
-              "How were lessons today?",
-              "Watch out for the crowd ahead",
-              `Remember what ${rel ? rel.name : "we"} teach`,
-              `Help carry the satchel, ${otherFirst}?`,
-              "Tell me who you met at noon",
-              "Almost home past this ridge",
-              `Curious about ${city} council?`,
-              "Save room for warm bread tonight",
-              "Stay polite to the elders ahead",
-              `Growing fast every year, ${otherFirst}`
+              [otherFirst ? `Hey ${otherFirst}, stick close in the crowd.` : "Stick close through the crowd.", "Right behind you, don't worry!"],
+              ["So, how'd lessons go today?", "Pretty good! Wait till I tell you what happened."],
+              ["Careful of the folks coming down the hill.", "Got it, slowing down!"],
+              ["Remember to be polite to your elders today.", "Always am! Can we cut past the square later?"],
+              [otherFirst ? `Hey ${otherFirst}, help me with this bag?` : "Mind helping with this bag a second?", "Sure, toss it over—easy!"],
+              ["Who'd you end up walking home with at noon?", "Just friends from down by the bakery."],
+              ["We're almost home past this next ridge.", "Bet I beat you to that lantern!"],
+              ["Don't fill up before we cut warm bread tonight.", "Oh no chance—I can smell it from here!"]
             ];
         options.push({
           category: childCat,
-          build: () => ({
-            category: childCat,
-            text: this._pickFreshAmbient(lines, childCat),
-            accent: "#fde047",
-            icon: "✦"
-          })
+          build: () => {
+            const picked = this._pickFreshPair(pairs, childCat);
+            return { category: childCat, text: picked.text, reply: picked.reply, accent: "#fde047", icon: "✦" };
+          }
         });
       }
 
       if (relation === "courting") {
         options.push({
           category: "courting",
-          build: () => ({
-            category: "courting",
-            text: this._pickFreshAmbient([
-              otherFirst ? `Good seeing you, ${otherFirst}!` : "Hello there!",
-              "Care to stroll by the square?",
-              `Come here from ${city}?`,
-              "Funny running into you here",
-              "What brings you out tonight?",
-              otherFirst ? `Mind if I join you, ${otherFirst}?` : "First evening walk here?",
-              "You look familiar from the hill",
-              "Know any good tea spots near?",
-              `Heard ${city} bazaar stays late`,
-              "Nice pace for an evening walk",
-              otherFirst ? `Walk a spell with me, ${otherFirst}?` : "Heading toward the ridge?",
-              "I don't think we've met yet!",
-              "Best view of the lights is up there",
-              "Hope to cross paths again soon"
-            ], "courting"),
-            accent: "#38bdf8",
-            icon: "♥"
-          })
+          build: () => {
+            const picked = this._pickFreshPair([
+              [otherFirst ? `Oh hey ${otherFirst}! Good bumping into you.` : "Oh hey! Funny bumping into you here.", "Hey! Always nice running into a friendly face."],
+              ["Want to take a slow walk past the square?", "Sure, I'd love some company!"],
+              [`Did you move down from ${city} too?`, "Just got here this season—still figuring out the streets."],
+              ["What's got you out walking so late?", "Honestly just catching the evening breeze."],
+              [otherFirst ? `Hey ${otherFirst}, mind if I walk with you?` : "Mind if I tag along for a bit?", "Not at all! Evening just got a lot better."],
+              ["Wait—do I know you from up on the hill?", "Maybe! Were you at the market earlier?"],
+              ["Know any good tea places near the plaza?", "I know a tiny cozy spot right behind the fountain."],
+              ["The sunset view from this ridge is unreal.", "Let's check it out—no rush tonight."],
+              ["Don't think we've actually met yet, have we?", "I don't think so! Nice finally catching you."]
+            ], "courting");
+            return { category: "courting", text: picked.text, reply: picked.reply, accent: "#38bdf8", icon: "♥" };
+          }
         });
       }
 
@@ -2658,74 +2687,55 @@
         if (other.politics !== p.politics && pol && oPol) {
           options.push({
             category: "debate",
-            build: () => ({
-              category: "debate",
-              text: this._pickFreshAmbient([
-                `${pol.name} vs ${oPol.name}? Let's talk`,
-                `Why back ${oPol.name} here?`,
-                `${pol.name} still makes sense to me`,
-                `${oPol.name} has a point on taxes`,
-                "We'll have to agree to disagree",
-                `Show me where ${oPol.name} works`,
-                `${pol.name} protects real balance`,
-                "Council needs both voices heard",
-                "Compare trade, not slogans!",
-                `${city} runs better ${pol.name}`,
-                "You make a sharp case, friend",
-                "Still voting differently tomorrow!",
-                `Fair critique of ${pol.name}, honestly`
-              ], "debate"),
-              accent: pol.color,
-              icon: "▲"
-            })
+            build: () => {
+              const picked = this._pickFreshPair([
+                [`Wait, why'd you go with ${oPol.name} this time?`, `Honestly, ${oPol.name} kept things steady over here.`],
+                [`${pol.name} vs ${oPol.name}—we really need to debate this.`, "Alright, let's compare actual results, not slogans."],
+                [`I still think ${pol.name} makes way more sense.`, `I get your side, though ${oPol.name} is right on taxes.`],
+                [`Show me where ${oPol.name} actually delivered.`, "Check the trade lanes on the hill—doing pretty well."],
+                [`Town's healthier with both ${pol.name} and ${oPol.name} talking.`, "Agreed. Better when everyone speaks up."],
+                [`Honestly, ${city} runs smoother under ${pol.name}.`, "Let's see how people vote next cycle!"],
+                ["Alright, that's a surprisingly fair point.", "Haha, maybe I'll change your mind before dark."],
+                ["Looks like we're agreeing to disagree tonight.", "Fair enough! Always fun sparring with you."]
+              ], "debate");
+              return { category: "debate", text: picked.text, reply: picked.reply, accent: pol.color, icon: "▲" };
+            }
           });
         } else if (other.politics === p.politics && pol) {
           options.push({
             category: "coalition",
-            build: () => ({
-              category: "coalition",
-              text: this._pickFreshAmbient([
-                `${pol.name} is gaining ground!`,
-                `Good turnout for ${pol.name}`,
-                `${pol.name} knows what ${city} needs`,
-                `Voting ${pol.name} next cycle`,
-                `${pol.name} hall looked packed!`,
-                "Glad more neighbors back us",
-                `Heard the ${pol.name} speech yet?`,
-                `Steady momentum for ${pol.name}`,
-                `Best path ahead is ${pol.name}`,
-                "Our ward stays solidly aligned",
-                `${pol.name} delivered on promises`,
-                `Did you sign the ${pol.name} roll?`
-              ], "coalition"),
-              accent: pol.color,
-              icon: "▲"
-            })
+            build: () => {
+              const picked = this._pickFreshPair([
+                [`${pol.name} has serious momentum right now, huh?`, "Totally—pretty much my whole street is on board."],
+                [`Did you see how packed ${pol.name} hall was?`, "Huge crowd compared to last year."],
+                [`Zero doubt I'm voting ${pol.name} again.`, "Same here—earned my vote completely."],
+                [`${pol.name} really gets what ${city} needs.`, "That's what I've been saying all week."],
+                [`Catch that ${pol.name} speech earlier today?`, "Yeah! Solid plan, zero fluff."],
+                ["Awesome seeing more neighbors backing us.", "About time people tuned in!"],
+                [`Think ${pol.name} actually wins this cycle?`, "Feels like it, as long as everyone shows up."],
+                [`Sign the ${pol.name} sheet over in the square yet?`, "Did on my way up!"]
+              ], "coalition");
+              return { category: "coalition", text: picked.text, reply: picked.reply, accent: pol.color, icon: "▲" };
+            }
           });
         }
 
         if (other.religion !== p.religion && rel && oRel) {
           options.push({
             category: "interfaith",
-            build: () => ({
-              category: "interfaith",
-              text: this._pickFreshAmbient([
-                `Respect to ${oRel.name} folk`,
-                `${rel.name} and ${oRel.name} share peace`,
-                `Curious how ${oRel.name} celebrates`,
-                `${rel.name} guides my mornings`,
-                "Different hymns, same kindness",
-                `Your ${oRel.name} festival looked bright`,
-                `Tell me about ${oRel.name} vows`,
-                `${city} shines with many faiths`,
-                "Every lantern warms this square",
-                `We ask the same mercy in ${rel.name}`,
-                "Good neighbors pass wisdom on",
-                `${oRel.name} bells sounded lovely`
-              ], "interfaith"),
-              accent: rel.color,
-              icon: "✧"
-            })
+            build: () => {
+              const picked = this._pickFreshPair([
+                [`Glad our streets keep good peace with ${oRel.name} folks.`, `Right back at you—everyone in ${oRel.name} appreciates it.`],
+                [`How's ${oRel.name} celebrating tonight's dusk?`, "Come by our gathering sometime, you'd love it."],
+                [`Your ${oRel.name} lanterns look awesome from down here.`, `Thanks! Your ${rel.name} bells sounded really peaceful.`],
+                [`Cool how ${rel.name} and ${oRel.name} get along so well.`, "Different songs, same warmth underneath."],
+                [`${city} feels way richer with different faiths mingling.`, "Makes the whole hillside feel welcoming."],
+                ["Always feel welcome walking past your quarter.", "Same here—neighbors look out for neighbors."],
+                [`Think ${rel.name} and ${oRel.name} actually overlap a lot.`, "Way more than most people realize."],
+                [`Have a peaceful night with your ${oRel.name} family!`, "Thanks—warm evening to yours too!"]
+              ], "interfaith");
+              return { category: "interfaith", text: picked.text, reply: picked.reply, accent: rel.color, icon: "✧" };
+            }
           });
         }
       }
@@ -2733,102 +2743,83 @@
       if (p.age >= 68) {
         options.push({
           category: "elder",
-          build: () => ({
-            category: "elder",
-            text: this._pickFreshAmbient([
-              `${city} sure has grown since my youth`,
-              "Seen three generations walk here",
-              "Take your time, life moves quick",
-              "My knees know every hill here",
-              "Once those towers were just tents",
-              "Youth runs fast; wisdom walks",
-              "Golden light suits old streets",
-              "I planted trees along this slope",
-              "Good boots matter past seventy",
-              "Every bell tone holds a memory",
-              "Patience settles most quarrels",
-              `Proud of how ${city} grew up`
-            ], "elder"),
-            accent: "#cbd5e1",
-            icon: "•"
-          })
+          build: () => {
+            const picked = this._pickFreshPair([
+              [`Man, ${city} sure has changed since I was a kid.`, "Haha, love hearing your stories about the old square."],
+              ["Watched three whole generations pass this corner.", "Crazy how fast the years stack up here."],
+              ["Back in my day, those halls were canvas tents.", "No way! Hard to even picture that now."],
+              ["No need to rush—life already flies fast enough.", "True that. Gotta enjoy an easy walk."],
+              ["I helped plant the trees along this lower ridge.", "Oh really? Thank you—we love sitting under them."],
+              ["Trust me, good boots matter a lot past seventy.", "Haha, I'm taking notes right now."],
+              ["Young folks sprint everywhere while I take my time.", "You've earned the relaxed pace!"],
+              ["Every bell chime still brings back old memories.", "Guess old places hold the best stories."]
+            ], "elder");
+            return { category: "elder", text: picked.text, reply: picked.reply, accent: "#cbd5e1", icon: "•" };
+          }
         });
       }
 
       if (p.wealth < 15) {
         options.push({
           category: "struggle",
-          build: () => ({
-            category: "struggle",
-            text: this._pickFreshAmbient([
-              `Looking for steady work in ${city}`,
-              "Rent's steep near the plaza...",
-              "Every coin counts this season",
-              "Hoping tomorrow pays better",
-              "Picking up odd shifts at dusk",
-              "Boots are wearing thin again...",
-              "Price of flour crept up twice",
-              "Wish the guild would hire apprentices",
-              "Splitting rations till market day",
-              "Hard saving when work runs slow",
-              "One good break would change it",
-              "Still standing, still trying"
-            ], "struggle"),
-            accent: "#fbbf24",
-            icon: "•"
-          })
+          build: () => {
+            const picked = this._pickFreshPair([
+              [`Still hunting for steady shifts in ${city}.`, "Hang in there—I saw openings down by the harbor!"],
+              ["Rent near the plaza just keeps creeping up.", "Tell me about it. Same headache on our block."],
+              ["Flour went up again this week, seriously?", "Hit the baker at dawn—sometimes they discount loaves."],
+              ["Grabbing evening shifts wherever I can find them.", "Tomorrow's caravan usually needs extra hands."],
+              ["Really wish the guild would hire more helpers.", "I'll keep my ears open and tell you first."],
+              ["Need new boots soon—these are paper thin.", "Rough month, yeah. We'll scrape through it."],
+              ["Stretching every single coin till payday.", "Hey, happy to split bread if you need any tonight."],
+              ["Just waiting on one lucky break, you know?", "Sending good luck your way—tide'll turn soon."]
+            ], "struggle");
+            return { category: "struggle", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "•" };
+          }
         });
       }
 
       if (p.wealth > 180) {
         options.push({
           category: "affluent",
-          build: () => ({
-            category: "affluent",
-            text: this._pickFreshAmbient([
-              `${city} trades briskly this year`,
-              "Backing a new caravan route",
-              "Time to endow the hillside hall",
-              "Good margins at the bazaar",
-              "Inspecting the wool ledger tonight",
-              "Adding two carts to the convoy",
-              "Craft quality is climbing fast",
-              "Fine vintage at the upper terrace",
-              "Investing in ${city} granaries",
-              "Demand from the coast doubled",
-              "Settling three accounts at dawn",
-              "Sponsoring the autumn festival"
-            ], "affluent"),
-            accent: "#34d399",
-            icon: "✦"
-          })
+          build: () => {
+            const picked = this._pickFreshPair([
+              [`${city} trade's moving really fast this season, huh?`, "Biggest margins I've seen at the bazaar in years."],
+              ["Thinking of backing a new caravan east this month.", "Smart play—coastal demand practically doubled."],
+              ["Adding two more wagons to the morning run.", "Nice! Let me know if you need drivers."],
+              ["Quality at the craft stalls really jumped lately.", "Right? I might even sponsor the fall festival."],
+              ["Finally wrapped up the wool ledgers tonight.", "Finishing accounts before dusk is the secret!"],
+              ["Might put some money into the hillside hall.", "Folks around town would really appreciate that."],
+              [`Looks like ${city} granaries need more room soon.`, "Perfect time to invest while things boom."],
+              ["Tried that vintage up on the upper terrace yet?", "Yes! Worth every single coin."]
+            ], "affluent");
+            return { category: "affluent", text: picked.text, reply: picked.reply, accent: "#34d399", icon: "✦" };
+          }
         });
       }
 
-      if (relation === "neighbor" || options.length === 0) {
+      if ((relation === "neighbor" && dramaThemes.length === 0) || options.length === 0) {
         options.push({
           category: "civic",
-          build: () => ({
-            category: "civic",
-            text: this._pickFreshAmbient([
-              `Quiet dusk over ${city}`,
-              `Meet me at ${city} plaza later`,
-              rel ? `Blessings of ${rel.name}` : "Peace to you, neighbor",
-              pol ? `What's new with ${pol.name}?` : "Fine weather for a walk",
-              `Crowds are lively by ${city}`,
-              "Did you hear the council bells?",
-              `Smells like roasted grain near ${city}`,
-              "Breeze feels crisp off the ridge",
-              "How's your household holding up?",
-              "Headed uphill or toward market?",
-              "New lanterns along the north path!",
-              "Half the town is out walking",
-              "See you at tomorrow's gathering",
-              "Good evening for a long stroll"
-            ], "civic"),
-            accent: rel ? rel.color : (pol ? pol.color : "#93c5d8"),
-            icon: rel ? "✧" : "•"
-          })
+          build: () => {
+            const picked = this._pickFreshPair([
+              [`Such a calm evening over ${city}, isn't it?`, "Feels super peaceful. Everybody's out walking."],
+              [`Want to meet down at ${city} plaza later?`, "Sure! Give me an hour and I'll head over."],
+              ["Hey, did you hear the council bells earlier?", "I did—wonder what they're voting on tomorrow."],
+              ["How's your place holding up this week?", "Doing pretty good! Busy mornings, chill nights."],
+              ["Headed uphill or walking down toward the stalls?", "Just looping the square before calling it a night."],
+              [`Smells like fresh baked bread near ${city}!`, "Oh, that's the stone oven by the north gate."],
+              ["That breeze off the ridge feels amazing.", "Wait till you see the new lanterns lit up there."],
+              [pol ? `Anything new going on with ${pol.name}?` : "Couldn't ask for nicer walking weather.", "Pretty quiet—mostly just catching up with folks."],
+              ["See you at tomorrow's market gathering!", "For sure! Have a great night!"]
+            ], "civic");
+            return {
+              category: "civic",
+              text: picked.text,
+              reply: picked.reply,
+              accent: rel ? rel.color : (pol ? pol.color : "#93c5d8"),
+              icon: rel ? "✧" : "•"
+            };
+          }
         });
       }
 
@@ -2846,18 +2837,16 @@
         case "couple":
           return {
             text: this._pickFreshAmbient([
-              spFirst ? `Right beside you, ${spFirst}` : "Right beside you",
-              "Wouldn't miss this walk",
-              "Look at the lantern light!",
-              "Same here, my love",
-              "Let's take the scenic way",
-              "Always better together",
-              "Best hour of my week",
-              spFirst ? `Lead on, ${spFirst}` : "Lead the way",
+              spFirst ? `${spFirst}, I'm right beside you.` : "Right beside you!",
+              "Wouldn't miss this walk for anything.",
+              "Look at the lantern glow tonight!",
+              "Same here, completely.",
+              "Let's take the scenic path home.",
+              "Everything feels easier with you around.",
+              "Best hour of my week, honestly.",
+              spFirst ? `${spFirst}, you lead the way.` : "You lead the way!",
               "Warm air tonight, isn't it?",
-              "Tea sounds wonderful right now",
-              "Glad we slowed down tonight",
-              "Nothing else I'd rather do"
+              "Tea sounds amazing right now."
             ], "r_couple"),
             accent: "#f4b860",
             icon: "♥"
@@ -2865,16 +2854,14 @@
         case "youth":
           return {
             text: this._pickFreshAmbient([
-              "Right behind you!",
+              "I'm right behind you!",
               "Okay, slowing down!",
-              "Look how tall the hall is!",
+              "Look how tall the hall looks!",
               "Can we walk past the square?",
-              "I'm keeping up!",
+              "I'm keeping right up!",
               "Lessons went great today!",
-              "Did you see the banners?",
-              "Almost beaten you to the top!",
-              "Race you to that lamp!",
-              "Wait till I tell you what happened!"
+              "Wait till I tell you what happened!",
+              "Race you to that lantern!"
             ], "r_youth"),
             accent: "#facc15",
             icon: "✦"
@@ -2882,18 +2869,14 @@
         case "courting":
           return {
             text: this._pickFreshAmbient([
-              spFirst ? `Glad to join you, ${spFirst}!` : "Glad to join you!",
-              "Actually, I just arrived here",
-              "I'd love some company!",
-              "The hill breeze feels great",
+              spFirst ? `Hey ${spFirst}, glad I joined you!` : "So glad I joined you!",
+              "Actually, I just got to town recently.",
+              "I'd really love some company!",
+              "The hill breeze feels so nice.",
               "Tell me more on the walk!",
-              spFirst ? `Nice meeting you, ${spFirst}` : "Nice meeting you!",
-              "Sure, I know a quiet path!",
-              "My evening just got brighter",
-              "Just strolling by the plaza too",
-              "Love this view at twilight",
-              "Always happy for a good chat!",
-              "Maybe we'll run into each other!"
+              spFirst ? `Hey ${spFirst}, really nice meeting you.` : "Really nice meeting you!",
+              "Sure, I know a quiet shortcut!",
+              "My evening just got a lot brighter."
             ], "r_courting"),
             accent: "#38bdf8",
             icon: "♥"
@@ -3049,20 +3032,51 @@
             accent: "#f87171",
             icon: "✚"
           };
+        case "drama_gilded":
+          return {
+            text: this._pickFreshAmbient([
+              "The gap keeps growing wider.",
+              "Lower streets are fed up!",
+              "Rents up there are sky high.",
+              "Two cities on one hillside now.",
+              "Keep the upper lanes quiet."
+            ], "r_gilded"),
+            accent: "#fbbf24",
+            icon: "◈"
+          };
+        case "drama_revival":
+          return {
+            text: this._pickFreshAmbient([
+              "Bells have rung all evening!",
+              "Every corner's debating faith!",
+              "The revival's sweeping town.",
+              "Leave private belief alone!",
+              "Halls are packed tonight."
+            ], "r_revival"),
+            accent: "#c084fc",
+            icon: "✧"
+          };
+        case "drama_culture":
+          return {
+            text: this._pickFreshAmbient([
+              "Everyone's picking sides now!",
+              "Crowds are loud near the hall!",
+              "Hard to stay neutral anymore.",
+              "Streets feel sharply split.",
+              "Hope tempers cool down soon."
+            ], "r_culture"),
+            accent: "#fb7185",
+            icon: "⚡"
+          };
         default:
           return {
             text: this._pickFreshAmbient([
-              "Sure, see you at the plaza!",
-              spFirst ? `Good evening, ${spFirst}!` : "Good evening!",
-              "Lovely calm night tonight",
-              "Heard they're ringing at dusk",
-              "Couldn't ask for better air",
-              "Save me a spot at the hall!",
-              "See you after twilight bell",
-              "Safe walk home tonight!",
-              "Quiet hills make glad hearts",
-              "All's well along this ridge",
-              "Catch up tomorrow morning!"
+              "Sure, see you down at the plaza!",
+              spFirst ? `Hey ${spFirst}, have a great evening!` : "Have a great evening!",
+              "Super calm night tonight, huh?",
+              "Couldn't ask for nicer weather.",
+              "Save me a spot at the gathering!",
+              "Catch you tomorrow morning!"
             ], "r_civic"),
             accent: rel ? rel.color : (pol ? pol.color : "#93c5d8"),
             icon: "•"
@@ -3444,6 +3458,34 @@
       this.userInteracting = Boolean(active);
     }
 
+    _wrapAngle(a) {
+      const twoPi = Math.PI * 2;
+      let r = a;
+      while (r > Math.PI) r -= twoPi;
+      while (r < -Math.PI) r += twoPi;
+      return r;
+    }
+
+    _syncCamGoals() {
+      this._goalX = this.targetX;
+      this._goalY = this.targetY;
+      this._goalZ = this.targetZ;
+      this._goalYaw = this.yaw;
+      this._goalPitch = this.pitch;
+      this._goalDist = this.distance;
+      this._camGoalsInit = true;
+    }
+
+    trackTarget(tx, tz, dt = 1 / 60, rate = 4.5) {
+      if (!this._camGoalsInit) this._syncCamGoals();
+      const sDt = clamp(dt || 0.016, 0.001, 0.05);
+      const k = 1 - Math.exp(-sDt * rate);
+      this._goalX += (tx - this._goalX) * k;
+      this._goalZ += (tz - this._goalZ) * k;
+      const desiredY = this.sim && this.sim.getTerrainHeight ? this.sim.getTerrainHeight(this._goalX, this._goalZ) : this._goalY;
+      this._goalY += (desiredY - this._goalY) * k;
+    }
+
     resetView() {
       this.camAnim = null;
       this.autoSpin = true;
@@ -3454,11 +3496,14 @@
       this.yaw = 0.52;
       this.pitch = 0.62;
       this.distance = Math.max(2200, Math.hypot(this.sim.worldW, this.sim.worldD) * 0.68);
-      this._updateCamera();
+      this._hallFramingInit = false;
+      this._terrClearInit = false;
+      this._syncCamGoals();
+      this._updateCamera(true);
     }
 
     _getEdgeInwardYaw(tx, tz, preferredYaw, dist) {
-      if (!this.sim || dist >= 1500) return preferredYaw;
+      if (!this.sim || dist >= 1600) return preferredYaw;
       const W = this.sim.worldW;
       const D = this.sim.worldD;
       const nx = (tx - W * 0.5) / (W * 0.5);
@@ -3484,6 +3529,7 @@
     }
 
     flyTo(opts = {}) {
+      if (!this._camGoalsInit) this._syncCamGoals();
       const twoPi = Math.PI * 2;
       const toX = opts.targetX !== undefined ? opts.targetX : this.targetX;
       const toZ = opts.targetZ !== undefined ? opts.targetZ : this.targetZ;
@@ -3518,15 +3564,20 @@
     }
 
     updateCameraMotion(dt) {
+      const sDt = clamp(dt || 0.016, 0.001, 0.05);
+      if (!this._camGoalsInit) this._syncCamGoals();
       const targetSpin = this.autoSpin && !this.userInteracting ? this.spinSpeed : 0;
-      this.curSpinSpeed += (targetSpin - this.curSpinSpeed) * (1 - Math.exp(-dt * 2.4));
-      const spinDelta = this.curSpinSpeed * dt;
+      this.curSpinSpeed += (targetSpin - this.curSpinSpeed) * (1 - Math.exp(-sDt * 2.4));
+      const spinDelta = this.curSpinSpeed * sDt;
+
       if (this.camAnim) {
         const c = this.camAnim;
         c.fromYaw += spinDelta;
-        c.toYaw += spinDelta;
-        c.toYaw = this._getEdgeInwardYaw(c.toX, c.toZ, c.toYaw, c.toDist);
-        c.elapsed += dt;
+        const spunTo = c.toYaw + spinDelta;
+        const edgeTo = this._getEdgeInwardYaw(c.toX, c.toZ, spunTo, c.toDist);
+        const yawPull = 1 - Math.exp(-sDt * 2.5);
+        c.toYaw = spunTo + this._wrapAngle(edgeTo - spunTo) * yawPull;
+        c.elapsed += sDt;
         const u = Math.min(1, c.elapsed / c.duration);
         const s5 = u * u * u * (u * (u * 6 - 15) + 10);
         const e = s5 * s5 * (3 - 2 * s5);
@@ -3536,30 +3587,41 @@
         this.yaw = lerp(c.fromYaw, c.toYaw, e);
         this.pitch = lerp(c.fromPitch, c.toPitch, e);
         this.distance = lerp(c.fromDist, c.toDist, e) + Math.sin(e * Math.PI) * c.arcLift;
-        this._updateCamera();
+        this._syncCamGoals();
         if (u >= 1) {
           this.camAnim = null;
         }
-      } else if (Math.abs(spinDelta) > 1e-6) {
-        let nextYaw = this.yaw + spinDelta;
-        if (this.distance < 1500) {
-          nextYaw = this._getEdgeInwardYaw(this.targetX, this.targetZ, nextYaw, this.distance);
+      } else {
+        this._goalYaw += spinDelta;
+        if (!this.userInteracting && this._goalDist < 1600) {
+          const edgeBlend = clamp((1600 - this._goalDist) / 400, 0, 1);
+          const edgeYaw = this._getEdgeInwardYaw(this._goalX, this._goalZ, this._goalYaw, this._goalDist);
+          this._goalYaw += this._wrapAngle(edgeYaw - this._goalYaw) * (1 - Math.exp(-sDt * 1.8)) * edgeBlend;
         }
-        this.yaw = nextYaw;
-        this._updateCamera();
+        const kPos = 1 - Math.exp(-sDt * 10.5);
+        const kRot = 1 - Math.exp(-sDt * 12.0);
+        const kDist = 1 - Math.exp(-sDt * 9.5);
+        this.targetX += (this._goalX - this.targetX) * kPos;
+        this.targetY += (this._goalY - this.targetY) * kPos;
+        this.targetZ += (this._goalZ - this.targetZ) * kPos;
+        this.yaw += this._wrapAngle(this._goalYaw - this.yaw) * kRot;
+        this.pitch += (this._goalPitch - this.pitch) * kRot;
+        this.distance += (this._goalDist - this.distance) * kDist;
       }
+      this._updateCamera(false, sDt);
     }
 
     orbit(dx, dy) {
+      if (!this._camGoalsInit) this._syncCamGoals();
       this.camAnim = null;
-      this.yaw -= dx * 0.0055;
-      this.pitch = clamp(this.pitch + dy * 0.0055, 0.12, 1.48);
-      this._updateCamera();
+      this._goalYaw -= dx * 0.0055;
+      this._goalPitch = clamp(this._goalPitch + dy * 0.0055, 0.12, 1.48);
     }
 
     pan(dx, dy) {
+      if (!this._camGoalsInit) this._syncCamGoals();
       this.camAnim = null;
-      const scale = this.distance * 0.00115;
+      const scale = this._goalDist * 0.00115;
       const rx = this.camRight[0];
       const rz = this.camRight[2];
       // Horizontal forward flattened on XZ plate so panning never dives underground
@@ -3568,42 +3630,46 @@
       const flen = Math.hypot(fx, fz) || 1;
       fx /= flen;
       fz /= flen;
-      this.targetX += (-rx * dx + fx * dy) * scale;
-      this.targetZ += (-rz * dx + fz * dy) * scale;
+      this._goalX += (-rx * dx + fx * dy) * scale;
+      this._goalZ += (-rz * dx + fz * dy) * scale;
       if (this.sim.getTerrainHeight) {
-        this.targetY = this.sim.getTerrainHeight(this.targetX, this.targetZ);
+        this._goalY = this.sim.getTerrainHeight(this._goalX, this._goalZ);
       }
-      this._updateCamera();
     }
 
     zoomBy(factor) {
+      if (!this._camGoalsInit) this._syncCamGoals();
       this.camAnim = null;
-      this.distance = clamp(this.distance / factor, 150, 7200);
-      this._updateCamera();
+      this._goalDist = clamp(this._goalDist / factor, 150, 7200);
     }
 
-    followAgent(agent) {
+    followAgent(agent, dt = 1 / 60) {
       if (!agent || !agent.alive) return;
+      if (!this._camGoalsInit) this._syncCamGoals();
+      const sDt = clamp(dt || 0.016, 0.001, 0.05);
       this.camAnim = null;
-      if (this.distance > 520) {
-        this.distance += (360 - this.distance) * 0.08;
+      if (this._goalDist > 520) {
+        this._goalDist += (360 - this._goalDist) * (1 - Math.exp(-sDt * 4.0));
       }
       if (!this.userInteracting) {
-        const edgeYaw = this._getEdgeInwardYaw(agent.x, agent.z, this.yaw, this.distance);
-        this.yaw += (edgeYaw - this.yaw) * 0.08;
+        const edgeYaw = this._getEdgeInwardYaw(agent.x, agent.z, this._goalYaw, this._goalDist);
+        this._goalYaw += this._wrapAngle(edgeYaw - this._goalYaw) * (1 - Math.exp(-sDt * 3.5));
+        if (this._goalPitch > 0.26) {
+          this._goalPitch += (0.22 - this._goalPitch) * (1 - Math.exp(-sDt * 3.2));
+        }
       }
-      const rightShift = this.distance * 0.06;
+      const rightShift = this._goalDist * 0.06;
       const gy = this.sim.getTerrainHeight ? this.sim.getTerrainHeight(agent.x, agent.z) : 0;
       const desiredX = agent.x + this.camRight[0] * rightShift;
       const desiredY = gy + (agent.height || 22) * 0.5;
       const desiredZ = agent.z + this.camRight[2] * rightShift;
-      this.targetX += (desiredX - this.targetX) * 0.14;
-      this.targetY += (desiredY - this.targetY) * 0.14;
-      this.targetZ += (desiredZ - this.targetZ) * 0.14;
-      this._updateCamera();
+      const kFollow = 1 - Math.exp(-sDt * 6.5);
+      this._goalX += (desiredX - this._goalX) * kFollow;
+      this._goalY += (desiredY - this._goalY) * kFollow;
+      this._goalZ += (desiredZ - this._goalZ) * kFollow;
     }
 
-    _updateCamera() {
+    _updateCamera(instant = false, stepDt = null) {
       const cp = Math.cos(this.pitch);
       const sp = Math.sin(this.pitch);
       const cy = Math.cos(this.yaw);
@@ -3612,17 +3678,6 @@
       const ox = cp * sy;
       const oy = sp;
       const oz = cp * cy;
-
-      const camX = this.targetX + ox * this.distance;
-      let camY = this.targetY + oy * this.distance;
-      const camZ = this.targetZ + oz * this.distance;
-      if (this.sim.getTerrainHeight) {
-        const minCamY = this.sim.getTerrainHeight(camX, camZ) + 28;
-        if (camY < minCamY) camY = minCamY;
-      }
-      this.camPos[0] = camX;
-      this.camPos[1] = camY;
-      this.camPos[2] = camZ;
 
       const fx = -ox;
       const fy = -oy;
@@ -3648,6 +3703,108 @@
       const aspect = this.viewW / Math.max(1, this.viewH);
       const f = 1.0 / Math.tan(this.fov * 0.5);
       this.focalPx = (this.viewH * 0.5) * f;
+
+      const smooth01 = (t) => {
+        const c = clamp(t, 0, 1);
+        return c * c * (3 - 2 * c);
+      };
+
+      let reqLiftY = 0;
+      let reqPullD = 0;
+      const obliqueBlend = clamp((0.55 - this.pitch) / 0.12, 0, 1);
+      if (obliqueBlend > 0.001 && this.sim && this.sim.hotspots && this.hallMeshes && this.hallMeshes.length) {
+        const baseCamX = this.targetX + ox * this.distance;
+        let baseCamY = this.targetY + oy * this.distance;
+        const baseCamZ = this.targetZ + oz * this.distance;
+        if (this.sim.getTerrainHeight) {
+          const minBaseY = this.sim.getTerrainHeight(baseCamX, baseCamZ) + 28;
+          if (baseCamY < minBaseY) baseCamY = minBaseY;
+        }
+        const HALL_SCALE = 46;
+        const FINIAL_MARGIN = 30;
+        const MAX_TOP_NDC = 0.84;
+        const k = MAX_TOP_NDC / f;
+        for (let i = 0; i < this.sim.hotspots.length; i++) {
+          const spot = this.sim.hotspots[i];
+          const mesh = this.hallMeshes[i % this.hallMeshes.length];
+          if (!mesh) continue;
+          const hy = this.sim.getTerrainHeight ? this.sim.getTerrainHeight(spot.x, spot.z) : 0;
+          const facing = this._getHallFacing(i);
+
+          const mx = spot.x;
+          const my = hy + mesh.topY * HALL_SCALE * 0.45;
+          const mz = spot.z;
+          const mdx = mx - baseCamX;
+          const mdy = my - baseCamY;
+          const mdz = mz - baseCamZ;
+          const mzCam = mdx * fx + mdy * fy + mdz * fz;
+          if (mzCam <= 28 || mzCam > 1550) continue;
+          const mxCam = mdx * rx + mdy * ry + mdz * rz;
+          const myCam = mdx * ux + mdy * uy + mdz * uz;
+          const ndcX = (mxCam * (f / aspect)) / mzCam;
+          const ndcYMid = (myCam * f) / mzCam;
+          const zWeight = smooth01((mzCam - 28) / 92) * smooth01((1550 - mzCam) / 300);
+          const vWeight = smooth01((ndcYMid + 1.25) / 0.33);
+          const hWeight = smooth01((1.18 - Math.abs(ndcX)) / 0.38);
+          const visWeight = zWeight * vWeight * hWeight;
+          if (visWeight <= 0.0005) continue;
+
+          const ax = spot.x + (mesh.finialZ || 0) * Math.sin(facing) * HALL_SCALE;
+          const ay = hy - 1.5 + mesh.topY * HALL_SCALE + FINIAL_MARGIN;
+          const az = spot.z + (mesh.finialZ || 0) * Math.cos(facing) * HALL_SCALE;
+          const adx = ax - baseCamX;
+          const ady = ay - baseCamY;
+          const adz = az - baseCamZ;
+          const vz = adx * fx + ady * fy + adz * fz;
+          const vy = adx * ux + ady * uy + adz * uz;
+          if (vz <= 18) continue;
+          const excess = vy - vz * k;
+          if (excess > 0) {
+            const denom = Math.max(0.25, cp + sp * k);
+            const scaledExcess = excess * visWeight * obliqueBlend;
+            const needLift = Math.min(160, scaledExcess / denom);
+            const remExcess = Math.max(0, scaledExcess - needLift * denom);
+            const needPull = remExcess > 0 ? Math.min(320, remExcess / Math.max(0.15, k)) : 0;
+            if (needLift > reqLiftY) reqLiftY = needLift;
+            if (needPull > reqPullD) reqPullD = needPull;
+          }
+        }
+      }
+
+      const nowMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+      const dt = stepDt !== null
+        ? clamp(stepDt, 0.001, 0.05)
+        : clamp(this._hallFramingAt != null ? (nowMs - this._hallFramingAt) * 0.001 : 0.016, 0.001, 0.05);
+      if (instant || !this._hallFramingInit) {
+        this._hallLiftY = reqLiftY;
+        this._hallPullD = reqPullD;
+        this._hallFramingInit = true;
+      } else {
+        const alpha = 1 - Math.exp(-3.2 * dt);
+        this._hallLiftY = (this._hallLiftY || 0) + (reqLiftY - (this._hallLiftY || 0)) * alpha;
+        this._hallPullD = (this._hallPullD || 0) + (reqPullD - (this._hallPullD || 0)) * alpha;
+      }
+      this._hallFramingAt = nowMs;
+
+      const effDist = this.distance + (this._hallPullD || 0);
+      const camX = this.targetX + ox * effDist;
+      const camZ = this.targetZ + oz * effDist;
+      const rawCamY = this.targetY + oy * effDist;
+      let terrClear = 0;
+      if (this.sim && this.sim.getTerrainHeight) {
+        const minCamY = this.sim.getTerrainHeight(camX, camZ) + 28;
+        terrClear = Math.max(0, minCamY - rawCamY);
+      }
+      if (instant || !this._terrClearInit) {
+        this._smoothTerrClear = terrClear;
+        this._terrClearInit = true;
+      } else {
+        this._smoothTerrClear = (this._smoothTerrClear || 0) + (terrClear - (this._smoothTerrClear || 0)) * (1 - Math.exp(-6.0 * dt));
+      }
+      const camY = rawCamY + (this._smoothTerrClear || 0) + (this._hallLiftY || 0);
+      this.camPos[0] = camX;
+      this.camPos[1] = camY;
+      this.camPos[2] = camZ;
 
       const nf = 1.0 / (this.near - this.far);
       const p00 = f / aspect;
@@ -5238,10 +5395,15 @@
       const people = sim.people;
       const n = people.length;
 
-      // Prune expired ambient banter
+      // Prune expired ambient banter (keep active voice-over alive while speaking)
       for (let i = this._ambientChats.length - 1; i >= 0; i--) {
         const ac = this._ambientChats[i];
         const owner = sim.getPerson(ac.personId);
+        const isSpeakingAc = Boolean(this.speakingChatKey && `${ac.personId}:${ac.text}` === this.speakingChatKey);
+        if (isSpeakingAc && owner && owner.alive) {
+          ac.expiresAt = Math.max(ac.expiresAt, nowSec + 0.6);
+          continue;
+        }
         if (!owner || !owner.alive || nowSec >= ac.expiresAt) {
           this._ambientChats.splice(i, 1);
         }
@@ -5258,7 +5420,7 @@
 
       // Gently spawn diverse ambient conversations & paired replies whenever zoomed near citizens
       if (this._ambientChats.length < 5 && nowSec >= this._ambientChatNextSec) {
-        this._ambientChatNextSec = nowSec + 1.2;
+        this._ambientChatNextSec = nowSec + 0.7;
         const closePool = [];
         for (let i = 0; i < n; i++) {
           const p = people[i];
@@ -5319,11 +5481,12 @@
           }
 
           if (msg) {
-            this._ambientChats.push({
+            const openerObj = {
               kind: "ambient",
               category: msg.category,
               personId: p.id,
               listenerId: listener ? listener.id : null,
+              hasReply: false,
               text: msg.text,
               accent: msg.accent,
               icon: msg.icon,
@@ -5331,7 +5494,8 @@
               createdAt: nowSec,
               expiresAt: nowSec + 7.6,
               duration: 7.6
-            });
+            };
+            this._ambientChats.push(openerObj);
             if (sim.recordAmbientChat) sim.recordAmbientChat(msg.category);
             if (this.ambientChatCounts && msg.category) {
               this.ambientChatCounts[msg.category] = (this.ambientChatCounts[msg.category] || 0) + 1;
@@ -5341,7 +5505,7 @@
             p._chatCooldownUntil = nowSec + 20;
             spawned++;
 
-            // Occasional 2-person back-and-forth reply 2.0s later from listener
+            // Natural 2-person back-and-forth reply 2.0s later from listener
             if (
               listener &&
               listener.alive &&
@@ -5350,22 +5514,25 @@
               !activeIds.has(listener.id) &&
               (listener._chatCooldownUntil || 0) <= nowSec &&
               this._ambientChats.length < 5 &&
-              Math.random() < 0.55
+              Math.random() < 0.85
             ) {
-              const reply = this._buildAmbientReply(msg.category, p, listener, sim);
+              const replyObj = msg.reply
+                ? { text: msg.reply, accent: msg.accent, icon: msg.icon }
+                : this._buildAmbientReply(msg.category, p, listener, sim);
+              openerObj.hasReply = true;
               this._ambientChats.push({
                 kind: "ambient",
                 category: msg.category,
                 personId: listener.id,
                 listenerId: p.id,
                 replyToId: p.id,
-                text: reply.text,
-                accent: reply.accent || msg.accent,
-                icon: reply.icon || msg.icon,
+                text: replyObj.text,
+                accent: replyObj.accent || msg.accent,
+                icon: replyObj.icon || msg.icon,
                 priority: 2,
-                createdAt: nowSec + 2.0,
-                expiresAt: nowSec + 8.6,
-                duration: 6.6
+                createdAt: nowSec + 1.25,
+                expiresAt: nowSec + 8.45,
+                duration: 7.2
               });
               activeIds.add(listener.id);
               listener._chatCooldownUntil = nowSec + 20;
@@ -5390,20 +5557,25 @@
         if (pxR < 4.2) return;
         if (this._isOccludedByHall(p.x, topY, p.z, sim)) return;
 
+        const utterKey = `${b.personId}:${b.text}`;
+        const isSpeaking = Boolean(this.speakingChatKey && utterKey === this.speakingChatKey);
         const fadeIn = Math.min(1, lifeT / 0.08);
         const fadeOut = lifeT > 0.84 ? Math.max(0, 1 - (lifeT - 0.84) / 0.16) : 1;
         const distFade = clamp(1 - (camD - 540) / 220, 0, 1);
-        const alpha = fadeIn * fadeOut * distFade;
+        const rawAlpha = fadeIn * fadeOut * distFade;
+        const alpha = isSpeaking ? Math.max(rawAlpha, 0.98) : rawAlpha;
         if (alpha <= 0.04) return;
 
         const isAlreadyShown = this._visibleChatIds.has(b.personId);
         const stickyBonus = isAlreadyShown ? 160 : 0;
         const recentPenalty = (!isAlreadyShown && this._recentlyShownTexts && this._recentlyShownTexts.includes(b.text)) ? -240 : 0;
         candidates.push({
-          utterKey: `${b.personId}:${b.text}`,
+          utterKey,
+          isSpeaking,
           personId: b.personId,
           listenerId: b.listenerId || null,
           replyToId: b.replyToId || null,
+          hasReply: Boolean(b.hasReply),
           isAmbient: b.kind === "ambient",
           kind: b.kind,
           cat: b.category || b.kind,
@@ -5418,7 +5590,7 @@
           ptY: pt.y,
           lifeT,
           alpha,
-          score: (b.priority || 1) * 220 + stickyBonus + recentPenalty - camD * 0.45
+          score: (b.priority || 1) * 220 + (isSpeaking ? 1400 : 0) + stickyBonus + recentPenalty - camD * 0.45
         });
       };
 
@@ -5426,13 +5598,17 @@
         const b = eventChats[i];
         if (b._seenSec === undefined) b._seenSec = nowSec;
         const wallElapsed = nowSec - b._seenSec;
-        if (wallElapsed >= 8.0) continue;
-        pushCandidate(b, clamp(wallElapsed / 8.0, 0, 1));
+        const isSpeakingEv = Boolean(this.speakingChatKey && `${b.personId}:${b.text}` === this.speakingChatKey);
+        if (!isSpeakingEv && wallElapsed >= 8.0) continue;
+        const life = clamp(wallElapsed / 8.0, 0, 1);
+        pushCandidate(b, isSpeakingEv ? Math.min(0.65, life) : life);
       }
       for (let i = 0; i < this._ambientChats.length; i++) {
         const b = this._ambientChats[i];
         if (nowSec < b.createdAt) continue;
-        pushCandidate(b, clamp((nowSec - b.createdAt) / Math.max(0.1, b.duration), 0, 1));
+        const isSpeakingAmb = Boolean(this.speakingChatKey && `${b.personId}:${b.text}` === this.speakingChatKey);
+        const life = clamp((nowSec - b.createdAt) / Math.max(0.1, b.duration), 0, 1);
+        pushCandidate(b, isSpeakingAmb ? Math.min(0.65, life) : life);
       }
       if (candidates.length === 0) {
         this._visibleChatIds.clear();
@@ -5441,6 +5617,7 @@
       }
 
       candidates.sort((a, b) => b.score - a.score);
+      const hasActiveSpeaker = Boolean(this.speakingChatKey && candidates.some((c) => c.isSpeaking));
 
       const MAX_BALLOONS = 4;
       const placed = [];
@@ -5450,7 +5627,7 @@
       const placedTexts = new Set();
       const drawnLinks = new Set();
       lctx.save();
-      lctx.font = "600 11px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+      lctx.font = "600 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
 
       const boxOverlaps = (bx, by, boxW, boxH) => {
         for (let k = 0; k < placed.length; k++) {
@@ -5464,9 +5641,20 @@
 
       const tryPlace = (c) => {
         if (placed.length >= MAX_BALLOONS || placedCands.has(c) || placedTexts.has(c.text)) return false;
-        const tw = lctx.measureText(c.text).width;
-        const boxW = Math.ceil(tw + 30);
-        const boxH = 24;
+        const isSpeaking = Boolean(c.isSpeaking);
+        lctx.font = isSpeaking
+          ? "700 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          : "600 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+        const lines = this._wrapBalloonLines(lctx, c.text, 185);
+        let maxTw = 0;
+        for (let i = 0; i < lines.length; i++) {
+          const w = lctx.measureText(lines[i]).width;
+          if (w > maxTw) maxTw = w;
+        }
+        const lineH = 17;
+        const eqPad = isSpeaking ? 20 : 0;
+        const boxW = Math.ceil(maxTw + 38 + eqPad);
+        const boxH = lines.length > 1 ? Math.ceil(lines.length * lineH + 14) : 30;
         const driftY = (1 - Math.pow(1 - c.lifeT, 2)) * 6;
         const bx = clamp(Math.round(c.ptX - boxW * 0.5), 10, Math.max(10, this.viewW - boxW - 10));
         let by = Math.max(10, Math.round(c.ptY - 34 - driftY - boxH));
@@ -5479,6 +5667,8 @@
           by = byAlt;
         }
 
+        const drawAlpha = hasActiveSpeaker && !isSpeaking ? c.alpha * 0.78 : c.alpha;
+
         if (c.listenerId) {
           const listener = sim.getPerson(c.listenerId);
           if (listener && listener.alive && listener.id !== selectedId) {
@@ -5488,7 +5678,7 @@
               const lTopY = lgy + (listener.height || 22) * (listener.sex === "M" ? 1.06 : 0.97) + 4.5;
               const lPt = this.worldToScreen(listener.x, lTopY, listener.z);
               if (lPt.visible && !this._isOccludedByHall(listener.x, lTopY, listener.z, sim)) {
-                this._drawConversationLink(lctx, c.ptX, c.ptY + 4, lPt.x, lPt.y + 4, c.accent, c.alpha);
+                this._drawConversationLink(lctx, c.ptX, c.ptY + 4, lPt.x, lPt.y + 4, c.accent, drawAlpha);
                 drawnLinks.add(pairKey);
               }
             }
@@ -5496,13 +5686,15 @@
         }
 
         const popScale = 0.88 + 0.12 * Math.min(1, c.lifeT / 0.10);
-        const isSpeaking = Boolean(this.speakingChatKey && c.utterKey === this.speakingChatKey);
-        this._drawSpeechBalloon(lctx, c.ptX, c.ptY, bx, by, boxW, boxH, c.text, c.accent, c.icon, c.alpha, popScale, isSpeaking);
+        this._drawSpeechBalloon(lctx, c.ptX, c.ptY, bx, by, boxW, boxH, lines, c.accent, c.icon, drawAlpha, popScale, isSpeaking, nowSec);
         placed.push({ x: bx, y: by, w: boxW, h: boxH });
         visiblePlaced.push({
           key: c.utterKey,
           personId: c.personId,
           replyToId: c.replyToId,
+          hasReply: c.hasReply,
+          cat: c.cat || "",
+          kind: c.kind || "",
           text: c.text,
           sex: c.sex,
           age: c.age,
@@ -5528,6 +5720,11 @@
       for (let i = 0; i < candidates.length; i++) {
         if (candidates[i].isAmbient) ambientCands.push(candidates[i]);
         else eventCands.push(candidates[i]);
+      }
+
+      // Pass 0: Guarantee placement of active speaking balloon first
+      for (let i = 0; i < candidates.length && placed.length < MAX_BALLOONS; i++) {
+        if (candidates[i].isSpeaking) tryPlace(candidates[i]);
       }
 
       // Pass 1: Reserve up to 2 Ambient (diverse categories or paired opener + reply) + 2 diverse Event balloons
@@ -5593,7 +5790,37 @@
       lctx.restore();
     }
 
-    _drawSpeechBalloon(lctx, headX, headY, bx, by, bw, bh, text, accent, icon, alpha, scale, isSpeaking = false) {
+    _wrapBalloonLines(lctx, text, maxLinePx = 145) {
+      const clean = String(text || "").trim();
+      if (!clean) return [""];
+      const fullW = lctx.measureText(clean).width;
+      if (fullW <= maxLinePx) return [clean];
+      const words = clean.split(/\s+/);
+      if (words.length < 2) return [clean];
+
+      let bestL1 = clean;
+      let bestL2 = "";
+      let bestMax = Infinity;
+      let bestDiff = Infinity;
+      for (let k = 1; k < words.length; k++) {
+        const l1 = words.slice(0, k).join(" ");
+        const l2 = words.slice(k).join(" ");
+        const w1 = lctx.measureText(l1).width;
+        const w2 = lctx.measureText(l2).width;
+        const mx = Math.max(w1, w2);
+        const df = Math.abs(w1 - w2);
+        if (mx < bestMax - 0.5 || (Math.abs(mx - bestMax) <= 0.5 && df < bestDiff)) {
+          bestMax = mx;
+          bestDiff = df;
+          bestL1 = l1;
+          bestL2 = l2;
+        }
+      }
+      return bestL2 ? [bestL1, bestL2] : [bestL1];
+    }
+
+    _drawSpeechBalloon(lctx, headX, headY, bx, by, bw, bh, textOrLines, accent, icon, alpha, scale, isSpeaking = false, nowSec = 0) {
+      const lines = Array.isArray(textOrLines) ? textOrLines : [String(textOrLines || "")];
       const cx = bx + bw * 0.5;
       const cy = by + bh * 0.5;
       const lineCol = accent || "#93c5d8";
@@ -5605,54 +5832,66 @@
 
       // Callout connector line linking speaker head anchor directly to balloon pill
       lctx.lineCap = "round";
-      lctx.strokeStyle = "rgba(4, 8, 20, 0.62)";
-      lctx.lineWidth = 2.8;
+      lctx.strokeStyle = "rgba(4, 8, 20, 0.68)";
+      lctx.lineWidth = isSpeaking ? 3.4 : 2.8;
       lctx.beginPath();
       lctx.moveTo(tx, ty);
       lctx.lineTo(headX, headY);
       lctx.stroke();
 
       lctx.strokeStyle = lineCol;
-      lctx.lineWidth = 1.35;
+      lctx.lineWidth = isSpeaking ? 2.1 : 1.35;
       lctx.beginPath();
       lctx.moveTo(tx, ty);
       lctx.lineTo(headX, headY);
       lctx.stroke();
 
       // Speaker head anchor halo & center dot
+      const haloR = isSpeaking ? 6.2 + Math.sin(nowSec * 8) * 1.6 : 4.6;
       lctx.fillStyle = lineCol;
-      lctx.globalAlpha = alpha * 0.35;
+      lctx.globalAlpha = alpha * (isSpeaking ? 0.45 : 0.35);
       lctx.beginPath();
-      lctx.arc(headX, headY, 4.6, 0, Math.PI * 2);
+      lctx.arc(headX, headY, haloR, 0, Math.PI * 2);
       lctx.fill();
 
       lctx.globalAlpha = alpha;
       lctx.fillStyle = "rgba(9, 14, 28, 0.92)";
       lctx.beginPath();
-      lctx.arc(headX, headY, 3.2, 0, Math.PI * 2);
+      lctx.arc(headX, headY, isSpeaking ? 4.0 : 3.2, 0, Math.PI * 2);
       lctx.fill();
 
       lctx.fillStyle = lineCol;
       lctx.beginPath();
-      lctx.arc(headX, headY, 2.2, 0, Math.PI * 2);
+      lctx.arc(headX, headY, isSpeaking ? 3.0 : 2.2, 0, Math.PI * 2);
       lctx.fill();
 
       // Attachment dot on balloon bottom edge
       lctx.beginPath();
-      lctx.arc(tx, ty, 2.0, 0, Math.PI * 2);
+      lctx.arc(tx, ty, isSpeaking ? 2.6 : 2.0, 0, Math.PI * 2);
       lctx.fill();
 
       // Pop-scaled frosted obsidian-glass pill body
+      const effScale = isSpeaking ? scale * 1.06 : scale;
       lctx.translate(cx, cy);
-      lctx.scale(scale, scale);
+      lctx.scale(effScale, effScale);
       lctx.translate(-cx, -cy);
 
-      const r = 10;
+      const r = Math.min(13, bh * 0.46);
       if (isSpeaking) {
+        lctx.save();
+        lctx.globalAlpha = alpha * 0.28;
+        lctx.strokeStyle = lineCol;
+        lctx.lineWidth = 5.5;
+        lctx.beginPath();
+        if (lctx.roundRect) lctx.roundRect(bx, by, bw, bh, r);
+        else lctx.rect(bx, by, bw, bh);
+        lctx.stroke();
+        lctx.restore();
+
         lctx.shadowColor = lineCol;
-        lctx.shadowBlur = 16;
+        lctx.shadowBlur = 22;
         lctx.shadowOffsetY = 0;
-        lctx.fillStyle = "rgba(14, 22, 42, 0.96)";
+        lctx.fillStyle = "rgba(16, 27, 52, 0.97)";
       } else {
         lctx.shadowColor = "rgba(2, 6, 18, 0.58)";
         lctx.shadowBlur = 12;
@@ -5668,9 +5907,20 @@
       lctx.fill();
       lctx.shadowColor = "transparent";
 
+      if (isSpeaking) {
+        lctx.save();
+        lctx.globalAlpha = alpha * 0.08;
+        lctx.fillStyle = lineCol;
+        lctx.beginPath();
+        if (lctx.roundRect) lctx.roundRect(bx, by, bw, bh, r);
+        else lctx.rect(bx, by, bw, bh);
+        lctx.fill();
+        lctx.restore();
+      }
+
       // Crisp accent-tinted glass border
-      lctx.strokeStyle = accent || "rgba(148, 163, 184, 0.55)";
-      lctx.lineWidth = isSpeaking ? 1.85 : 1.15;
+      lctx.strokeStyle = isSpeaking ? lineCol : (accent || "rgba(148, 163, 184, 0.55)");
+      lctx.lineWidth = isSpeaking ? 2.4 : 1.15;
       lctx.beginPath();
       if (lctx.roundRect) {
         lctx.roundRect(bx, by, bw, bh, r);
@@ -5679,17 +5929,38 @@
       }
       lctx.stroke();
 
-      // Event glyph on left + legible label
+      // Event glyph on left + crisp larger label
       lctx.textBaseline = "middle";
       lctx.textAlign = "center";
-      lctx.font = "700 10.5px system-ui, sans-serif";
+      lctx.font = "700 13px system-ui, sans-serif";
       lctx.fillStyle = lineCol;
-      lctx.fillText(icon || "•", bx + 12, cy + 0.5);
+      lctx.fillText(icon || "•", bx + 15, cy + 0.5);
 
       lctx.textAlign = "left";
-      lctx.font = "600 11px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-      lctx.fillStyle = "#f1f5f9";
-      lctx.fillText(text, bx + 21, cy + 0.5);
+      lctx.font = isSpeaking
+        ? "700 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+        : "600 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+      lctx.fillStyle = isSpeaking ? "#ffffff" : "#f1f5f9";
+      const lineH = 17;
+      const startY = cy - ((lines.length - 1) * lineH) * 0.5 + 0.5;
+      for (let i = 0; i < lines.length; i++) {
+        lctx.fillText(lines[i], bx + 26, startY + i * lineH);
+      }
+
+      if (isSpeaking) {
+        const eqX = bx + bw - 16;
+        lctx.fillStyle = lineCol;
+        for (let b = 0; b < 3; b++) {
+          const wave = 0.5 + 0.5 * Math.sin(nowSec * 10 + b * 2.1);
+          const barH = 4 + wave * 9;
+          const barX = eqX + b * 3.6;
+          const barY = cy - barH * 0.5;
+          lctx.beginPath();
+          if (lctx.roundRect) lctx.roundRect(barX, barY, 2.2, barH, 1.1);
+          else lctx.rect(barX, barY, 2.2, barH);
+          lctx.fill();
+        }
+      }
       lctx.restore();
     }
 
