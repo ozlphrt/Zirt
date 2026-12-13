@@ -507,7 +507,7 @@
     </div>
   </div>
 
-  <script src="renderer.js?v=1.5.3"></script>
+  <script src="renderer.js?v=1.5.4"></script>
   <script>
     (function () {
       "use strict";
@@ -524,7 +524,7 @@
           title: "Grand Imperial Capitol Rotunda",
           defaultFinial: "solari",
           defaultPol: 1,
-          desc: "Classical colonnaded rotunda with pedimented front portico, clerestory drum, 16-ribbed dome, and open 8-pillar illuminated lantern."
+          desc: "3-tier marble acropolis with 4 cardinal porticos, 16-column peristyle, scroll buttresses, 8 ocular dome dormers, and a colonnaded tholos lantern."
         },
         {
           style: 1,
@@ -532,7 +532,7 @@
           title: "Art-Deco Skyscraper Civic Spire",
           defaultFinial: "aetheri",
           defaultPol: 3,
-          desc: "Stepped setback limestone and heraldry tower with gilded setbacks, colonnaded entry portico, balconies, and soaring crown spire."
+          desc: "Setback limestone spire with 4 columned porticos, 4 pinnacle corner bastions, sunburst clock medallions, floating gilded halo, and 16-ribbed crown."
         },
         {
           style: 2,
@@ -540,7 +540,7 @@
           title: "Imperial Botanical Ziggurat & Pagoda Sanctuary",
           defaultFinial: "verdant",
           defaultPol: 0,
-          desc: "Terraced stone podium with ceremonial gate, courtyard braziers, and multi-tiered curved-eave sanctuary roofs."
+          desc: "3-tier stepped stone sanctuary with glowing torii lantern gates, 16-column hall, triple sweeping pagoda roofs, wind-bells, and parasol crown."
         },
         {
           style: 3,
@@ -548,7 +548,7 @@
           title: "Twin-Spire Gothic Courtyard Citadel",
           defaultFinial: "vesper",
           defaultPol: 2,
-          desc: "Arched cloister courtyard with flying buttresses, rose tracery window, stained lancets, and paired pointed spires."
+          desc: "Triple-portal west facade, 12-spoke cathedral rose windows, 8 flying buttresses, paired 8-pinnacle spires, and central octagonal flèche."
         },
         {
           style: 4,
@@ -556,7 +556,7 @@
           title: "Grand Domed Basilica & Four Minarets",
           defaultFinial: "vesper",
           defaultPol: 4,
-          desc: "Colonnaded arcade and arched portals crowned by a central ribbed grand dome, half-domed apses, and four flanking corner towers."
+          desc: "Sacred fountain court, 6-column 3-domed narthex, cascading apses, 16-window drum, gilded jewel lantern, and four multi-balcony fluted minarets."
         },
         {
           style: 5,
@@ -564,7 +564,7 @@
           title: "Grand Maritime Forum & Pharos Lighthouse",
           defaultFinial: "solari",
           defaultPol: 1,
-          desc: "Harbor colonnade forum anchored by a multi-tier stone bastion, tapered octagonal shaft, and Fresnel-lantern beacon tower."
+          desc: "Hexastyle harbor temple with colonnaded wings, 4-turret bastion, octagonal balcony gallery, and open Fresnel celestial lens lantern."
         }
       ];
 
@@ -731,8 +731,8 @@
       const cam = {
         yaw: 0.65,
         pitch: 0.34,
-        dist: 245,
-        targetY: 56,
+        dist: 258,
+        targetY: 60,
         goalYaw: null,
         goalPitch: null,
         goalDist: null,
@@ -744,13 +744,13 @@
           b.classList.toggle("active", b.dataset.cam === preset);
         });
         if (preset === "hero") {
-          cam.goalPitch = 0.34; cam.goalDist = 245; cam.goalTargetY = 56;
+          cam.goalPitch = 0.34; cam.goalDist = 258; cam.goalTargetY = 60;
         } else if (preset === "front") {
-          cam.goalYaw = 0.0; cam.goalPitch = 0.22; cam.goalDist = 235; cam.goalTargetY = 56;
+          cam.goalYaw = 0.0; cam.goalPitch = 0.22; cam.goalDist = 248; cam.goalTargetY = 60;
         } else if (preset === "crown") {
-          cam.goalPitch = 0.24; cam.goalDist = 148; cam.goalTargetY = 92;
+          cam.goalPitch = 0.24; cam.goalDist = 155; cam.goalTargetY = 102;
         } else if (preset === "top") {
-          cam.goalPitch = 1.18; cam.goalDist = 240; cam.goalTargetY = 42;
+          cam.goalPitch = 1.18; cam.goalDist = 250; cam.goalTargetY = 44;
         }
       }
 

@@ -974,67 +974,75 @@
       vec3 hazeCol = vec3(0.24, 0.25, 0.34);
 
       if (v_part > 2.5 && v_part < 3.5) {
-        // Sacred luminous leaded stained-glass windows & beacon lanterns driven by major Faith
-        float pulse = 0.90 + 0.10 * sin(u_time * 2.1 + v_worldPos.x * 0.015 + v_worldPos.z * 0.015);
-        float leadY = smoothstep(0.06, 0.18, abs(fract(v_partY * 18.0) - 0.5));
-        float leadXZ = smoothstep(0.05, 0.15, abs(fract((v_worldPos.x + v_worldPos.z) * 0.115) - 0.5));
-        float tracery = 0.62 + 0.38 * leadY * leadXZ;
-        float coreWarm = smoothstep(0.0, 0.45, leadY * leadXZ) * 0.22;
-        vec3 glowCol = mix(u_faithCol, vec3(1.0, 0.96, 0.86), 0.28 + coreWarm);
-        vec3 col = glowCol * (0.90 + 0.24 * diff1) * pulse * tracery + glowCol * fresnel * 0.44;
-        fragColor = vec4(mix(col, hazeCol, hallHaze * 0.6), 1.0);
+        // Sacred luminous leaded stained-glass windows & sanctum lanterns driven by major Faith
+        float pulse = 0.92 + 0.08 * sin(u_time * 2.1 + v_worldPos.x * 0.015 + v_worldPos.z * 0.015);
+        float leadY = smoothstep(0.06, 0.17, abs(fract(v_partY * 20.0) - 0.5));
+        float leadXZ = smoothstep(0.05, 0.14, abs(fract((v_worldPos.x + v_worldPos.z) * 0.125) - 0.5));
+        float leadDiag = smoothstep(0.05, 0.15, abs(fract((v_worldPos.x - v_worldPos.z) * 0.11) - 0.5));
+        float tracery = 0.60 + 0.40 * leadY * min(leadXZ, 0.5 + 0.5 * leadDiag);
+        float coreWarm = smoothstep(0.0, 0.45, leadY * leadXZ) * 0.26;
+        vec3 glowCol = mix(u_faithCol, vec3(1.0, 0.96, 0.86), 0.36 + coreWarm);
+        vec3 col = glowCol * (0.94 + 0.26 * diff1) * pulse * tracery + glowCol * fresnel * 0.56;
+        fragColor = vec4(mix(col, hazeCol, hallHaze * 0.55), 1.0);
         return;
       }
 
       if (v_part >= 4.5) {
-        // Gilded Bronze / Brass architectural capitals, cornices, dome ribs & finials
-        vec3 brassCol = mix(vec3(0.88, 0.73, 0.42), u_faithCol, 0.18);
-        float brassSpec = pow(max(dot(N, H), 0.0), 42.0);
-        vec3 col = brassCol * ao * (vec3(0.44, 0.45, 0.52) + vec3(1.08, 0.90, 0.68) * (0.68 * diff1) + vec3(0.62, 0.76, 1.0) * (0.28 * diff2))
-                 + vec3(1.0, 0.92, 0.72) * brassSpec * 0.80
-                 + mix(brassCol, vec3(1.0, 0.92, 0.76), 0.4) * fresnel * 0.44;
+        // 24K Sacred Gold Leaf & Gilded Filigree (dual-lobe specular + luminous rim)
+        vec3 brassCol = mix(vec3(0.96, 0.78, 0.36), u_faithCol, 0.15);
+        float broadSpec = pow(max(dot(N, H), 0.0), 16.0);
+        float crispSpec = pow(max(dot(N, H), 0.0), 64.0);
+        vec3 col = brassCol * ao * (vec3(0.46, 0.45, 0.50) + vec3(1.10, 0.92, 0.68) * (0.70 * diff1) + vec3(0.64, 0.78, 1.0) * (0.30 * diff2))
+                 + vec3(1.0, 0.90, 0.64) * broadSpec * 0.42
+                 + vec3(1.0, 0.96, 0.80) * crispSpec * 0.95
+                 + mix(brassCol, vec3(1.0, 0.94, 0.74), 0.45) * fresnel * 0.52;
         fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
         return;
       }
 
       if (v_part >= 3.5) {
-        // Sacred sculpted rooftop Crown Finial
-        vec3 finCol = mix(u_faithCol, vec3(1.0, 0.98, 0.90), 0.24);
-        vec3 col = finCol * (vec3(0.58, 0.58, 0.66) + vec3(1.06, 0.88, 0.68) * (0.60 * diff1) + vec3(0.62, 0.76, 1.0) * (0.24 * diff2))
-                 + vec3(1.0, 0.92, 0.76) * spec * 0.65
-                 + mix(finCol, vec3(1.0, 0.94, 0.84), 0.45) * fresnel * 0.62;
+        // Radiant Celestial Rooftop Crown Finial with golden aura
+        float crownPulse = 0.93 + 0.07 * sin(u_time * 2.5);
+        vec3 finCol = mix(u_faithCol, vec3(1.0, 0.94, 0.74), 0.34);
+        vec3 col = finCol * crownPulse * (vec3(0.60, 0.59, 0.66) + vec3(1.10, 0.92, 0.70) * (0.64 * diff1) + vec3(0.64, 0.78, 1.0) * (0.28 * diff2))
+                 + vec3(1.0, 0.94, 0.78) * pow(max(dot(N, H), 0.0), 48.0) * 0.82
+                 + mix(finCol, vec3(1.0, 0.96, 0.82), 0.52) * fresnel * 0.78;
         fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
         return;
       }
 
       vec3 baseCol;
-      float specAmt = 0.26;
+      float specAmt = 0.28;
       if (v_part > 1.5) {
-        // Dark structural slate plinth, mullions & trim
-        baseCol = mix(vec3(0.12, 0.16, 0.23), u_polCol, 0.20);
-        specAmt = 0.18;
+        // Dark structural basalt plinth, mullions & trim
+        baseCol = mix(vec3(0.11, 0.15, 0.22), u_polCol, 0.18);
+        specAmt = 0.22;
       } else if (v_part > 0.5) {
-        // Bold Political civic dome, spire, roof & heraldry with crisp standing-seam ribs
-        float seamWave = sin(v_worldPos.x * 0.42 + v_worldPos.z * 0.42);
-        float seam = 0.91 + 0.09 * pow(max(0.0, seamWave * 0.5 + 0.5), 2.2);
-        baseCol = u_polCol * seam;
-        specAmt = 0.54;
+        // Lustrous Cathedral Domes & Roofs with crisp standing-seam ribs & golden crest sheen
+        float seamWave = sin(v_worldPos.x * 0.44 + v_worldPos.z * 0.44);
+        float seam = 0.90 + 0.10 * pow(max(0.0, seamWave * 0.5 + 0.5), 2.2);
+        vec3 crestTint = mix(u_polCol, vec3(0.98, 0.86, 0.52), smoothstep(1.3, 2.5, v_partY) * 0.22);
+        baseCol = crestTint * seam;
+        specAmt = 0.62;
       } else {
-        // Staggered cut-stone ashlar limestone courses with subtle mortar joints & per-block variation
+        // Warm Luminous Sacred Travertine / Ivory Temple Marble with subtle veining & upward sun warmth
         float courseY = v_partY * 22.0;
         float rowIdx = floor(courseY);
         float mortarY = smoothstep(0.04, 0.14, fract(courseY));
         float blockX = (v_worldPos.x + v_worldPos.z) * 0.12 + mod(rowIdx, 2.0) * 0.5;
         float mortarX = smoothstep(0.03, 0.11, fract(blockX));
-        float blockTint = 0.94 + 0.06 * sin(rowIdx * 3.7 + floor(blockX) * 5.3);
-        float ashlar = (0.88 + 0.12 * mortarY * mortarX) * blockTint;
-        baseCol = mix(vec3(0.79, 0.82, 0.86), u_polCol, 0.17) * ashlar;
-        specAmt = 0.26;
+        float vein = 0.96 + 0.04 * sin(v_worldPos.x * 0.14 + v_worldPos.y * 0.22 + sin(v_worldPos.z * 0.11) * 2.0);
+        float blockTint = 0.95 + 0.05 * sin(rowIdx * 3.7 + floor(blockX) * 5.3);
+        float ashlar = (0.89 + 0.11 * mortarY * mortarX) * blockTint * vein;
+        vec3 marble = mix(vec3(0.90, 0.88, 0.84), u_polCol, 0.14);
+        marble = mix(marble, vec3(1.0, 0.96, 0.88), smoothstep(0.4, 2.5, v_partY) * 0.16);
+        baseCol = marble * ashlar;
+        specAmt = 0.30;
       }
 
-      vec3 col = baseCol * ao * (vec3(0.36, 0.38, 0.46) + vec3(1.06, 0.88, 0.68) * (0.66 * diff1) + vec3(0.62, 0.76, 1.0) * (0.26 * diff2));
-      col += vec3(1.0, 0.91, 0.74) * spec * specAmt;
-      col += mix(baseCol, vec3(1.0, 0.90, 0.76), 0.30) * fresnel * 0.26;
+      vec3 col = baseCol * ao * (vec3(0.38, 0.39, 0.46) + vec3(1.08, 0.90, 0.70) * (0.66 * diff1) + vec3(0.62, 0.76, 1.0) * (0.28 * diff2));
+      col += vec3(1.0, 0.92, 0.76) * spec * specAmt;
+      col += mix(baseCol, vec3(1.0, 0.92, 0.78), 0.34) * fresnel * 0.28;
       fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
     }
   `;
@@ -1526,458 +1534,571 @@
 
   function buildCityHallGeometry(styleIdx) {
     const mb = createMeshBuilder();
-    let topY = 2.18;
+    let topY = 2.42;
     let finialZ = 0.0;
 
     if (styleIdx === 0) {
-      // Aurelia Basin: Grand Imperial Capitol Rotunda
-      topY = 2.20;
-      addPrism(mb, 0, 0.0, 0.12, 0, 0.97, 0.92, 8, Math.PI / 8, 2.0);
-      addPrism(mb, 0, 0.12, 0.22, 0, 0.88, 0.84, 8, Math.PI / 8, 0.0);
-      addPrism(mb, 0, 0.22, 0.29, 0, 0.82, 0.80, 16, 0, 2.0);
+      // Aurelia Basin: Grand Imperial Capitol Rotunda (3-tier acropolis, 4 cardinal porticos, 16-column peristyle, scroll buttresses, oculi dome & tholos lantern)
+      topY = 2.42;
+      addPrism(mb, 0, 0.0, 0.11, 0, 1.04, 0.99, 16, Math.PI / 16, 2.0);
+      addPrism(mb, 0, 0.11, 0.22, 0, 0.94, 0.90, 16, Math.PI / 16, 0.0);
+      addPrism(mb, 0, 0.22, 0.31, 0, 0.85, 0.82, 16, 0, 2.0);
+      addPrism(mb, 0, 0.30, 0.33, 0, 0.83, 0.83, 16, 0, 5.0);
+
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2;
-        addStaircase(mb, Math.sin(a) * 0.86, 0.0, 0.28, Math.cos(a) * 0.86, 0.30, 0.20, 4, Math.sin(a), Math.cos(a));
-        // Diagonal courtyard balustrade spans & twin civic braziers framing each approach
-        const a1 = a + 0.22;
-        const a2 = a + Math.PI * 0.5 - 0.22;
-        addBalustrade(mb, Math.sin(a1) * 0.80, Math.cos(a1) * 0.80, Math.sin(a2) * 0.80, Math.cos(a2) * 0.80, 0.22, 5);
-        addCivicBrazier(mb, Math.sin(a + 0.24) * 0.88, 0.12, Math.cos(a + 0.24) * 0.88, 0.95);
-        addCivicBrazier(mb, Math.sin(a - 0.24) * 0.88, 0.12, Math.cos(a - 0.24) * 0.88, 0.95);
-      }
-      // Projecting front pedimented portico (+Z) with recessed Arched Portal, sunburst medallion & banners
-      addBox(mb, 0, 0.14, 0.72, 0.54, 0.28, 0.24, 0.0);
-      addBox(mb, 0, 0.58, 0.56, 0.44, 0.58, 0.16, 0.0);
-      addArchedPortal(mb, 0, 0.29, 0.65, 0.24, 0.48, 0.05, 0);
-      for (let k = 0; k < 4; k++) {
-        addColumn(mb, -0.21 + k * 0.14, 0.28, 0.88, 0.80, 0.036);
-      }
-      addBox(mb, 0, 0.91, 0.72, 0.54, 0.06, 0.28, 5.0);
-      addGableRoof(mb, 0, 0.94, 0.72, 0.56, 0.20, 0.30, true, 1.0);
-      addEllipsoid(mb, 0, 1.01, 0.86, 0.048, 0.048, 0.025, 6, 4, 5.0);
-      addBannerFlag(mb, -0.34, 0.28, 0.82, 0.56, 0);
-      addBannerFlag(mb, 0.34, 0.28, 0.82, 0.56, 0);
+        const sa = Math.sin(a), ca = Math.cos(a);
+        addStaircase(mb, sa * 0.90, 0.0, 0.31, ca * 0.90, 0.36, 0.26, 6, sa, ca);
+        const a1 = a + 0.23, a2 = a + Math.PI * 0.5 - 0.23;
+        addBalustrade(mb, Math.sin(a1) * 0.83, Math.cos(a1) * 0.83, Math.sin(a2) * 0.83, Math.cos(a2) * 0.83, 0.22, 6);
+        addCivicBrazier(mb, Math.sin(a + 0.26) * 0.90, 0.11, Math.cos(a + 0.26) * 0.90, 1.0);
+        addCivicBrazier(mb, Math.sin(a - 0.26) * 0.90, 0.11, Math.cos(a - 0.26) * 0.90, 1.0);
+        addBannerFlag(mb, Math.sin(a + 0.44) * 0.84, 0.22, Math.cos(a + 0.44) * 0.84, 0.60, a);
 
-      // Core rotunda + 12 full classical columns + 12 framed arched windows
-      addPrism(mb, 0, 0.29, 1.00, 0, 0.55, 0.55, 16, 0, 0.0);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        if (Math.abs(Math.sin(a) - 1) > 0.25 || Math.abs(Math.cos(a)) > 0.3) {
-          addColumn(mb, Math.cos(a) * 0.71, 0.29, 0.96, Math.sin(a) * 0.71, 0.040);
+        // 4 Cardinal Porticos (+Z hexastyle hero portico, +-X/-Z tetrastyle sanctuary porticos)
+        const isFront = i === 0;
+        const pW = isFront ? 0.58 : 0.44;
+        const pD = isFront ? 0.28 : 0.22;
+        const pDist = 0.68;
+        const px = sa * pDist, pz = ca * pDist;
+        addRotBox(mb, px, 0.60, pz, pW * 0.82, 0.56, 0.16, a, 0.0);
+        addArchedPortal(mb, sa * (pDist + 0.04), 0.31, ca * (pDist + 0.04), isFront ? 0.26 : 0.20, 0.50, 0.055, a);
+        const cols = isFront ? 6 : 4;
+        for (let k = 0; k < cols; k++) {
+          const lat = (k / (cols - 1) - 0.5) * (pW * 0.84);
+          const colR = pDist + pD * 0.48;
+          addColumn(mb, sa * colR + lat * ca, 0.31, 0.92, ca * colR - lat * sa, isFront ? 0.034 : 0.028);
         }
-        const wa = a + Math.PI / 12;
-        addFramedWindow(mb, Math.cos(wa) * 0.54, 0.64, Math.sin(wa) * 0.54, 0.12, 0.34, 0.05, Math.atan2(Math.cos(wa), Math.sin(wa)));
+        addRotBox(mb, sa * (pDist + 0.06), 0.95, ca * (pDist + 0.06), pW + 0.04, 0.06, pD + 0.06, a, 5.0);
+        // Sculpted golden gable pediment + radial acroteria urns
+        addRotBox(mb, sa * (pDist + 0.06), 1.04, ca * (pDist + 0.06), pW * 0.68, 0.12, pD, a, 1.0);
+        addRotBox(mb, sa * (pDist + 0.06), 1.13, ca * (pDist + 0.06), pW * 0.34, 0.08, pD * 0.86, a, 5.0);
+        addEllipsoid(mb, sa * (pDist + pD * 0.58), 1.04, ca * (pDist + pD * 0.58), 0.048, 0.048, 0.048, 6, 4, 5.0);
+        addPrism(mb, sa * (pDist + pD * 0.35), 1.16, 1.28, ca * (pDist + pD * 0.35), 0.036, 0.010, 6, 0, 5.0);
       }
-      // Gilded entablature, dentil cornice blocks, political frieze & rooftop balustrade parapet
-      addPrism(mb, 0, 0.95, 1.01, 0, 0.78, 0.78, 16, 0, 5.0);
-      addPrism(mb, 0, 1.01, 1.11, 0, 0.76, 0.73, 16, 0, 1.0);
+
+      // Core Rotunda + 16-column Peristyle + 16 tall glowing windows
+      addPrism(mb, 0, 0.31, 1.04, 0, 0.58, 0.58, 16, 0, 0.0);
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2;
-        addBox(mb, Math.cos(a) * 0.72, 1.14, Math.sin(a) * 0.72, 0.04, 0.06, 0.04, 0.0);
-        addBox(mb, Math.cos(a) * 0.74, 0.93, Math.sin(a) * 0.74, 0.032, 0.032, 0.032, 5.0);
+        if (i % 4 !== 0) {
+          addColumn(mb, Math.cos(a) * 0.74, 0.31, 1.00, Math.sin(a) * 0.74, 0.038);
+        }
+        const wa = a + Math.PI / 16;
+        addFramedWindow(mb, Math.cos(wa) * 0.56, 0.67, Math.sin(wa) * 0.56, 0.12, 0.38, 0.05, Math.atan2(Math.cos(wa), Math.sin(wa)));
       }
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-        addCivicBrazier(mb, Math.cos(a) * 0.70, 1.11, Math.sin(a) * 0.70, 0.80);
+      // Gilded entablature, dentil cornice, frieze & upper promenade parapet with obelisk-urns
+      addPrism(mb, 0, 0.99, 1.05, 0, 0.81, 0.81, 16, 0, 5.0);
+      addPrism(mb, 0, 1.05, 1.15, 0, 0.79, 0.76, 16, 0, 1.0);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const na = ((i + 1) / 16) * Math.PI * 2;
+        addBox(mb, Math.cos(a) * 0.77, 0.97, Math.sin(a) * 0.77, 0.034, 0.034, 0.034, 5.0);
+        addBalustrade(mb, Math.cos(a) * 0.75, Math.sin(a) * 0.75, Math.cos(na) * 0.75, Math.sin(na) * 0.75, 1.15, 2);
+        if (i % 2 === 0) {
+          addPrism(mb, Math.cos(a) * 0.74, 1.16, 1.32, Math.sin(a) * 0.74, 0.032, 0.010, 6, 0, 5.0);
+        } else {
+          addCivicBrazier(mb, Math.cos(a) * 0.72, 1.15, Math.sin(a) * 0.72, 0.72);
+        }
       }
-      // Upper clerestory drum + pilasters + windows
-      addPrism(mb, 0, 1.11, 1.44, 0, 0.53, 0.52, 16, 0, 0.0);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        const yaw = Math.atan2(Math.cos(a), Math.sin(a));
-        addRotBox(mb, Math.cos(a) * 0.53, 1.28, Math.sin(a) * 0.53, 0.045, 0.30, 0.045, yaw, 0.0);
-        const wa = a + Math.PI / 12;
-        addFramedWindow(mb, Math.cos(wa) * 0.51, 1.28, Math.sin(wa) * 0.51, 0.10, 0.18, 0.04, Math.atan2(Math.cos(wa), Math.sin(wa)));
+      // Elevated Clerestory Drum + 16 detached columns + 8 scroll buttresses
+      addPrism(mb, 0, 1.15, 1.58, 0, 0.55, 0.54, 16, 0, 0.0);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        addColumn(mb, ca * 0.60, 1.15, 1.54, sa * 0.60, 0.024);
+        const wa = a + Math.PI / 16;
+        addFramedWindow(mb, Math.cos(wa) * 0.53, 1.36, Math.sin(wa) * 0.53, 0.10, 0.24, 0.045, Math.atan2(Math.cos(wa), Math.sin(wa)));
+        if (i % 2 === 0) {
+          addIsoCapsule(mb, ca * 0.73, 1.16, sa * 0.73, ca * 0.58, 1.54, sa * 0.58, 0.030, 0.024, 5, 5.0);
+        }
       }
-      addPrism(mb, 0, 1.42, 1.48, 0, 0.56, 0.56, 16, 0, 5.0);
-      // 16-Ribbed Imperial Political Dome + Open 8-Pillar Illuminated Lantern
+      addPrism(mb, 0, 1.54, 1.60, 0, 0.62, 0.62, 16, 0, 5.0);
+      // Tall 16-Ribbed Imperial Dome + 8 Circular Oculi Dormers + Open Tholos Lantern
       addLathe(mb, [
-        [1.46, 0.56, 0.56],
-        [1.62, 0.53, 0.53],
-        [1.78, 0.42, 0.42],
-        [1.92, 0.25, 0.25],
-        [1.98, 0.15, 0.15],
-        [2.00, 0.0, 0.0]
+        [1.58, 0.58, 0.58],
+        [1.74, 0.55, 0.55],
+        [1.92, 0.43, 0.43],
+        [2.06, 0.27, 0.27],
+        [2.14, 0.16, 0.16],
+        [2.16, 0.0, 0.0]
       ], 16, 0, 0, 1.0);
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2;
         const ca = Math.cos(a), sa = Math.sin(a);
         const w = (i % 2 === 0) ? 0.038 : 0.022;
-        addIsoCapsule(mb, ca * 0.54, 1.48, sa * 0.54, ca * 0.43, 1.77, sa * 0.43, w, w * 0.85, 5, 5.0);
-        if (i % 2 === 0) {
-          addIsoCapsule(mb, ca * 0.43, 1.77, sa * 0.43, ca * 0.16, 1.98, sa * 0.16, w * 0.85, 0.018, 5, 5.0);
+        addIsoCapsule(mb, ca * 0.57, 1.60, sa * 0.57, ca * 0.44, 1.92, sa * 0.44, w, w * 0.85, 5, 5.0);
+        addIsoCapsule(mb, ca * 0.44, 1.92, sa * 0.44, ca * 0.17, 2.15, sa * 0.17, w * 0.85, 0.016, 5, 5.0);
+        if (i % 2 === 1) {
+          addEllipsoid(mb, ca * 0.52, 1.72, sa * 0.52, 0.055, 0.055, 0.055, 6, 4, 3.0);
         }
       }
-      addPrism(mb, 0, 1.97, 2.02, 0, 0.18, 0.18, 8, Math.PI / 8, 5.0);
-      addPrism(mb, 0, 2.02, 2.18, 0, 0.11, 0.11, 8, 0, 3.0);
+      addPrism(mb, 0, 2.14, 2.20, 0, 0.21, 0.21, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.20, 2.38, 0, 0.12, 0.11, 8, 0, 3.0);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
-        addBox(mb, Math.cos(a) * 0.15, 2.10, Math.sin(a) * 0.15, 0.028, 0.16, 0.028, 0.0);
+        addColumn(mb, Math.cos(a) * 0.18, 2.20, 2.38, Math.sin(a) * 0.18, 0.018);
       }
-      addPrism(mb, 0, 2.16, 2.20, 0, 0.19, 0.14, 8, Math.PI / 8, 5.0);
-      topY = 2.20;
+      addPrism(mb, 0, 2.37, 2.42, 0, 0.22, 0.16, 8, Math.PI / 8, 5.0);
+
     } else if (styleIdx === 1) {
-      // Cyan Spire: Art-Deco Skyscraper Civic Spire
-      topY = 2.66;
-      addPrism(mb, 0, 0.0, 0.12, 0, 0.94, 0.88, 8, Math.PI / 8, 2.0);
-      addBox(mb, 0, 0.38, 0, 1.46, 0.52, 0.68, 0.0);
-      addBox(mb, 0, 0.38, 0, 0.68, 0.52, 1.46, 0.0);
-      addBox(mb, 0, 0.65, 0, 1.50, 0.05, 0.72, 5.0);
-      addBox(mb, 0, 0.65, 0, 0.72, 0.05, 1.50, 5.0);
-      addBox(mb, 0, 0.70, 0, 1.44, 0.06, 0.66, 1.0);
-      addBox(mb, 0, 0.70, 0, 0.66, 0.06, 1.44, 1.0);
+      // Cyan Spire: Art-Deco Skyscraper Civic Spire (columned 4-way porticos, cathedral corner bastions, gilded halo ring & 16-rib spire)
+      topY = 2.74;
+      addPrism(mb, 0, 0.0, 0.12, 0, 1.00, 0.94, 8, Math.PI / 8, 2.0);
+      addPrism(mb, 0, 0.12, 0.20, 0, 0.90, 0.86, 8, Math.PI / 8, 0.0);
+      addBox(mb, 0, 0.44, 0, 1.50, 0.56, 0.70, 0.0);
+      addBox(mb, 0, 0.44, 0, 0.70, 0.56, 1.50, 0.0);
+      addBox(mb, 0, 0.73, 0, 1.56, 0.05, 0.76, 5.0);
+      addBox(mb, 0, 0.73, 0, 0.76, 0.05, 1.56, 5.0);
+      addBox(mb, 0, 0.78, 0, 1.48, 0.06, 0.68, 1.0);
+      addBox(mb, 0, 0.78, 0, 0.68, 0.06, 1.48, 1.0);
+
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2;
-        const sx = Math.sin(a), cz = Math.cos(a);
-        addStaircase(mb, sx * 0.83, 0.0, 0.24, cz * 0.83, 0.26, 0.18, 4, sx, cz);
-        addArchedPortal(mb, sx * 0.74, 0.16, cz * 0.74, 0.22, 0.44, 0.06, a);
+        const sa = Math.sin(a), ca = Math.cos(a);
+        const yaw = a;
+        addStaircase(mb, sa * 0.86, 0.0, 0.24, ca * 0.86, 0.32, 0.22, 5, sa, ca);
+        addArchedPortal(mb, sa * 0.75, 0.18, ca * 0.75, 0.24, 0.48, 0.06, yaw);
+        addColumn(mb, sa * 0.79 + 0.17 * ca, 0.18, 0.72, ca * 0.79 - 0.17 * sa, 0.028);
+        addColumn(mb, sa * 0.79 - 0.17 * ca, 0.18, 0.72, ca * 0.79 + 0.17 * sa, 0.028);
+        addFramedWindow(mb, sa * 0.58 + 0.355 * ca, 0.45, ca * 0.58 - 0.355 * sa, 0.14, 0.34, 0.045, yaw + Math.PI * 0.5);
+        addFramedWindow(mb, sa * 0.58 - 0.355 * ca, 0.45, ca * 0.58 + 0.355 * sa, 0.14, 0.34, 0.045, yaw - Math.PI * 0.5);
         const da = a + Math.PI / 4;
-        addCivicBrazier(mb, Math.sin(da) * 0.86, 0.12, Math.cos(da) * 0.86, 1.0);
+        addCivicBrazier(mb, Math.sin(da) * 0.88, 0.12, Math.cos(da) * 0.88, 1.05);
+        addBannerFlag(mb, sa * 0.78 + 0.28 * ca, 0.18, ca * 0.78 - 0.28 * sa, 0.62, yaw);
       }
-      // Corner setback wing bastions + rooftop corner pinnacles
+
+      // Four Corner Cathedral-Deco Bastion Towers with gilded vertical ribs & tall spirelets
       for (let sx = -1; sx <= 1; sx += 2) {
         for (let sz = -1; sz <= 1; sz += 2) {
-          addBox(mb, sx * 0.48, 0.46, sz * 0.48, 0.28, 0.70, 0.28, 0.0);
-          addBox(mb, sx * 0.48, 0.82, sz * 0.48, 0.31, 0.04, 0.31, 5.0);
-          addPrism(mb, sx * 0.48, 0.84, 1.04, sz * 0.48, 0.14, 0.03, 4, Math.PI / 4, 1.0);
+          addBox(mb, sx * 0.50, 0.50, sz * 0.50, 0.30, 0.76, 0.30, 0.0);
+          addBox(mb, sx * 0.50, 0.89, sz * 0.50, 0.34, 0.045, 0.34, 5.0);
+          addFramedWindow(mb, sx * 0.50, 0.54, sz * 0.655, 0.12, 0.38, 0.04, sz > 0 ? 0 : Math.PI);
+          addFramedWindow(mb, sx * 0.655, 0.54, sz * 0.50, 0.12, 0.38, 0.04, sx > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          addPrism(mb, sx * 0.50, 0.91, 1.22, sz * 0.50, 0.15, 0.02, 4, Math.PI / 4, 1.0);
+          addIsoCapsule(mb, sx * 0.60, 0.91, sz * 0.60, sx * 0.50, 1.22, sz * 0.50, 0.016, 0.010, 4, 5.0);
+          addCivicBrazier(mb, sx * 0.72, 0.78, 0, 0.72);
         }
       }
-      // Stage 1 Tower + 8 Fin-Buttresses + Vertical Gilded Deco Speed-Fins + Framed Lancet Windows
-      addPrism(mb, 0, 0.68, 1.30, 0, 0.49, 0.45, 8, Math.PI / 8, 0.0);
+
+      // Stage 1 Shaft: 8 fin-buttresses, vertical speed-fins & 8 double-height stained-glass lancets
+      addPrism(mb, 0, 0.74, 1.38, 0, 0.52, 0.47, 8, Math.PI / 8, 0.0);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
         const yaw = Math.atan2(Math.cos(a), Math.sin(a));
-        addRotBox(mb, Math.cos(a) * 0.48, 0.99, Math.sin(a) * 0.48, 0.06, 0.62, 0.09, yaw, 2.0);
-        addRotBox(mb, Math.cos(a) * 0.51, 0.99, Math.sin(a) * 0.51, 0.018, 0.64, 0.03, yaw, 5.0);
+        addRotBox(mb, Math.cos(a) * 0.51, 1.06, Math.sin(a) * 0.51, 0.065, 0.64, 0.10, yaw, 2.0);
+        addRotBox(mb, Math.cos(a) * 0.55, 1.06, Math.sin(a) * 0.55, 0.022, 0.68, 0.036, yaw, 5.0);
+        const wa = (i / 8) * Math.PI * 2;
+        addFramedWindow(mb, Math.cos(wa) * 0.47, 1.06, Math.sin(wa) * 0.47, 0.16, 0.48, 0.05, Math.atan2(Math.cos(wa), Math.sin(wa)));
       }
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2;
-        addFramedWindow(mb, Math.cos(a) * 0.45, 0.98, Math.sin(a) * 0.45, 0.16, 0.46, 0.05, Math.atan2(Math.cos(a), Math.sin(a)));
-      }
-      addPrism(mb, 0, 1.29, 1.35, 0, 0.52, 0.46, 8, Math.PI / 8, 5.0);
-      addPrism(mb, 0, 1.35, 1.41, 0, 0.47, 0.41, 8, Math.PI / 8, 1.0);
-      // Stage 2 Setback + Corner Pinnacles + Angled Flying Struts + Illuminated Clock Medallions
-      addPrism(mb, 0, 1.40, 1.88, 0, 0.35, 0.30, 8, Math.PI / 8, 0.0);
+      addPrism(mb, 0, 1.37, 1.43, 0, 0.56, 0.49, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 1.43, 1.49, 0, 0.50, 0.43, 8, Math.PI / 8, 1.0);
+
+      // Stage 2 Belfry & Celestial Sunburst Clocks + Gilded Aureole Ring
+      addPrism(mb, 0, 1.48, 1.96, 0, 0.37, 0.31, 8, Math.PI / 8, 0.0);
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2;
         const yaw = Math.atan2(Math.cos(a), Math.sin(a));
-        addFramedWindow(mb, Math.cos(a) * 0.32, 1.62, Math.sin(a) * 0.32, 0.12, 0.34, 0.04, yaw);
+        addFramedWindow(mb, Math.cos(a) * 0.34, 1.69, Math.sin(a) * 0.34, 0.14, 0.36, 0.045, yaw);
         const sa = a + Math.PI / 4;
-        addIsoCapsule(mb, Math.cos(sa) * 0.45, 1.38, Math.sin(sa) * 0.45, Math.cos(sa) * 0.31, 1.72, Math.sin(sa) * 0.31, 0.032, 0.024, 5, 2.0);
-        addPrism(mb, Math.cos(sa) * 0.33, 1.86, 2.06, Math.sin(sa) * 0.33, 0.055, 0.01, 4, Math.PI / 4, 5.0);
-        // Illuminated civic clock medallions with bronze hands
-        addRotBox(mb, Math.cos(a) * 0.31, 1.86, Math.sin(a) * 0.31, 0.13, 0.13, 0.05, yaw, 5.0);
-        addRotBox(mb, Math.cos(a) * 0.32, 1.86, Math.sin(a) * 0.32, 0.085, 0.085, 0.055, yaw, 3.0);
-        addRotBox(mb, Math.cos(a) * 0.33, 1.86, Math.sin(a) * 0.33, 0.016, 0.075, 0.06, yaw, 2.0);
-        addRotBox(mb, Math.cos(a) * 0.33, 1.86, Math.sin(a) * 0.33, 0.065, 0.016, 0.06, yaw, 2.0);
+        addIsoCapsule(mb, Math.cos(sa) * 0.47, 1.46, Math.sin(sa) * 0.47, Math.cos(sa) * 0.33, 1.80, Math.sin(sa) * 0.33, 0.034, 0.024, 5, 5.0);
+        addPrism(mb, Math.cos(sa) * 0.35, 1.94, 2.16, Math.sin(sa) * 0.35, 0.058, 0.010, 4, Math.PI / 4, 5.0);
+        // Sunburst clock medallion
+        addRotBox(mb, Math.cos(a) * 0.33, 1.92, Math.sin(a) * 0.33, 0.15, 0.15, 0.05, yaw, 5.0);
+        addRotBox(mb, Math.cos(a) * 0.34, 1.92, Math.sin(a) * 0.34, 0.10, 0.10, 0.056, yaw, 3.0);
+        addRotBox(mb, Math.cos(a) * 0.35, 1.92, Math.sin(a) * 0.35, 0.016, 0.085, 0.062, yaw, 2.0);
+        addRotBox(mb, Math.cos(a) * 0.35, 1.92, Math.sin(a) * 0.35, 0.075, 0.016, 0.062, yaw, 2.0);
       }
-      addPrism(mb, 0, 1.88, 1.96, 0, 0.35, 0.27, 8, Math.PI / 8, 1.0);
-      // Stage 3 Crystal Crown Lantern + 8 Ribs & Fluted Spire
-      addPrism(mb, 0, 1.96, 2.22, 0, 0.21, 0.18, 8, Math.PI / 8, 3.0);
+      addPrism(mb, 0, 1.96, 2.04, 0, 0.38, 0.29, 8, Math.PI / 8, 5.0);
+      // Floating gilded belfry halo ring
+      for (let i = 0; i < 12; i++) {
+        const a0 = (i / 12) * Math.PI * 2, a1 = ((i + 1) / 12) * Math.PI * 2;
+        addIsoCapsule(mb, Math.cos(a0) * 0.42, 2.04, Math.sin(a0) * 0.42, Math.cos(a1) * 0.42, 2.04, Math.sin(a1) * 0.42, 0.016, 0.016, 4, 5.0);
+      }
+
+      // Stage 3 Crystal Crown Lantern & 16-Ribbed Fluted Spire
+      addPrism(mb, 0, 2.04, 2.34, 0, 0.23, 0.19, 8, Math.PI / 8, 3.0);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-        const yaw = Math.atan2(Math.cos(a), Math.sin(a));
-        addRotBox(mb, Math.cos(a) * 0.20, 2.09, Math.sin(a) * 0.20, 0.032, 0.26, 0.032, yaw, 2.0);
-        addIsoCapsule(mb, Math.cos(a) * 0.19, 2.26, Math.sin(a) * 0.19, Math.cos(a) * 0.09, 2.64, Math.sin(a) * 0.09, 0.016, 0.012, 4, 5.0);
+        addColumn(mb, Math.cos(a) * 0.22, 2.04, 2.34, Math.sin(a) * 0.22, 0.020);
+        addIsoCapsule(mb, Math.cos(a) * 0.21, 2.38, Math.sin(a) * 0.21, Math.cos(a) * 0.09, 2.74, Math.sin(a) * 0.09, 0.018, 0.012, 4, 5.0);
       }
-      addPrism(mb, 0, 2.22, 2.27, 0, 0.23, 0.20, 8, Math.PI / 8, 5.0);
-      addPrism(mb, 0, 2.27, 2.66, 0, 0.19, 0.10, 8, Math.PI / 8, 1.0);
+      addPrism(mb, 0, 2.32, 2.38, 0, 0.26, 0.22, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.38, 2.74, 0, 0.20, 0.10, 8, Math.PI / 8, 1.0);
+
     } else if (styleIdx === 2) {
-      // Verdant Reach: Imperial Botanical Ziggurat & Concave Pagoda Sanctuary
-      topY = 2.26;
-      addBox(mb, 0, 0.10, 0, 1.34, 0.20, 1.34, 2.0);
-      addBox(mb, 0, 0.21, 0, 1.36, 0.03, 1.36, 5.0);
-      addBox(mb, 0, 0.32, 0, 1.12, 0.20, 1.12, 0.0);
-      addBox(mb, 0, 0.52, 0, 0.90, 0.20, 0.90, 0.0);
-      addBox(mb, 0, 0.63, 0, 0.93, 0.03, 0.93, 5.0);
+      // Verdant Reach: Imperial Botanical Ziggurat & Concave Pagoda Sanctuary (triple curved pagoda roofs, hanging wind-bells, gilded parasol spire)
+      topY = 2.52;
+      addBox(mb, 0, 0.10, 0, 1.44, 0.20, 1.44, 2.0);
+      addBox(mb, 0, 0.21, 0, 1.48, 0.03, 1.48, 5.0);
+      addBox(mb, 0, 0.33, 0, 1.20, 0.22, 1.20, 0.0);
+      addBox(mb, 0, 0.54, 0, 0.96, 0.20, 0.96, 0.0);
+      addBox(mb, 0, 0.65, 0, 1.00, 0.035, 1.00, 5.0);
+
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2;
         const sx = Math.sin(a), cz = Math.cos(a);
-        addStaircase(mb, sx * 0.76, 0.0, 0.34, cz * 0.76, 0.28, 0.22, 4, sx, cz);
-        // Ceremonial torii approach gates framing the 4 stairways
+        addStaircase(mb, sx * 0.80, 0.0, 0.34, cz * 0.80, 0.32, 0.24, 5, sx, cz);
+        // Ornate double-beam ceremonial torii gates with hanging lantern orbs
         for (let s = -1; s <= 1; s += 2) {
-          addColumn(mb, sx * 0.68 + cz * s * 0.16, 0.22, 0.56, cz * 0.68 - sx * s * 0.16, 0.022);
+          addColumn(mb, sx * 0.72 + cz * s * 0.18, 0.22, 0.62, cz * 0.72 - sx * s * 0.18, 0.025);
         }
-        addRotBox(mb, sx * 0.68, 0.54, cz * 0.68, 0.42, 0.04, 0.06, a, 1.0);
-        addRotBox(mb, sx * 0.68, 0.57, cz * 0.68, 0.46, 0.024, 0.075, a, 5.0);
+        addRotBox(mb, sx * 0.72, 0.52, cz * 0.72, 0.42, 0.03, 0.05, a, 5.0);
+        addRotBox(mb, sx * 0.72, 0.59, cz * 0.72, 0.48, 0.045, 0.065, a, 1.0);
+        addRotBox(mb, sx * 0.72, 0.63, cz * 0.72, 0.52, 0.026, 0.08, a, 5.0);
+        addEllipsoid(mb, sx * 0.72, 0.46, cz * 0.72, 0.034, 0.044, 0.034, 6, 4, 3.0);
+        addBannerFlag(mb, sx * 0.68 + cz * 0.34, 0.22, cz * 0.68 - sx * 0.34, 0.54, a);
       }
-      // Mid-terrace perimeter balustrades & corner garden lanterns
       for (let s = -1; s <= 1; s += 2) {
-        addBalustrade(mb, -0.44, s * 0.45, 0.44, s * 0.45, 0.64, 7);
-        addBalustrade(mb, s * 0.45, -0.44, s * 0.45, 0.44, 0.64, 7);
+        addBalustrade(mb, -0.58, s * 0.59, 0.58, s * 0.59, 0.44, 7);
+        addBalustrade(mb, s * 0.59, -0.58, s * 0.59, 0.58, 0.44, 7);
+        addBalustrade(mb, -0.47, s * 0.48, 0.47, s * 0.48, 0.66, 7);
+        addBalustrade(mb, s * 0.48, -0.47, s * 0.48, 0.47, 0.66, 7);
       }
       for (let sx = -1; sx <= 1; sx += 2) {
         for (let sz = -1; sz <= 1; sz += 2) {
-          addCivicBrazier(mb, sx * 0.58, 0.22, sz * 0.58, 1.05);
-          addCivicBrazier(mb, sx * 0.45, 0.64, sz * 0.45, 0.80);
+          addCivicBrazier(mb, sx * 0.63, 0.22, sz * 0.63, 1.05);
+          addCivicBrazier(mb, sx * 0.48, 0.66, sz * 0.48, 0.82);
         }
       }
-      // Open 12-Column Gallery around Luminous Botanical Atrium + Eave Bracket Beams
-      addBox(mb, 0, 0.88, 0, 0.54, 0.48, 0.54, 3.0);
+
+      // Tier 1 Sacred Colonnaded Hall (16 columns + 4 portals + sweeping Pagoda Roof #1)
+      addBox(mb, 0, 0.90, 0, 0.60, 0.48, 0.60, 3.0);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        addArchedPortal(mb, Math.sin(a) * 0.31, 0.66, Math.cos(a) * 0.31, 0.22, 0.38, 0.05, a);
+      }
       for (let b = -1; b <= 1; b += 2) {
-        addBox(mb, 0, 0.88, b * 0.28, 0.56, 0.035, 0.03, 2.0);
-        addBox(mb, b * 0.28, 0.88, 0, 0.03, 0.035, 0.56, 2.0);
-        addBox(mb, 0, 1.08, b * 0.44, 0.90, 0.045, 0.05, 5.0);
-        addBox(mb, b * 0.44, 1.08, 0, 0.05, 0.045, 0.90, 5.0);
+        addBox(mb, 0, 0.90, b * 0.31, 0.62, 0.036, 0.032, 2.0);
+        addBox(mb, b * 0.31, 0.90, 0, 0.032, 0.036, 0.62, 2.0);
+        addBox(mb, 0, 1.11, b * 0.46, 0.96, 0.05, 0.055, 5.0);
+        addBox(mb, b * 0.46, 1.11, 0, 0.055, 0.05, 0.96, 5.0);
       }
-      for (let k = -1; k <= 1; k++) {
-        addColumn(mb, k * 0.36, 0.64, 1.12, 0.40, 0.034);
-        addColumn(mb, k * 0.36, 0.64, 1.12, -0.40, 0.034);
-        if (k === 0) {
-          addColumn(mb, -0.40, 0.64, 1.12, 0, 0.034);
-          addColumn(mb, 0.40, 0.64, 1.12, 0, 0.034);
-        }
-      }
-      // Sweeping flared concave lower Pagoda Roof + Corner Dragon-Ridge Curves & Gilded Bells
-      addLathe(mb, [
-        [1.10, 0.94, 0.94],
-        [1.18, 0.72, 0.72],
-        [1.30, 0.54, 0.54],
-        [1.46, 0.40, 0.40]
-      ], 4, 0, 0, 1.0);
-      addBox(mb, 0, 1.10, 0, 1.32, 0.04, 1.32, 5.0);
-      for (let sx = -1; sx <= 1; sx += 2) {
-        for (let sz = -1; sz <= 1; sz += 2) {
-          addIsoCapsule(mb, sx * 0.28, 1.46, sz * 0.28, sx * 0.66, 1.12, sz * 0.66, 0.028, 0.034, 5, 5.0);
-          addIsoCapsule(mb, sx * 0.66, 1.12, sz * 0.66, sx * 0.73, 1.18, sz * 0.73, 0.030, 0.015, 4, 5.0);
-          addPrism(mb, sx * 0.66, 1.02, 1.10, sz * 0.66, 0.036, 0.015, 6, 0, 5.0);
-        }
-      }
-      // Upper Conservatory + Gilded Greenhouse Mullion Ribs & Sweeping Crown Roof
-      addBox(mb, 0, 1.66, 0, 0.46, 0.40, 0.46, 3.0);
-      for (let sx = -1; sx <= 1; sx += 2) {
-        for (let sz = -1; sz <= 1; sz += 2) {
-          addBox(mb, sx * 0.24, 1.66, sz * 0.24, 0.06, 0.42, 0.06, 2.0);
-          addIsoCapsule(mb, sx * 0.10, 2.24, sz * 0.10, sx * 0.47, 1.86, sz * 0.47, 0.022, 0.026, 4, 5.0);
-        }
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        addColumn(mb, Math.cos(a) * 0.43, 0.66, 1.14, Math.sin(a) * 0.43, 0.030);
       }
       addLathe(mb, [
-        [1.84, 0.66, 0.66],
-        [1.94, 0.48, 0.48],
-        [2.08, 0.30, 0.30],
-        [2.24, 0.14, 0.14]
+        [1.12, 1.02, 1.02],
+        [1.21, 0.78, 0.78],
+        [1.33, 0.58, 0.58],
+        [1.48, 0.44, 0.44]
       ], 4, 0, 0, 1.0);
-      addPrism(mb, 0, 2.22, 2.26, 0, 0.16, 0.14, 8, Math.PI / 8, 5.0);
+      addBox(mb, 0, 1.12, 0, 1.44, 0.045, 1.44, 5.0);
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addIsoCapsule(mb, sx * 0.31, 1.48, sz * 0.31, sx * 0.72, 1.14, sz * 0.72, 0.030, 0.036, 5, 5.0);
+          addIsoCapsule(mb, sx * 0.72, 1.14, sz * 0.72, sx * 0.80, 1.22, sz * 0.80, 0.032, 0.015, 4, 5.0);
+          addPrism(mb, sx * 0.72, 1.03, 1.12, sz * 0.72, 0.038, 0.015, 6, 0, 5.0);
+          addPrism(mb, sx * 0.56, 1.05, 1.12, sz * 0.56, 0.026, 0.012, 6, 0, 5.0);
+        }
+      }
+
+      // Tier 2 Elevated Sanctuary Veranda + Sweeping Pagoda Roof #2
+      addBox(mb, 0, 1.66, 0, 0.50, 0.40, 0.50, 3.0);
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI / 8 + (i / 8) * Math.PI * 2;
+        addColumn(mb, Math.cos(a) * 0.34, 1.48, 1.86, Math.sin(a) * 0.34, 0.024);
+      }
+      for (let i = 0; i < 4; i++) {
+        const yaw = (i / 4) * Math.PI * 2;
+        addFramedWindow(mb, Math.sin(yaw) * 0.255, 1.66, Math.cos(yaw) * 0.255, 0.24, 0.26, 0.04, yaw);
+      }
+      addLathe(mb, [
+        [1.84, 0.74, 0.74],
+        [1.95, 0.54, 0.54],
+        [2.07, 0.36, 0.36],
+        [2.18, 0.26, 0.26]
+      ], 4, 0, 0, 1.0);
+      addBox(mb, 0, 1.84, 0, 1.04, 0.04, 1.04, 5.0);
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addIsoCapsule(mb, sx * 0.18, 2.18, sz * 0.18, sx * 0.52, 1.86, sz * 0.52, 0.024, 0.028, 4, 5.0);
+          addIsoCapsule(mb, sx * 0.52, 1.86, sz * 0.52, sx * 0.58, 1.92, sz * 0.58, 0.024, 0.012, 4, 5.0);
+          addPrism(mb, sx * 0.51, 1.78, 1.85, sz * 0.51, 0.028, 0.012, 6, 0, 5.0);
+        }
+      }
+
+      // Tier 3 Celestial Crown Pagoda + 3 Stacked Gilded Parasol Rings
+      addPrism(mb, 0, 2.18, 2.36, 0, 0.18, 0.16, 8, Math.PI / 8, 3.0);
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI / 8 + (i / 8) * Math.PI * 2;
+        addColumn(mb, Math.cos(a) * 0.22, 2.18, 2.36, Math.sin(a) * 0.22, 0.018);
+      }
+      addLathe(mb, [
+        [2.35, 0.38, 0.38],
+        [2.41, 0.26, 0.26],
+        [2.46, 0.16, 0.16]
+      ], 8, 0, 0, 1.0);
+      addPrism(mb, 0, 2.46, 2.49, 0, 0.20, 0.18, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.49, 2.52, 0, 0.15, 0.13, 8, Math.PI / 8, 5.0);
+
     } else if (styleIdx === 3) {
-      // Lumen Oasis: Twin-Spire Gothic Courtyard Citadel
-      topY = 2.42;
-      addBox(mb, 0, 0.08, 0, 1.56, 0.16, 1.14, 2.0);
-      addBox(mb, 0, 0.17, 0, 1.58, 0.03, 1.16, 5.0);
-      addStaircase(mb, 0, 0.0, 0.20, 0.64, 0.36, 0.20, 4, 0, 1);
-      addArchedPortal(mb, 0, 0.18, 0.44, 0.26, 0.44, 0.07, 0);
-      // Forecourt corner watch-turrets, merlons, courtyard balustrades & 4 civic flagpoles
+      // Lumen Oasis: Twin-Spire Gothic Courtyard Citadel (triple west portals, 12-spoke cathedral rose windows, 8 flying buttresses, twin 8-pinnacle spires & flèche)
+      topY = 2.64;
+      finialZ = -0.18;
+      addBox(mb, 0, 0.08, 0, 1.62, 0.16, 1.20, 2.0);
+      addBox(mb, 0, 0.17, 0, 1.66, 0.03, 1.24, 5.0);
+      addStaircase(mb, 0, 0.0, 0.20, 0.68, 0.44, 0.24, 5, 0, 1);
+
+      // Triple-Portal West Facade (+Z) & Corner Watch-Turrets
+      addArchedPortal(mb, 0, 0.18, 0.45, 0.28, 0.50, 0.07, 0);
+      addArchedPortal(mb, -0.32, 0.18, 0.44, 0.16, 0.36, 0.06, 0);
+      addArchedPortal(mb, 0.32, 0.18, 0.44, 0.16, 0.36, 0.06, 0);
       for (let side = -1; side <= 1; side += 2) {
-        addBox(mb, side * 0.46, 0.26, 0.42, 0.56, 0.18, 0.08, 0.0);
-        addPrism(mb, side * 0.72, 0.17, 0.54, 0.46, 0.11, 0.10, 8, 0, 0.0);
-        addPrism(mb, side * 0.72, 0.54, 0.74, 0.46, 0.12, 0.015, 8, 0, 1.0);
-        addCivicBrazier(mb, side * 0.26, 0.18, 0.58, 0.90);
-        addBannerFlag(mb, side * 0.34, 0.18, 0.49, 0.58, 0);
-        addBannerFlag(mb, side * 0.72, 0.18, -0.48, 0.58, Math.PI);
+        addColumn(mb, side * 0.19, 0.18, 0.72, 0.48, 0.028);
+        addBox(mb, side * 0.48, 0.27, 0.43, 0.58, 0.18, 0.09, 0.0);
+        addPrism(mb, side * 0.74, 0.17, 0.60, 0.48, 0.12, 0.11, 8, 0, 0.0);
+        addPrism(mb, side * 0.74, 0.60, 0.84, 0.48, 0.13, 0.015, 8, 0, 5.0);
+        addCivicBrazier(mb, side * 0.30, 0.18, 0.64, 0.95);
+        addBannerFlag(mb, side * 0.38, 0.18, 0.54, 0.62, 0);
+        addBannerFlag(mb, side * 0.74, 0.18, -0.50, 0.62, Math.PI);
       }
-      // Central Vaulted Assembly Hall + Double-Tier Flying Buttresses + Roof Dormers + Gilded Ridge
-      addBox(mb, 0, 0.56, 0, 0.80, 0.78, 0.86, 0.0);
-      addGableRoof(mb, 0, 0.95, 0, 0.88, 0.40, 0.92, true, 1.0);
-      addBox(mb, 0, 1.36, 0, 0.04, 0.06, 0.90, 5.0);
-      for (let zOff = -0.26; zOff <= 0.27; zOff += 0.26) {
+
+      // Soaring Vaulted Nave + Roof Dormers + 8 Pairs of Flying Buttresses
+      addBox(mb, 0, 0.62, 0, 0.84, 0.88, 0.90, 0.0);
+      addGableRoof(mb, 0, 1.04, 0, 0.92, 0.44, 0.96, true, 1.0);
+      addBox(mb, 0, 1.49, 0, 0.05, 0.07, 0.94, 5.0);
+      for (let zOff = -0.30; zOff <= 0.31; zOff += 0.20) {
         for (let side = -1; side <= 1; side += 2) {
-          addFlyingButtress(mb, side * 0.62, 0.72, zOff, side * 0.39, 0.94, zOff, 0.044);
-          addFramedWindow(mb, side * 0.40, 0.58, zOff + 0.13, 0.12, 0.30, 0.04, side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
-          // Pitched Gothic roof dormer windows
-          addBox(mb, side * 0.24, 1.08, zOff, 0.10, 0.14, 0.10, 2.0);
-          addBox(mb, side * 0.29, 1.08, zOff, 0.03, 0.10, 0.06, 3.0);
+          addFlyingButtress(mb, side * 0.68, 0.82, zOff, side * 0.42, 1.04, zOff, 0.044);
+          addFramedWindow(mb, side * 0.425, 0.62, zOff + 0.08, 0.12, 0.38, 0.045, side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          addBox(mb, side * 0.25, 1.18, zOff, 0.11, 0.15, 0.11, 2.0);
+          addBox(mb, side * 0.30, 1.18, zOff, 0.03, 0.11, 0.065, 3.0);
         }
       }
-      // Ornate Rose Windows (+Z and -Z) + Rear Portal
-      addArchedPortal(mb, 0, 0.18, -0.44, 0.24, 0.42, 0.06, Math.PI);
+
+      // 12-Spoke Cathedral Rose Windows (+Z and -Z) + Rear Portal
+      addArchedPortal(mb, 0, 0.18, -0.46, 0.26, 0.46, 0.06, Math.PI);
       for (let end = -1; end <= 1; end += 2) {
-        const zFace = end * 0.44;
-        addRotBox(mb, 0, 0.78, zFace, 0.24, 0.24, 0.05, Math.PI / 4, 5.0);
-        addBox(mb, 0, 0.78, zFace + end * 0.01, 0.18, 0.18, 0.06, 3.0);
-        addBox(mb, 0, 0.78, zFace + end * 0.02, 0.025, 0.18, 0.07, 2.0);
-        addBox(mb, 0, 0.78, zFace + end * 0.02, 0.18, 0.025, 0.07, 2.0);
+        const zFace = end * 0.46;
+        addEllipsoid(mb, 0, 0.86, zFace, 0.17, 0.17, 0.04, 12, 6, 3.0);
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          const na = ((k + 1) / 12) * Math.PI * 2;
+          addIsoCapsule(mb, 0, 0.86, zFace + end * 0.022, Math.cos(a) * 0.17, 0.86 + Math.sin(a) * 0.17, zFace + end * 0.022, 0.011, 0.011, 4, 5.0);
+          addIsoCapsule(mb, Math.cos(a) * 0.18, 0.86 + Math.sin(a) * 0.18, zFace + end * 0.022, Math.cos(na) * 0.18, 0.86 + Math.sin(na) * 0.18, zFace + end * 0.022, 0.016, 0.016, 4, 5.0);
+        }
       }
-      // Twin Flanking Gothic Bell Towers with Clocks, Corner Pinnacles & Ribbed Spires
+
+      // Twin Soaring Gothic Bell Towers with 8 Golden Pinnacles & Tall Ribbed Spires
       for (let side = -1; side <= 1; side += 2) {
-        const tx = side * 0.58;
-        addBox(mb, tx, 0.90, 0.10, 0.34, 1.48, 0.34, 0.0);
-        addBox(mb, tx, 0.24, 0.10, 0.39, 0.16, 0.39, 2.0);
-        addBox(mb, tx, 1.12, 0.10, 0.37, 0.04, 0.37, 5.0);
-        addFramedWindow(mb, tx, 1.38, 0.27, 0.14, 0.32, 0.05, 0);
-        addFramedWindow(mb, tx, 1.38, -0.07, 0.14, 0.32, 0.05, Math.PI);
-        addFramedWindow(mb, tx + side * 0.17, 1.38, 0.10, 0.14, 0.32, 0.05, side * Math.PI * 0.5);
-        // Gilded clock dial on tower front
-        addBox(mb, tx, 1.00, 0.275, 0.12, 0.12, 0.03, 5.0);
-        addBox(mb, tx, 1.00, 0.285, 0.08, 0.08, 0.03, 3.0);
-        addBox(mb, tx, 1.65, 0.10, 0.38, 0.045, 0.38, 5.0);
-        addPrism(mb, tx, 1.66, 2.18, 0.10, 0.26, 0.02, 4, Math.PI / 4, 1.0);
+        const tx = side * 0.60;
+        addBox(mb, tx, 0.96, 0.10, 0.36, 1.56, 0.36, 0.0);
+        addBox(mb, tx, 0.26, 0.10, 0.41, 0.18, 0.41, 2.0);
+        addBox(mb, tx, 1.18, 0.10, 0.40, 0.045, 0.40, 5.0);
+        addFramedWindow(mb, tx, 1.44, 0.285, 0.16, 0.36, 0.05, 0);
+        addFramedWindow(mb, tx, 1.44, -0.085, 0.16, 0.36, 0.05, Math.PI);
+        addFramedWindow(mb, tx + side * 0.185, 1.44, 0.10, 0.16, 0.36, 0.05, side * Math.PI * 0.5);
+        addBox(mb, tx, 1.04, 0.29, 0.14, 0.14, 0.035, 5.0);
+        addBox(mb, tx, 1.04, 0.30, 0.095, 0.095, 0.035, 3.0);
+        addBox(mb, tx, 1.74, 0.10, 0.42, 0.05, 0.42, 5.0);
+        addPrism(mb, tx, 1.76, 2.38, 0.10, 0.27, 0.02, 4, Math.PI / 4, 1.0);
         for (let px = -1; px <= 1; px += 2) {
           for (let pz = -1; pz <= 1; pz += 2) {
-            addPrism(mb, tx + px * 0.15, 1.66, 1.84, 0.10 + pz * 0.15, 0.045, 0.01, 4, Math.PI / 4, 5.0);
-            addIsoCapsule(mb, tx + px * 0.14, 1.67, 0.10 + pz * 0.14, tx, 2.18, 0.10, 0.014, 0.010, 4, 5.0);
+            addPrism(mb, tx + px * 0.17, 1.76, 1.98, 0.10 + pz * 0.17, 0.05, 0.01, 4, Math.PI / 4, 5.0);
+            addIsoCapsule(mb, tx + px * 0.16, 1.76, 0.10 + pz * 0.16, tx, 2.38, 0.10, 0.015, 0.010, 4, 5.0);
           }
         }
-        // Skybridge walkways connecting towers to central turret
-        addIsoCapsule(mb, tx, 1.42, 0.05, side * 0.18, 1.56, -0.18, 0.028, 0.028, 5, 2.0);
+        addIsoCapsule(mb, tx, 1.50, 0.05, side * 0.20, 1.66, -0.18, 0.030, 0.030, 5, 5.0);
       }
-      // Elevated Central Crossing Turret behind main gable
-      finialZ = -0.18;
-      addPrism(mb, 0, 1.24, 1.84, -0.18, 0.24, 0.21, 8, Math.PI / 8, 0.0);
-      addPrism(mb, 0, 1.84, 2.10, -0.18, 0.20, 0.20, 8, Math.PI / 8, 3.0);
+
+      // Elevated Central Crossing Octagon & Flèche Spire (z = -0.18)
+      addPrism(mb, 0, 1.32, 1.96, -0.18, 0.26, 0.23, 8, Math.PI / 8, 0.0);
+      addPrism(mb, 0, 1.96, 2.26, -0.18, 0.22, 0.22, 8, Math.PI / 8, 3.0);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
-        addBox(mb, Math.cos(a) * 0.21, 1.97, -0.18 + Math.sin(a) * 0.21, 0.03, 0.26, 0.03, 2.0);
+        addColumn(mb, Math.cos(a) * 0.24, 1.96, 2.26, -0.18 + Math.sin(a) * 0.24, 0.020);
+        addIsoCapsule(mb, Math.cos(a) * 0.25, 2.30, -0.18 + Math.sin(a) * 0.25, Math.cos(a) * 0.10, 2.64, -0.18 + Math.sin(a) * 0.10, 0.016, 0.011, 4, 5.0);
       }
-      addPrism(mb, 0, 2.09, 2.14, -0.18, 0.24, 0.24, 8, Math.PI / 8, 5.0);
-      addPrism(mb, 0, 2.14, 2.42, -0.18, 0.23, 0.10, 8, Math.PI / 8, 1.0);
-    } else if (styleIdx === 4) {
-      // Vesper Crossing: Grand Domed Basilica & Four Minarets
-      topY = 2.34;
-      addBox(mb, 0, 0.08, 0, 1.52, 0.16, 1.24, 2.0);
-      addBox(mb, 0, 0.17, 0, 1.54, 0.03, 1.26, 5.0);
-      addStaircase(mb, 0, 0.0, 0.22, 0.68, 0.44, 0.22, 4, 0, 1);
-      // Marble courtyard balustrades & sacred plaza braziers
-      addBalustrade(mb, -0.72, 0.58, -0.26, 0.58, 0.17, 5);
-      addBalustrade(mb, 0.26, 0.58, 0.72, 0.58, 0.17, 5);
-      for (let side = -1; side <= 1; side += 2) {
-        addCivicBrazier(mb, side * 0.30, 0.17, 0.66, 0.92);
-        addCivicBrazier(mb, side * 0.72, 0.17, -0.58, 0.92);
-      }
-      // Forecourt Octagonal Sacred Fountain Pavilion ahead of central porch
-      addPrism(mb, 0, 0.17, 0.26, 0.84, 0.13, 0.13, 8, Math.PI / 8, 2.0);
-      addEllipsoid(mb, 0, 0.29, 0.84, 0.06, 0.035, 0.06, 8, 4, 3.0);
-      addPrism(mb, 0, 0.26, 0.35, 0.84, 0.03, 0.015, 8, 0, 5.0);
+      addPrism(mb, 0, 2.25, 2.30, -0.18, 0.27, 0.26, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.30, 2.64, -0.18, 0.24, 0.10, 8, Math.PI / 8, 1.0);
 
-      // Vaulted Basilica Nave & Side Arcades + Flanking Half-Dome Apses
-      addBox(mb, 0, 0.48, 0, 1.06, 0.62, 0.96, 0.0);
-      addGableRoof(mb, 0, 0.79, 0, 1.12, 0.22, 1.00, false, 1.0);
+    } else if (styleIdx === 4) {
+      // Vesper Crossing: Grand Domed Basilica & Four Minarets (6-column domed narthex, cascading semi-domes, 16-window drum, jewel lantern, 4 triple-balcony minarets)
+      topY = 2.52;
+      addBox(mb, 0, 0.09, 0, 1.58, 0.18, 1.30, 2.0);
+      addBox(mb, 0, 0.19, 0, 1.62, 0.035, 1.34, 5.0);
+      addStaircase(mb, 0, 0.0, 0.22, 0.72, 0.48, 0.24, 5, 0, 1);
+      addBalustrade(mb, -0.76, 0.62, -0.28, 0.62, 0.19, 6);
+      addBalustrade(mb, 0.28, 0.62, 0.76, 0.62, 0.19, 6);
       for (let side = -1; side <= 1; side += 2) {
-        addPrism(mb, side * 0.56, 0.18, 0.54, 0, 0.30, 0.28, 10, 0, 0.0);
+        addCivicBrazier(mb, side * 0.34, 0.19, 0.70, 0.98);
+        addCivicBrazier(mb, side * 0.76, 0.19, -0.60, 0.98);
+        addBannerFlag(mb, side * 0.46, 0.19, 0.64, 0.58, 0);
+      }
+      // Forecourt 6-Column Sacred Fountain Pavilion with gilded dome
+      addPrism(mb, 0, 0.19, 0.26, 0.88, 0.15, 0.15, 6, 0, 2.0);
+      addEllipsoid(mb, 0, 0.28, 0.88, 0.08, 0.035, 0.08, 8, 4, 3.0);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        addColumn(mb, Math.cos(a) * 0.12, 0.26, 0.44, 0.88 + Math.sin(a) * 0.12, 0.014);
+      }
+      addPrism(mb, 0, 0.44, 0.51, 0.88, 0.15, 0.02, 6, 0, 5.0);
+
+      // Vaulted Basilica Nave & 4 Cascading Half-Dome Apses
+      addBox(mb, 0, 0.52, 0, 1.08, 0.66, 0.98, 0.0);
+      addGableRoof(mb, 0, 0.85, 0, 1.14, 0.22, 1.02, false, 1.0);
+      for (let side = -1; side <= 1; side += 2) {
+        addPrism(mb, side * 0.58, 0.19, 0.60, 0, 0.32, 0.30, 12, 0, 0.0);
         addLathe(mb, [
-          [0.54, 0.30, 0.30],
-          [0.68, 0.24, 0.24],
-          [0.78, 0.10, 0.10],
-          [0.80, 0.0, 0.0]
-        ], 10, side * 0.56, 0, 1.0);
-        addFramedWindow(mb, side * 0.56 + side * 0.28, 0.38, 0, 0.12, 0.24, 0.05, side * Math.PI * 0.5);
+          [0.60, 0.32, 0.32],
+          [0.75, 0.25, 0.25],
+          [0.86, 0.11, 0.11],
+          [0.89, 0.0, 0.0]
+        ], 12, side * 0.58, 0, 1.0);
+        addFramedWindow(mb, side * 0.87, 0.42, 0, 0.13, 0.28, 0.05, side * Math.PI * 0.5);
+        addFramedWindow(mb, side * 0.62, 0.42, 0.28, 0.11, 0.24, 0.045, 0.3 * side);
       }
-      // Triple-Arched Entrance Narthex (+Z) & Rear Portal (-Z)
-      for (let k = 0; k < 4; k++) {
-        addColumn(mb, -0.30 + k * 0.20, 0.18, 0.66, 0.56, 0.034);
+
+      // 6-Column Entrance Narthex (+Z) crowned by 3 miniature gilded porch domes
+      for (let k = 0; k < 6; k++) {
+        addColumn(mb, -0.35 + k * 0.14, 0.19, 0.72, 0.58, 0.032);
       }
-      addBox(mb, 0, 0.68, 0.53, 0.70, 0.05, 0.14, 5.0);
-      addArchedPortal(mb, 0, 0.18, 0.48, 0.20, 0.42, 0.05, 0);
-      for (let p = -1; p <= 1; p += 2) {
-        addFramedWindow(mb, p * 0.21, 0.40, 0.49, 0.13, 0.30, 0.045, 0);
+      addBox(mb, 0, 0.74, 0.55, 0.78, 0.05, 0.16, 5.0);
+      for (let d = -1; d <= 1; d++) {
+        addLathe(mb, [
+          [0.76, d === 0 ? 0.15 : 0.11, d === 0 ? 0.15 : 0.11],
+          [0.84, d === 0 ? 0.11 : 0.08, d === 0 ? 0.11 : 0.08],
+          [0.89, 0.0, 0.0]
+        ], 10, d * 0.24, 0.55, 5.0);
       }
-      addArchedPortal(mb, 0, 0.18, -0.48, 0.20, 0.40, 0.05, Math.PI);
-      // 12-Sided Sanctuary Drum + Alternating Pilasters & Windows + 16-Ribbed Bulbous Dome
-      addPrism(mb, 0, 0.90, 1.38, 0, 0.45, 0.44, 12, 0, 0.0);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        addRotBox(mb, Math.cos(a) * 0.45, 1.14, Math.sin(a) * 0.45, 0.042, 0.46, 0.042, Math.atan2(Math.cos(a), Math.sin(a)), 0.0);
-        const wa = a + Math.PI / 12;
-        addFramedWindow(mb, Math.cos(wa) * 0.43, 1.14, Math.sin(wa) * 0.43, 0.10, 0.26, 0.045, Math.atan2(Math.cos(wa), Math.sin(wa)));
+      addArchedPortal(mb, 0, 0.19, 0.50, 0.22, 0.46, 0.055, 0);
+      addFramedWindow(mb, -0.24, 0.44, 0.50, 0.13, 0.32, 0.045, 0);
+      addFramedWindow(mb, 0.24, 0.44, 0.50, 0.13, 0.32, 0.045, 0);
+      addArchedPortal(mb, 0, 0.19, -0.50, 0.22, 0.44, 0.055, Math.PI);
+
+      // 16-Window Sanctuary Drum + Detached Pilasters + Majestic 16-Ribbed Bulbous Grand Dome + Glowing Jewel Lantern
+      addPrism(mb, 0, 0.94, 1.48, 0, 0.48, 0.46, 16, 0, 0.0);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        addColumn(mb, Math.cos(a) * 0.50, 0.94, 1.46, Math.sin(a) * 0.50, 0.022);
+        const wa = a + Math.PI / 16;
+        addFramedWindow(mb, Math.cos(wa) * 0.46, 1.22, Math.sin(wa) * 0.46, 0.095, 0.28, 0.045, Math.atan2(Math.cos(wa), Math.sin(wa)));
       }
-      addPrism(mb, 0, 1.36, 1.42, 0, 0.48, 0.48, 12, 0, 5.0);
+      addPrism(mb, 0, 1.45, 1.52, 0, 0.52, 0.52, 16, 0, 5.0);
       addLathe(mb, [
-        [1.40, 0.46, 0.46],
-        [1.58, 0.51, 0.51],
-        [1.80, 0.41, 0.41],
-        [1.98, 0.22, 0.22],
-        [2.08, 0.12, 0.12],
-        [2.10, 0.0, 0.0]
+        [1.50, 0.49, 0.49],
+        [1.70, 0.54, 0.54],
+        [1.94, 0.43, 0.43],
+        [2.12, 0.23, 0.23],
+        [2.21, 0.13, 0.13],
+        [2.24, 0.0, 0.0]
       ], 16, 0, 0, 1.0);
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2;
         const ca = Math.cos(a), sa = Math.sin(a);
-        addIsoCapsule(mb, ca * 0.50, 1.56, sa * 0.50, ca * 0.41, 1.80, sa * 0.41, 0.026, 0.022, 4, 5.0);
-        if (i % 2 === 0) {
-          addIsoCapsule(mb, ca * 0.41, 1.80, sa * 0.41, ca * 0.14, 2.07, sa * 0.14, 0.022, 0.016, 4, 5.0);
-        }
+        addIsoCapsule(mb, ca * 0.53, 1.68, sa * 0.53, ca * 0.43, 1.94, sa * 0.43, 0.026, 0.022, 4, 5.0);
+        addIsoCapsule(mb, ca * 0.43, 1.94, sa * 0.43, ca * 0.14, 2.21, sa * 0.14, 0.022, 0.015, 4, 5.0);
       }
-      addPrism(mb, 0, 2.06, 2.34, 0, 0.15, 0.11, 8, 0, 3.0);
-      addPrism(mb, 0, 2.30, 2.34, 0, 0.17, 0.14, 8, 0, 5.0);
-      // Four Flanking Hexagonal Minarets with Double Cantilevered Gilded Balconies (Sherefe) on Tall Pair
-      const mCoords = [
-        [-0.62, -0.44, 1.68, 2.12, true],
-        [0.62, -0.44, 1.68, 2.12, true],
-        [-0.62, 0.44, 1.38, 1.76, false],
-        [0.62, 0.44, 1.38, 1.76, false]
-      ];
-      for (let m = 0; m < mCoords.length; m++) {
-        const [mx, mz, yShaft, yCap, dbl] = mCoords[m];
-        addPrism(mb, mx, 0.18, yShaft, mz, 0.14, 0.11, 6, 0, 0.0);
-        if (dbl) {
-          addPrism(mb, mx, yShaft - 0.54, yShaft - 0.48, mz, 0.165, 0.165, 6, 0, 5.0);
-        }
-        addPrism(mb, mx, yShaft - 0.14, yShaft - 0.08, mz, 0.17, 0.17, 6, 0, 5.0);
-        addPrism(mb, mx, yShaft, yShaft + 0.16, mz, 0.12, 0.12, 6, 0, 3.0);
-        addPrism(mb, mx, yShaft + 0.16, yCap, mz, 0.13, 0.015, 6, 0, 1.0);
-      }
-    } else {
-      // Helios Harbor: Grand Maritime Forum & Pharos Lighthouse
-      topY = 2.58;
-      finialZ = -0.26;
-      addBox(mb, 0, 0.08, 0, 1.54, 0.16, 1.20, 2.0);
-      addBox(mb, 0, 0.17, 0, 1.56, 0.03, 1.22, 5.0);
-      // 5-Step Ceremonial Harbor Staircase + Balustrades + 4 Illuminated Beacon Bollards + Maritime Flags
-      addStaircase(mb, 0, 0.0, 0.22, 0.66, 0.50, 0.22, 5, 0, 1);
-      addBalustrade(mb, -0.74, 0.57, -0.29, 0.57, 0.17, 5);
-      addBalustrade(mb, 0.29, 0.57, 0.74, 0.57, 0.17, 5);
-      for (let side = -1; side <= 1; side += 2) {
-        addCivicBrazier(mb, side * 0.34, 0.16, 0.72, 1.05);
-        addCivicBrazier(mb, side * 0.74, 0.16, -0.56, 0.90);
-        addBannerFlag(mb, side * 0.44, 0.17, 0.62, 0.60, 0);
-      }
-      // Flanking Forum Wings with Windows & Political Hipped Roofs
-      for (let side = -1; side <= 1; side += 2) {
-        addBox(mb, side * 0.52, 0.38, 0.16, 0.42, 0.44, 0.56, 0.0);
-        addFramedWindow(mb, side * 0.52, 0.40, 0.45, 0.16, 0.24, 0.045, 0);
-        addFramedWindow(mb, side * 0.73, 0.40, 0.16, 0.18, 0.24, 0.045, side * Math.PI * 0.5);
-        addPrism(mb, side * 0.52, 0.60, 0.80, 0.16, 0.38, 0.10, 4, Math.PI / 4, 1.0);
-      }
-      // 6-Column Hexastyle Pedimented Front Council Hall + Arched Portal + Gilded Acroteria
-      addBox(mb, 0, 0.48, 0.24, 0.76, 0.64, 0.54, 0.0);
-      addArchedPortal(mb, 0, 0.18, 0.51, 0.26, 0.48, 0.06, 0);
-      for (let k = 0; k < 6; k++) {
-        addColumn(mb, -0.35 + k * 0.14, 0.18, 0.80, 0.56, 0.032);
-      }
-      addBox(mb, 0, 0.83, 0.40, 0.86, 0.05, 0.42, 5.0);
-      addGableRoof(mb, 0, 0.86, 0.38, 0.90, 0.26, 0.48, true, 1.0);
-      addEllipsoid(mb, 0, 0.95, 0.62, 0.045, 0.045, 0.024, 6, 4, 5.0);
-      addCivicBrazier(mb, 0, 1.10, 0.58, 0.58);
-      // Towering 3-Tier Rear Pharos Lighthouse + Corner Sentry Turrets
-      const lz = -0.26;
-      addBox(mb, 0, 0.56, lz, 0.72, 0.80, 0.66, 0.0);
-      addBox(mb, 0, 0.98, lz, 0.78, 0.05, 0.72, 5.0);
-      addBox(mb, 0, 1.03, lz, 0.74, 0.06, 0.68, 1.0);
-      addArchedPortal(mb, 0, 0.18, lz - 0.33, 0.22, 0.40, 0.05, Math.PI);
-      for (let sx = -1; sx <= 1; sx += 2) {
-        for (let sz = -1; sz <= 1; sz += 2) {
-          addPrism(mb, sx * 0.33, 1.02, 1.24, lz + sz * 0.30, 0.065, 0.012, 4, Math.PI / 4, 5.0);
-        }
-      }
-      // Tapered 8-Sided Mid Shaft + Heraldry Bands + Viewing Balcony + Gilded Gallery
-      addPrism(mb, 0, 1.06, 1.88, lz, 0.34, 0.25, 8, Math.PI / 8, 0.0);
-      addPrism(mb, 0, 1.38, 1.48, lz, 0.33, 0.31, 8, Math.PI / 8, 1.0);
-      addPrism(mb, 0, 1.66, 1.72, lz, 0.30, 0.30, 8, Math.PI / 8, 5.0);
-      addPrism(mb, 0, 1.84, 1.92, lz, 0.34, 0.34, 8, Math.PI / 8, 2.0);
-      addPrism(mb, 0, 1.92, 1.97, lz, 0.36, 0.36, 8, Math.PI / 8, 5.0);
-      // Fresnel Beacon Lantern Gallery + Prism Fins + 8 Pillars + 8-Ribbed Dome Cap
-      addPrism(mb, 0, 1.97, 2.34, lz, 0.24, 0.23, 8, 0, 3.0);
+      addPrism(mb, 0, 2.20, 2.48, 0, 0.16, 0.12, 8, 0, 3.0);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
-        const ca = Math.cos(a), sa = Math.sin(a);
-        addBox(mb, ca * 0.26, 2.15, lz + sa * 0.26, 0.036, 0.36, 0.036, 2.0);
-        addBox(mb, ca * 0.33, 2.00, lz + sa * 0.33, 0.03, 0.08, 0.03, 5.0);
-        addIsoCapsule(mb, ca * 0.27, 2.39, lz + sa * 0.27, ca * 0.11, 2.57, lz + sa * 0.11, 0.016, 0.012, 4, 5.0);
+        addColumn(mb, Math.cos(a) * 0.17, 2.20, 2.48, Math.sin(a) * 0.17, 0.016);
       }
-      addPrism(mb, 0, 2.34, 2.39, lz, 0.29, 0.27, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 2.46, 2.52, 0, 0.19, 0.15, 8, 0, 5.0);
+
+      // Four Sculpted 8-Sided Minarets with Multi-Tier Cantilevered Gilded Balconies & Glowing Galleries
+      const mCoords = [
+        [-0.64, -0.46, 1.84, 2.36, 3],
+        [0.64, -0.46, 1.84, 2.36, 3],
+        [-0.64, 0.46, 1.50, 1.96, 2],
+        [0.64, 0.46, 1.50, 1.96, 2]
+      ];
+      for (let m = 0; m < mCoords.length; m++) {
+        const [mx, mz, yShaft, yCap, balCount] = mCoords[m];
+        addBox(mb, mx, 0.30, mz, 0.28, 0.24, 0.28, 2.0);
+        addPrism(mb, mx, 0.42, yShaft, mz, 0.145, 0.11, 8, Math.PI / 8, 0.0);
+        for (let b = 0; b < balCount; b++) {
+          const by = yShaft - 0.12 - b * 0.36;
+          addPrism(mb, mx, by, by + 0.06, mz, 0.175, 0.175, 8, Math.PI / 8, 5.0);
+        }
+        addPrism(mb, mx, yShaft, yShaft + 0.20, mz, 0.125, 0.125, 8, Math.PI / 8, 3.0);
+        addPrism(mb, mx, yShaft + 0.20, yCap, mz, 0.135, 0.012, 8, Math.PI / 8, 5.0);
+      }
+
+    } else {
+      // Helios Harbor: Grand Maritime Forum & Pharos Lighthouse (hexastyle temple portico, colonnaded wings, 4-turret stone bastion, Fresnel lens ring cage)
+      topY = 2.72;
+      finialZ = -0.26;
+      addBox(mb, 0, 0.09, 0, 1.62, 0.18, 1.26, 2.0);
+      addBox(mb, 0, 0.19, 0, 1.66, 0.035, 1.30, 5.0);
+      addStaircase(mb, 0, 0.0, 0.22, 0.70, 0.56, 0.24, 6, 0, 1);
+      addBalustrade(mb, -0.78, 0.60, -0.32, 0.60, 0.19, 6);
+      addBalustrade(mb, 0.32, 0.60, 0.78, 0.60, 0.19, 6);
+      for (let side = -1; side <= 1; side += 2) {
+        addCivicBrazier(mb, side * 0.36, 0.19, 0.76, 1.05);
+        addCivicBrazier(mb, side * 0.76, 0.19, -0.58, 0.95);
+        addBannerFlag(mb, side * 0.46, 0.19, 0.66, 0.64, 0);
+      }
+
+      // Colonnaded Side Harbor Wings with Hipped Gilded Roofs
+      for (let side = -1; side <= 1; side += 2) {
+        addBox(mb, side * 0.56, 0.42, 0.18, 0.44, 0.48, 0.60, 0.0);
+        addFramedWindow(mb, side * 0.56, 0.44, 0.49, 0.18, 0.28, 0.045, 0);
+        addFramedWindow(mb, side * 0.785, 0.44, 0.18, 0.20, 0.28, 0.045, side * Math.PI * 0.5);
+        addColumn(mb, side * 0.78, 0.19, 0.66, 0.46, 0.024);
+        addColumn(mb, side * 0.78, 0.19, 0.66, -0.10, 0.024);
+        addPrism(mb, side * 0.56, 0.66, 0.90, 0.18, 0.40, 0.10, 4, Math.PI / 4, 1.0);
+        addPrism(mb, side * 0.56, 0.88, 0.96, 0.18, 0.11, 0.02, 4, Math.PI / 4, 5.0);
+      }
+
+      // 6-Column Hexastyle Classical Temple Forum (+Z front)
+      addBox(mb, 0, 0.50, 0.26, 0.80, 0.66, 0.58, 0.0);
+      addArchedPortal(mb, 0, 0.19, 0.55, 0.28, 0.50, 0.06, 0);
+      for (let k = 0; k < 6; k++) {
+        addColumn(mb, -0.375 + k * 0.15, 0.19, 0.84, 0.60, 0.032);
+      }
+      addBox(mb, 0, 0.87, 0.42, 0.90, 0.055, 0.44, 5.0);
+      addGableRoof(mb, 0, 0.90, 0.40, 0.94, 0.28, 0.50, true, 1.0);
+      addEllipsoid(mb, 0, 1.01, 0.65, 0.055, 0.055, 0.028, 8, 5, 5.0);
+      addPrism(mb, 0, 1.18, 1.32, 0.62, 0.04, 0.01, 6, 0, 5.0);
+
+      // Towering 3-Tier Alexandrian Pharos Lighthouse (z = -0.26)
+      const lz = -0.26;
+      addBox(mb, 0, 0.62, lz, 0.78, 0.88, 0.72, 0.0);
+      addBox(mb, 0, 1.08, lz, 0.84, 0.055, 0.78, 5.0);
+      addBox(mb, 0, 1.14, lz, 0.80, 0.06, 0.74, 1.0);
+      addArchedPortal(mb, 0, 0.19, lz - 0.36, 0.24, 0.46, 0.055, Math.PI);
+      addFramedWindow(mb, -0.395, 0.68, lz, 0.18, 0.34, 0.045, -Math.PI * 0.5);
+      addFramedWindow(mb, 0.395, 0.68, lz, 0.18, 0.34, 0.045, Math.PI * 0.5);
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          addPrism(mb, sx * 0.36, 1.14, 1.42, lz + sz * 0.33, 0.075, 0.012, 4, Math.PI / 4, 5.0);
+        }
+      }
+
+      // Tier 2 Octagonal Fluted Gallery Shaft with 8 columns, 8 lancets & balustrade viewing balcony
+      addPrism(mb, 0, 1.17, 2.00, lz, 0.36, 0.27, 8, Math.PI / 8, 0.0);
+      addPrism(mb, 0, 1.46, 1.56, lz, 0.35, 0.33, 8, Math.PI / 8, 1.0);
+      addPrism(mb, 0, 1.74, 1.80, lz, 0.32, 0.32, 8, Math.PI / 8, 5.0);
+      addPrism(mb, 0, 1.94, 2.02, lz, 0.38, 0.38, 8, Math.PI / 8, 2.0);
+      addPrism(mb, 0, 2.02, 2.07, lz, 0.40, 0.40, 8, Math.PI / 8, 5.0);
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI / 8 + (i / 8) * Math.PI * 2;
+        const na = Math.PI / 8 + ((i + 1) / 8) * Math.PI * 2;
+        addColumn(mb, Math.cos(a) * 0.34, 1.17, 1.94, lz + Math.sin(a) * 0.34, 0.022);
+        const wa = (i / 8) * Math.PI * 2;
+        addFramedWindow(mb, Math.cos(wa) * 0.29, 1.64, lz + Math.sin(wa) * 0.29, 0.11, 0.28, 0.04, Math.atan2(Math.cos(wa), Math.sin(wa)));
+        addBalustrade(mb, Math.cos(a) * 0.38, lz + Math.sin(a) * 0.38, Math.cos(na) * 0.38, lz + Math.sin(na) * 0.38, 2.07, 2);
+      }
+
+      // Tier 3 Radiant Fresnel Celestial Lantern + Tilted Astronomical Rings + 8-Ribbed Dome Cap
+      addPrism(mb, 0, 2.07, 2.48, lz, 0.25, 0.23, 8, 0, 3.0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const na = ((i + 1) / 8) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        addColumn(mb, ca * 0.28, 2.07, 2.48, lz + sa * 0.28, 0.022);
+        addIsoCapsule(mb, ca * 0.31, 2.28, lz + sa * 0.31, Math.cos(na) * 0.31, 2.28, lz + Math.sin(na) * 0.31, 0.015, 0.015, 4, 5.0);
+        addIsoCapsule(mb, ca * 0.29, 2.52, lz + sa * 0.29, ca * 0.12, 2.71, lz + sa * 0.12, 0.018, 0.012, 4, 5.0);
+      }
+      addPrism(mb, 0, 2.47, 2.52, lz, 0.32, 0.30, 8, Math.PI / 8, 5.0);
       addLathe(mb, [
-        [2.38, 0.27, 0.27],
-        [2.48, 0.22, 0.22],
-        [2.56, 0.12, 0.12],
-        [2.58, 0.0, 0.0]
+        [2.51, 0.29, 0.29],
+        [2.61, 0.23, 0.23],
+        [2.69, 0.13, 0.13],
+        [2.72, 0.0, 0.0]
       ], 12, 0, lz, 1.0);
     }
 
@@ -1989,84 +2110,83 @@
 
   function buildFaithFinialGeometry(iconKey) {
     const mb = createMeshBuilder();
-    // Base collar pedestal shared by all finials
-    addPrism(mb, 0, 0.0, 0.28, 0, 0.34, 0.19, 8, Math.PI / 8, 2.0);
+    // Stepped 2-tier chalice pedestal shared by all 5 sacred crowns
+    addPrism(mb, 0, 0.0, 0.16, 0, 0.36, 0.26, 8, Math.PI / 8, 2.0);
+    addPrism(mb, 0, 0.16, 0.30, 0, 0.24, 0.18, 8, Math.PI / 8, 5.0);
 
     if (iconKey === "solari") {
-      // Sunburst orb + 8 radiating solar spikes
-      addEllipsoid(mb, 0, 0.90, 0, 0.34, 0.34, 0.34, 10, 7, 4.0);
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const rIn = 0.24;
-        const rOut = (i % 2 === 0) ? 0.92 : 0.72;
-        addIsoCapsule(
-          mb,
-          Math.cos(a) * rIn, 0.90 + Math.sin(a) * rIn, 0,
-          Math.cos(a) * rOut, 0.90 + Math.sin(a) * rOut, 0,
-          0.09, 0.025, 6, 4.0
-        );
+      // Radiant sun orb + gilded aureole halo ring + 12 alternating solar rays
+      addEllipsoid(mb, 0, 0.96, 0, 0.30, 0.30, 0.30, 12, 8, 4.0);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const na = ((i + 1) / 12) * Math.PI * 2;
+        const rIn = 0.22;
+        const rOut = (i % 2 === 0) ? 0.94 : 0.72;
+        addIsoCapsule(mb, Math.cos(a) * rIn, 0.96 + Math.sin(a) * rIn, 0, Math.cos(a) * rOut, 0.96 + Math.sin(a) * rOut, 0, 0.075, 0.020, 6, 4.0);
+        addIsoCapsule(mb, Math.cos(a) * 0.50, 0.96 + Math.sin(a) * 0.50, 0, Math.cos(na) * 0.50, 0.96 + Math.sin(na) * 0.50, 0, 0.032, 0.032, 4, 5.0);
       }
-      addPrism(mb, 0, 0.26, 0.60, 0, 0.14, 0.10, 8, 0, 2.0);
+      addPrism(mb, 0, 0.28, 0.68, 0, 0.13, 0.09, 8, 0, 5.0);
     } else if (iconKey === "aetheri") {
-      // Faceted 4-point star spire
-      addIsoCapsule(mb, 0, 0.24, 0, 0, 1.76, 0, 0.22, 0.03, 4, 4.0);
-      addIsoCapsule(mb, -0.78, 0.98, 0, 0.78, 0.98, 0, 0.04, 0.04, 4, 4.0);
+      // Faceted 4-point star spire + tilted diamond aureole + 4 diagonal starlight rays
+      addIsoCapsule(mb, 0, 0.26, 0, 0, 1.80, 0, 0.20, 0.025, 4, 4.0);
+      addIsoCapsule(mb, -0.80, 0.98, 0, 0.80, 0.98, 0, 0.042, 0.042, 4, 4.0);
       addPrism(mb, 0, 0.78, 0.98, 0, 0.36, 0.05, 4, 0, 4.0);
       addPrism(mb, 0, 0.98, 1.18, 0, 0.05, 0.36, 4, 0, 4.0);
-      addBox(mb, 0, 0.98, 0, 0.62, 0.22, 0.22, 4.0);
-      addBox(mb, 0, 0.98, 0, 0.22, 0.22, 0.42, 4.0);
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI / 4 + (i / 4) * Math.PI * 2;
+        addIsoCapsule(mb, 0, 0.98, 0, Math.cos(a) * 0.56, 0.98 + Math.sin(a) * 0.56, 0, 0.038, 0.014, 4, 5.0);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * Math.PI * 2, a1 = ((i + 1) / 8) * Math.PI * 2;
+        addIsoCapsule(mb, Math.cos(a0) * 0.58, 0.98, Math.sin(a0) * 0.58, Math.cos(a1) * 0.58, 0.98, Math.sin(a1) * 0.58, 0.030, 0.030, 4, 5.0);
+      }
     } else if (iconKey === "verdant") {
-      // Botanical tri-leaf sprout crown
-      addIsoCapsule(mb, 0, 0.26, 0, 0, 1.56, 0, 0.14, 0.04, 6, 4.0);
+      // 6-petal double-tier botanical lotus-and-sprout crown around luminous seed-orb
+      addIsoCapsule(mb, 0, 0.28, 0, 0, 1.62, 0, 0.13, 0.035, 6, 4.0);
+      addEllipsoid(mb, 0, 1.10, 0, 0.18, 0.24, 0.18, 8, 6, 4.0);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        addIsoCapsule(mb, Math.cos(a) * 0.10, 0.56, Math.sin(a) * 0.10, Math.cos(a) * 0.66, 1.06, Math.sin(a) * 0.66, 0.13, 0.032, 6, i % 2 === 0 ? 4.0 : 5.0);
+      }
       for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2;
-        addIsoCapsule(
-          mb,
-          Math.cos(a) * 0.10, 0.62, Math.sin(a) * 0.10,
-          Math.cos(a) * 0.66, 1.18, Math.sin(a) * 0.66,
-          0.16, 0.04, 6, 4.0
-        );
+        const a = Math.PI / 3 + (i / 3) * Math.PI * 2;
+        addIsoCapsule(mb, Math.cos(a) * 0.08, 0.86, Math.sin(a) * 0.08, Math.cos(a) * 0.44, 1.42, Math.sin(a) * 0.44, 0.10, 0.028, 6, 4.0);
       }
     } else if (iconKey === "vesper") {
-      // Sculpted 3D crescent moon arc
-      addPrism(mb, 0, 0.26, 0.44, 0, 0.12, 0.09, 8, 0, 2.0);
-      const segs = 7;
-      const startA = -Math.PI * 0.66;
-      const endA = Math.PI * 0.66;
+      // Sculpted 12-segment crescent moon cradling a gleaming 6-ray star jewel inside its arc
+      addPrism(mb, 0, 0.28, 0.46, 0, 0.12, 0.09, 8, 0, 5.0);
+      const segs = 12;
+      const startA = -Math.PI * 0.68;
+      const endA = Math.PI * 0.68;
       for (let i = 0; i < segs; i++) {
-        const t0 = i / segs;
-        const t1 = (i + 1) / segs;
+        const t0 = i / segs, t1 = (i + 1) / segs;
         const a0 = startA + (endA - startA) * t0;
         const a1 = startA + (endA - startA) * t1;
-        const w0 = Math.sin(t0 * Math.PI) * 0.17 + 0.035;
-        const w1 = Math.sin(t1 * Math.PI) * 0.17 + 0.035;
-        addIsoCapsule(
-          mb,
-          Math.sin(a0) * 0.56 - 0.12, 0.96 + Math.cos(a0) * -0.56, 0,
-          Math.sin(a1) * 0.56 - 0.12, 0.96 + Math.cos(a1) * -0.56, 0,
-          w0, w1, 6, 4.0
-        );
+        const w0 = Math.sin(t0 * Math.PI) * 0.17 + 0.032;
+        const w1 = Math.sin(t1 * Math.PI) * 0.17 + 0.032;
+        addIsoCapsule(mb, Math.sin(a0) * 0.58 - 0.12, 0.98 + Math.cos(a0) * -0.58, 0, Math.sin(a1) * 0.58 - 0.12, 0.98 + Math.cos(a1) * -0.58, 0, w0, w1, 6, 4.0);
+      }
+      // Star jewel cradled within crescent curve
+      addEllipsoid(mb, 0.26, 0.98, 0, 0.12, 0.12, 0.12, 8, 5, 5.0);
+      for (let k = 0; k < 6; k++) {
+        const ka = (k / 6) * Math.PI * 2;
+        addIsoCapsule(mb, 0.26, 0.98, 0, 0.26 + Math.cos(ka) * 0.25, 0.98 + Math.sin(ka) * 0.25, 0, 0.032, 0.010, 4, 4.0);
       }
     } else {
-      // Secular: Interlocking orbital astrolabe rings + central compass sphere
-      addPrism(mb, 0, 0.26, 0.42, 0, 0.12, 0.09, 8, 0, 2.0);
-      addEllipsoid(mb, 0, 0.96, 0, 0.22, 0.22, 0.22, 10, 6, 4.0);
-      const ringSegs = 10;
-      const rRing = 0.58;
-      for (let ringIdx = 0; ringIdx < 2; ringIdx++) {
-        const tilt = ringIdx === 0 ? 0.42 : -0.42;
+      // Celestial 3-ring armillary sphere orbiting radiant compass core
+      addPrism(mb, 0, 0.28, 0.46, 0, 0.12, 0.09, 8, 0, 5.0);
+      addEllipsoid(mb, 0, 0.98, 0, 0.22, 0.22, 0.22, 10, 6, 4.0);
+      const ringSegs = 12;
+      const rRing = 0.60;
+      for (let ringIdx = 0; ringIdx < 3; ringIdx++) {
+        const tilt = ringIdx === 0 ? 0.44 : ringIdx === 1 ? -0.44 : 1.57;
         const ct = Math.cos(tilt), st = Math.sin(tilt);
         for (let i = 0; i < ringSegs; i++) {
           const a0 = (i / ringSegs) * Math.PI * 2;
           const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
           const x0 = Math.cos(a0) * rRing, y0r = Math.sin(a0) * rRing;
           const x1 = Math.cos(a1) * rRing, y1r = Math.sin(a1) * rRing;
-          addIsoCapsule(
-            mb,
-            x0, 0.96 + y0r * ct, y0r * st,
-            x1, 0.96 + y1r * ct, y1r * st,
-            0.055, 0.055, 5, 4.0
-          );
+          addIsoCapsule(mb, x0, 0.98 + y0r * ct, y0r * st, x1, 0.98 + y1r * ct, y1r * st, 0.044, 0.044, 5, ringIdx === 2 ? 5.0 : 4.0);
         }
       }
     }
