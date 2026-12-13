@@ -223,6 +223,8 @@
     uniform float u_tanHalfFov;
     uniform float u_time;
     uniform float u_tension;
+    uniform float u_wasteland;
+    uniform float u_aiGlow;
 
     in vec2 v_ndc;
     out vec4 fragColor;
@@ -236,13 +238,23 @@
         u_camUp * (v_ndc.y * u_tanHalfFov)
       );
       vec3 sky = clamp(evalGoldenSky(ray, u_time, true), 0.0, 1.0);
+      float horizBand = exp(-abs(ray.y) * 8.5);
       float stormT = smoothstep(0.30, 0.95, u_tension) * 0.58;
       if (stormT > 0.001) {
-        float horizBand = exp(-abs(ray.y) * 8.5);
         vec3 stormZenith = vec3(0.055, 0.048, 0.095);
         vec3 stormEmber = vec3(0.76, 0.25, 0.16);
         vec3 stormTarget = mix(stormZenith, stormEmber, horizBand * 0.85 + 0.10);
         sky = mix(sky, stormTarget, stormT);
+      }
+      if (u_wasteland > 0.001) {
+        vec3 wasteZenith = vec3(0.24, 0.13, 0.08);
+        vec3 wasteHorizon = vec3(0.88, 0.44, 0.16);
+        vec3 wasteTarget = mix(wasteZenith, wasteHorizon, horizBand * 0.88 + 0.12);
+        sky = mix(sky, wasteTarget, clamp(u_wasteland, 0.0, 1.0) * 0.68);
+      }
+      if (u_aiGlow > 0.001) {
+        float band = exp(-pow(abs(ray.y - 0.18) * 6.0, 2.0));
+        sky += vec3(0.06, 0.34, 0.42) * band * clamp(u_aiGlow, 0.0, 1.0) * 0.65;
       }
       fragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
     }
@@ -2443,7 +2455,19 @@
         drama_war: 0,
         drama_crusade: 0,
         drama_revolution: 0,
-        drama_martial: 0
+        drama_martial: 0,
+        drama_democracy: 0,
+        drama_oligarchy: 0,
+        drama_dictatorship: 0,
+        drama_colonization: 0,
+        drama_ai: 0,
+        drama_capitalism: 0,
+        drama_socialism: 0,
+        drama_communism: 0,
+        drama_altruism: 0,
+        drama_techno: 0,
+        drama_madmax: 0,
+        drama_chaos: 0
       };
       this.ambientChatTotal = 0;
     }
@@ -2652,6 +2676,114 @@
             ["Meet after dusk near the lower ridge—stay off the main terrace.", "Copy that. Nobody wants to cross a state patrol alone."]
           ], "drama_martial");
           return { category: "drama_martial", text: picked.text, reply: picked.reply, accent: "#a855f7", icon: "🛡" };
+        }
+        if (theme === "drama_democracy") {
+          const picked = this._pickFreshPair([
+            ["Did you cast your ballot at the hall already?", "Yes! Every coalition's making a huge push this cycle."],
+            ["Wonder which bloc wins the plaza by sundown?", "Feels wide open—two coalitions are basically neck-and-neck."],
+            ["Love how power shifts smoothly when votes are tallied.", "Makes every single debate on this terrace matter."],
+            [`Turnout at ${city} looks stronger than last election!`, "Folks actually feel heard when the hall flips peacefully."]
+          ], "drama_democracy");
+          return { category: "drama_democracy", text: picked.text, reply: picked.reply, accent: "#38bdf8", icon: "✓" };
+        }
+        if (theme === "drama_oligarchy") {
+          const picked = this._pickFreshPair([
+            ["Another rent hike passed by the hilltop board!", "Only the top estates ever get a vote in that chamber."],
+            [`Notice the inner circle at ${city} dining behind velvet gates?`, "While lower-lane stalls carry half the district tax."],
+            ["Wealth buys longevity, health, and the council keys here.", "Keep working—maybe one day someone breaks their lock."],
+            ["Three richest families run every basin permit now.", "That's why folks are muttering down by the docks."]
+          ], "drama_oligarchy");
+          return { category: "drama_oligarchy", text: picked.text, reply: picked.reply, accent: "#eab308", icon: "♛" };
+        }
+        if (theme === "drama_dictatorship") {
+          const picked = this._pickFreshPair([
+            ["Lower your voice—the Supreme Capital expects obedience.", "Head down and keep moving; patrols are watching the steps."],
+            [`All tribute carts from ${city} rolled toward Aurelia tonight.`, "Every hill feeds the capital while our benches sit silent."],
+            ["Did they replace the third banner on the plaza already?", "Yes—only one party symbol flies over all six hills now."],
+            ["Saw two dissenters scattered near the fountain.", "Nobody dares gather without regime clearance anymore."]
+          ], "drama_dictatorship");
+          return { category: "drama_dictatorship", text: picked.text, reply: picked.reply, accent: "#a855f7", icon: "★" };
+        }
+        if (theme === "drama_colonization") {
+          const picked = this._pickFreshPair([
+            ["Imperial ships and caravans are heading straight up our ridge!", "They're taxing the outer hills to build gold on the metropole."],
+            [`Look at the new governor's banners going up over ${city}.`, "Next they'll try forcing everyone to drop local customs."],
+            ["Metropole coffers swell every single sunset!", "Frontier folks are organizing a pushback along the slope."],
+            ["Every shipment of grain leaves the valley for the high city.", "Won't stay quiet under imperial tariffs forever."]
+          ], "drama_colonization");
+          return { category: "drama_colonization", text: picked.text, reply: picked.reply, accent: "#eab308", icon: "⚑" };
+        }
+        if (theme === "drama_ai") {
+          const picked = this._pickFreshPair([
+            ["Did you get your AI route and health directive this morning?", "Yes! It cleared three fever pockets overnight—uncanny accuracy."],
+            [`Every council seat at ${city} runs on algorithmic arbitration now.`, "Zero gridlock, clean air, and no street brawls since launch."],
+            ["My Universal Compute Dividend landed right on schedule.", "Still feels wild letting a neutral core steer six whole cities."],
+            ["Are we citizens anymore, or optimized variables in peace?", "Honestly? Best night's sleep our block's had all decade."]
+          ], "drama_ai");
+          return { category: "drama_ai", text: picked.text, reply: picked.reply, accent: "#22d3ee", icon: "◈" };
+        }
+        if (theme === "drama_capitalism") {
+          const picked = this._pickFreshPair([
+            ["Every corner stall in town is booming with fresh credit!", "Work hard, reinvest fast, and climb right up that hill!"],
+            [`Did you see ${city}'s markets double trade volume this week?`, "Booming for founders—though rents up top aren't cheap."],
+            ["No caps, free trade, pure hustle from dawn till dusk.", "Survival of the sharpest ledger—let the market run!"],
+            ["Saved enough to back a caravan across the basin!", "That's the spirit—make your coin work while you sleep."]
+          ], "drama_capitalism");
+          return { category: "drama_capitalism", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "$" };
+        }
+        if (theme === "drama_socialism") {
+          const picked = this._pickFreshPair([
+            ["The new progressive clinic program opened on every hill!", "Already noticed even lower-lane elders looking healthier."],
+            ["Top bracket taxes funded the whole grain guarantee today.", "Quiet peace of mind knowing nobody drops through the floor."],
+            [`How's ${city} looking since the social safety dividend passed?`, "Wealth spread tightened fast and clinics aren't swamped anymore."],
+            ["Some merchants grumble at the top tax bracket.", "Fair tradeoff when the whole valley actually thrives together."]
+          ], "drama_socialism");
+          return { category: "drama_socialism", text: picked.text, reply: picked.reply, accent: "#fb7185", icon: "✚" };
+        }
+        if (theme === "drama_communism") {
+          const picked = this._pickFreshPair([
+            ["Every household holds the exact same ration share now.", "No mansions on the ridge—all surpluses pooled into the commons."],
+            ["Only one collective banner rises across all six plazas.", "Commissars are auditing anyone hoarding private coin."],
+            [`Notice how flat the wealth ledger looks in ${city}?`, "Uniform, orderly—though anyone whispering dissent stays quiet."],
+            ["From each lane to the collective pot!", "And steady rationing back to every block."]
+          ], "drama_communism");
+          return { category: "drama_communism", text: picked.text, reply: picked.reply, accent: "#ef4444", icon: "★" };
+        }
+        if (theme === "drama_altruism") {
+          const picked = this._pickFreshPair([
+            ["Left half my harvest credits with the folks down by the square.", "Saw them healing travelers near the fountain too—pure kindness."],
+            ["Nobody asks for repayment around here anymore!", "Funny how sharing freely lifts the entire city twice as fast."],
+            [`Everyone in ${city} feels like one big extended family tonight.`, "Look after the sick, gift what you can spare—simple."],
+            ["Need an extra hand or warm supper for the kids?", "You're too generous—our whole lane looks out for yours too."]
+          ], "drama_altruism");
+          return { category: "drama_altruism", text: picked.text, reply: picked.reply, accent: "#34d399", icon: "♥" };
+        }
+        if (theme === "drama_techno") {
+          const picked = this._pickFreshPair([
+            ["The Tech Barons automated every workshop and locked the ridge!", "And raised platform tolls on everyone working the valley below."],
+            ["Cyan cyber-sec patrols just swept past our market stalls.", "They own the network, the wealth, and every sensor on the hill."],
+            [`Rumor says gig workers down in ${city} are disconnecting tonight!`, "About time somebody disrupted the Lords on their gilded spires."],
+            ["Secular science up top, razor-thin wages down here.", "Hold fast—the uprising's gathering by the lower terrace."]
+          ], "drama_techno");
+          return { category: "drama_techno", text: picked.text, reply: picked.reply, accent: "#22d3ee", icon: "⚡" };
+        }
+        if (theme === "drama_madmax") {
+          const picked = this._pickFreshPair([
+            ["Water and grain only last inside the first oasis hill now!", "Raider warbands are tearing across the dust basins!"],
+            ["Keep running—Chrome Marauders just hit the ridge caravan!", "Loot every spare credit or starve out in the scrub!"],
+            [`The sky over ${city} looks choked in scorched amber dust.`, "Nobody steps outside without fighting for survival."],
+            ["Hold the oasis perimeter—don't let raiders breach the water!", "Every street's a battleground out beyond the terrace!"]
+          ], "drama_madmax");
+          return { category: "drama_madmax", text: picked.text, reply: picked.reply, accent: "#ea580c", icon: "☠" };
+        }
+        if (theme === "drama_chaos") {
+          const picked = this._pickFreshPair([
+            ["Every faction just declared war on every other group!", "Nobody trusts a single neighbor—total pandemonium!"],
+            ["Four mobs clashing at once across the valley!", "Grab the kids and get clear of the square right now!"],
+            [`All order in ${city} vanished in half a sunset!`, "Sparks, looting, banners tearing down—pure anarchy!"],
+            ["Wait—is there anyone NOT fighting right now?!", "Stay down! Every street's erupting at once!"]
+          ], "drama_chaos");
+          return { category: "drama_chaos", text: picked.text, reply: picked.reply, accent: "#ef4444", icon: "💥" };
         }
       }
 
@@ -3173,6 +3305,138 @@
             accent: "#a855f7",
             icon: "🛡"
           };
+        case "drama_democracy":
+          return {
+            text: this._pickFreshAmbient([
+              "Did you vote at the hall?",
+              "Close race this cycle!",
+              "Peaceful ballot count tonight.",
+              "New coalition takes the plaza!"
+            ], "r_democracy"),
+            accent: "#38bdf8",
+            icon: "✓"
+          };
+        case "drama_oligarchy":
+          return {
+            text: this._pickFreshAmbient([
+              "Upper estates hold all keys!",
+              "Rents raised on the valley again.",
+              "Three families steer everything.",
+              "Hard breaking into the inner circle."
+            ], "r_oligarchy"),
+            accent: "#eab308",
+            icon: "♛"
+          };
+        case "drama_dictatorship":
+          return {
+            text: this._pickFreshAmbient([
+              "Tribute rolls to the Capital.",
+              "Keep your voice low near patrols.",
+              "One regime banner on every hill.",
+              "No unauthorized gatherings!"
+            ], "r_dictatorship"),
+            accent: "#a855f7",
+            icon: "★"
+          };
+        case "drama_colonization":
+          return {
+            text: this._pickFreshAmbient([
+              "Imperial tribute leaves tonight.",
+              "Frontier hills pushing back!",
+              "Metropole banners on our square!",
+              "New tariffs squeezing the basin."
+            ], "r_colonization"),
+            accent: "#eab308",
+            icon: "⚑"
+          };
+        case "drama_ai":
+          return {
+            text: this._pickFreshAmbient([
+              "AI directive stabilized the plaza.",
+              "Clinics balanced automatically!",
+              "Compute dividend arrived on time.",
+              "Zero clashes under core routing."
+            ], "r_ai"),
+            accent: "#22d3ee",
+            icon: "◈"
+          };
+        case "drama_capitalism":
+          return {
+            text: this._pickFreshAmbient([
+              "Trade volume surging today!",
+              "Invest fast while margins soar!",
+              "Booming stalls across the hill!",
+              "Open markets, fierce hustle!"
+            ], "r_capitalism"),
+            accent: "#fbbf24",
+            icon: "$"
+          };
+        case "drama_socialism":
+          return {
+            text: this._pickFreshAmbient([
+              "Universal clinics keeping all well!",
+              "Progressive tax funded the square.",
+              "Gini's shrinking smoothly now.",
+              "Solid floor under every household."
+            ], "r_socialism"),
+            accent: "#fb7185",
+            icon: "✚"
+          };
+        case "drama_communism":
+          return {
+            text: this._pickFreshAmbient([
+              "Wealth pooled to the commons.",
+              "Equal ration across every block.",
+              "Collective banners over all halls.",
+              "Hoarding stays strictly banned!"
+            ], "r_communism"),
+            accent: "#ef4444",
+            icon: "★"
+          };
+        case "drama_altruism":
+          return {
+            text: this._pickFreshAmbient([
+              "Neighbors sharing freely tonight!",
+              "Every hand helps whoever's sick.",
+              "No coin hoarded—gift it onward!",
+              "Warmest season our town's known."
+            ], "r_altruism"),
+            accent: "#34d399",
+            icon: "♥"
+          };
+        case "drama_techno":
+          return {
+            text: this._pickFreshAmbient([
+              "Tech Barons own the whole ridge!",
+              "Platform tolls climbing fast.",
+              "Cyber-sec drones on the terrace!",
+              "Workers organizing down below!"
+            ], "r_techno"),
+            accent: "#22d3ee",
+            icon: "⚡"
+          };
+        case "drama_madmax":
+          return {
+            text: this._pickFreshAmbient([
+              "Raiders spotted in the dust!",
+              "Guard the last oasis water!",
+              "Every scrap counts out here!",
+              "Scavenge fast or move!"
+            ], "r_madmax"),
+            accent: "#ea580c",
+            icon: "☠"
+          };
+        case "drama_chaos":
+          return {
+            text: this._pickFreshAmbient([
+              "Total anarchy on every hill!",
+              "Every camp fighting everyone!",
+              "Take cover—mobs everywhere!",
+              "Civil order completely shattered!"
+            ], "r_chaos"),
+            accent: "#ef4444",
+            icon: "💥"
+          };
         default:
           return {
             text: this._pickFreshAmbient([
@@ -3225,7 +3489,9 @@
         aspect: gl.getUniformLocation(this.skyProg, "u_aspect"),
         tanHalfFov: gl.getUniformLocation(this.skyProg, "u_tanHalfFov"),
         time: gl.getUniformLocation(this.skyProg, "u_time"),
-        tension: gl.getUniformLocation(this.skyProg, "u_tension")
+        tension: gl.getUniformLocation(this.skyProg, "u_tension"),
+        wasteland: gl.getUniformLocation(this.skyProg, "u_wasteland"),
+        aiGlow: gl.getUniformLocation(this.skyProg, "u_aiGlow")
       };
 
       // 1. Physical 3D Topographic Base Plate & GPU Heightmap Texture
@@ -4485,8 +4751,14 @@
       this._skyTension = this._skyTension === undefined
         ? (sim.tensionLevel || 0)
         : this._skyTension + ((sim.tensionLevel || 0) - this._skyTension) * 0.04;
+      const targetWaste = sim.activePreset === "mad_max" ? 1.0 : 0.0;
+      const targetAi = sim.activePreset === "ai_governance" ? 1.0 : 0.0;
+      this._skyWasteland = this._skyWasteland === undefined ? targetWaste : this._skyWasteland + (targetWaste - this._skyWasteland) * 0.05;
+      this._skyAiGlow = this._skyAiGlow === undefined ? targetAi : this._skyAiGlow + (targetAi - this._skyAiGlow) * 0.05;
       gl.uniform1f(this.skyLoc.time, nowSec);
       gl.uniform1f(this.skyLoc.tension, this._skyTension);
+      gl.uniform1f(this.skyLoc.wasteland, this._skyWasteland);
+      gl.uniform1f(this.skyLoc.aiGlow, this._skyAiGlow);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       this._syncTerrainGpu(sim);
@@ -4822,6 +5094,29 @@
             const capRad2 = 12 + Math.pow(t2, 0.7) * (f.maxRadius || 135) * 0.75;
             qCount = this._pushGroundQuadGrid(qCount, f.x, 1.34, f.z, capRad2 * 1.15, 1.0, 0.92, 0.55, (1 - t2) * 0.78, 3, capRad2 > 55 ? 3 : 1);
           }
+        } else if (f.type === "election") {
+          const elRad = 22 + Math.pow(t, 0.62) * (f.maxRadius || 125);
+          qCount = this._pushGroundQuadGrid(qCount, f.x, 1.28, f.z, elRad, fr, fg, fb, (1 - t) * 0.86, 3, elRad > 55 ? 3 : 1);
+          if (t > 0.15) {
+            const t2 = (t - 0.15) / 0.85;
+            const elRad2 = 16 + Math.pow(t2, 0.65) * (f.maxRadius || 125) * 0.80;
+            qCount = this._pushGroundQuadGrid(qCount, f.x, 1.32, f.z, elRad2, 0.98, 0.86, 0.45, (1 - t2) * 0.72, 3, elRad2 > 55 ? 3 : 1);
+          }
+        } else if (f.type === "gift") {
+          const gRad = 6 + Math.pow(t, 0.65) * (f.maxRadius || 24);
+          this._pushGroundQuad(qCount++, f.x, 1.22, f.z, 10 * (1 - t * 0.6), 0.25, 0.90, 0.62, (1 - t) * 0.65, 0);
+          qCount = this._pushGroundQuadGrid(qCount, f.x, 1.24, f.z, gRad, 0.96, 0.84, 0.42, (1 - t) * 0.78, 2, 1);
+        } else if (f.type === "tribute") {
+          if (f.snap && f.snap.tx !== undefined && t > 0.72) {
+            const arrT = (t - 0.72) / 0.28;
+            qCount = this._pushGroundQuadGrid(qCount, f.snap.tx, 1.28, f.snap.tz, 26 + arrT * 42, fr, fg, fb, (1 - arrT) * 0.75, 2, 1);
+          } else {
+            this._pushGroundQuad(qCount++, f.x, 1.20, f.z, 22 * (1 - t * 0.5), fr, fg, fb, (1 - t) * 0.45, 2);
+          }
+        } else if (f.type === "ai_directive") {
+          const aiRad = 16 + Math.pow(t, 0.60) * (f.maxRadius || 130);
+          qCount = this._pushGroundQuadGrid(qCount, f.x, 1.30, f.z, aiRad, 0.14, 0.84, 0.94, (1 - t) * 0.88, 3, aiRad > 55 ? 3 : 1);
+          this._pushGroundQuad(qCount++, f.x, 1.32, f.z, 28 * (1 - t * 0.5), 0.42, 0.95, 1.0, (1 - t) * 0.52, 0);
         } else {
           const rad = 6 + t * f.maxRadius;
           qCount = this._pushGroundQuadGrid(qCount, f.x, 1.20, f.z, rad * 1.18, fr, fg, fb, (1 - t) * 0.8, 3, rad * 1.18 > 55 ? 3 : 1);
@@ -4931,10 +5226,66 @@
       // Vertical soul-tether light threads (deaths), parabolic sparkle fountain rays (births), & combat sparks / capture banners
       let birthRayCount = 0;
       let fightSparkCount = 0;
+      let giftSparkCount = 0;
       for (let i = 0; i < sim.fx.length; i++) {
         const f = sim.fx[i];
         const t = Math.min(1, f.age / f.duration);
         const fty = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
+        if (f.type === "tribute" && f.snap && f.snap.tx !== undefined && t < 0.95) {
+          const u = t / 0.95;
+          const uTail = Math.max(0, u - 0.22);
+          const [tr, tg, tb] = hexToRgb01(f.color || "#eab308");
+          const endY = sim.getTerrainHeight ? sim.getTerrainHeight(f.snap.tx, f.snap.tz) : 0;
+          const x0 = f.x + (f.snap.tx - f.x) * uTail;
+          const z0 = f.z + (f.snap.tz - f.z) * uTail;
+          const y0 = fty + (endY - fty) * uTail + 14 + Math.sin(uTail * Math.PI) * 115;
+          const x1 = f.x + (f.snap.tx - f.x) * u;
+          const z1 = f.z + (f.snap.tz - f.z) * u;
+          const y1 = fty + (endY - fty) * u + 14 + Math.sin(u * Math.PI) * 115;
+          const ta = Math.sin(u * Math.PI) * 0.94;
+          lVerts = this._pushLine(lVerts, x0, y0, z0, x1, y1, z1, tr, tg, tb, ta);
+          continue;
+        }
+        if (f.type === "election" && t < 0.90) {
+          const u = t / 0.90;
+          const uTail = Math.max(0, u - 0.16);
+          const [er, eg, eb] = hexToRgb01(f.color || "#38bdf8");
+          const ea = Math.sin(u * Math.PI) * 0.85;
+          for (let eIdx = 0; eIdx < 8; eIdx++) {
+            const ang = (eIdx / 8) * Math.PI * 2 + 0.2;
+            const ex = f.x + Math.cos(ang) * 46;
+            const ez = f.z + Math.sin(ang) * 46;
+            lVerts = this._pushLine(lVerts, ex, fty + 8 + 72 * uTail, ez, ex, fty + 8 + 72 * u, ez, er, eg, eb, ea);
+          }
+          continue;
+        }
+        if (f.type === "ai_directive" && t < 0.90) {
+          const u = t / 0.90;
+          const uTail = Math.max(0, u - 0.20);
+          const aa = Math.sin(u * Math.PI) * 0.88;
+          for (let aIdx = 0; aIdx < 8; aIdx++) {
+            const ang = (aIdx / 8) * Math.PI * 2;
+            const ax2 = f.x + Math.cos(ang) * 48;
+            const az2 = f.z + Math.sin(ang) * 48;
+            lVerts = this._pushLine(lVerts, ax2, fty + 85 * (1 - uTail), az2, ax2, fty + 85 * (1 - u), az2, 0.20, 0.92, 1.0, aa);
+          }
+          continue;
+        }
+        if (f.type === "gift" && giftSparkCount < 40 && t < 0.80) {
+          giftSparkCount++;
+          const u = t / 0.80;
+          const uTail = Math.max(0, u - 0.22);
+          const ga = (1 - u) * 0.88;
+          for (let gIdx = 0; gIdx < 4; gIdx++) {
+            const ang = (gIdx / 4) * Math.PI * 2 + (f.personId || 0) * 0.9;
+            const gx0 = f.x + Math.cos(ang) * (3 + 11 * uTail);
+            const gz0 = f.z + Math.sin(ang) * (3 + 11 * uTail);
+            const gx1 = f.x + Math.cos(ang) * (3 + 11 * u);
+            const gz1 = f.z + Math.sin(ang) * (3 + 11 * u);
+            lVerts = this._pushLine(lVerts, gx0, fty + 10 + 22 * uTail, gz0, gx1, fty + 10 + 22 * u, gz1, 0.34, 0.92, 0.65, ga);
+          }
+          continue;
+        }
         if (f.type === "fight" && fightSparkCount < 45 && t < 0.75) {
           fightSparkCount++;
           const u = t / 0.75;

@@ -354,48 +354,145 @@ body {
   bottom: calc(100% + 10px);
   left: 50%;
   transform: translateX(-50%);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(118px, 1fr));
-  gap: 5px;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: rgba(7, 13, 28, 0.95);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  width: 318px;
+  max-width: calc(100vw - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 13px;
+  background: rgba(7, 13, 28, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border: 1px solid rgba(251, 113, 133, 0.34);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   z-index: 40;
   white-space: nowrap;
   transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
 }
 
 .drama-menu.hidden {
-  display: grid;
+  display: flex;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transform: translate(-50%, 6px);
 }
 
-.drama-menu-label {
-  grid-column: 1 / -1;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(148, 163, 184, 0.85);
-  padding: 2px 2px 0;
+.drama-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
 }
 
-.drama-menu-label-war {
-  color: rgba(251, 146, 60, 0.92);
-  margin-top: 2px;
+.drama-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(148, 163, 184, 0.88);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 5px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.drama-tab:hover {
+  color: #f8fafc;
+  background: rgba(148, 163, 184, 0.10);
+}
+
+.drama-tab.active {
+  background: rgba(251, 113, 133, 0.18);
+  border-color: rgba(251, 113, 133, 0.48);
+  color: #ffe4e6;
+}
+
+.drama-tab[data-drama-tab="governance"].active,
+.drama-tab[data-rules-tab="governance"].active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.46);
+  color: #e0f2fe;
+}
+
+.drama-tab[data-drama-tab="economy"].active,
+.drama-tab[data-rules-tab="economy"].active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.46);
+  color: #fef3c7;
+}
+
+.drama-tab[data-drama-tab="ideology"].active,
+.drama-tab[data-rules-tab="ideology"].active {
+  background: rgba(168, 85, 247, 0.18);
+  border-color: rgba(192, 132, 252, 0.48);
+  color: #f3e8ff;
+}
+
+.drama-tab[data-drama-tab="war"].active,
+.drama-tab[data-rules-tab="war"].active {
+  background: rgba(244, 63, 94, 0.20);
+  border-color: rgba(251, 113, 133, 0.54);
+  color: #ffe4e6;
+}
+
+.drama-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .pill-btn.drama-opt {
   font-size: 11px;
-  padding: 5px 9px;
+  padding: 5.5px 8px;
   text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pill-btn.drama-opt.tab-hidden,
+.preset-btn.tab-hidden {
+  display: none;
+}
+
+.pill-btn.drama-opt.drama-opt-civic {
+  border-color: rgba(56, 189, 248, 0.26);
+  color: #bae6fd;
+}
+
+.pill-btn.drama-opt.drama-opt-civic:hover {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.52);
+}
+
+.pill-btn.drama-opt.drama-opt-econ {
+  border-color: rgba(251, 191, 36, 0.28);
+  color: #fde68a;
+}
+
+.pill-btn.drama-opt.drama-opt-econ:hover {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.54);
+}
+
+.pill-btn.drama-opt.drama-opt-cyber {
+  border-color: rgba(34, 211, 238, 0.30);
+  color: #a5f3fc;
+}
+
+.pill-btn.drama-opt.drama-opt-cyber:hover {
+  background: rgba(34, 211, 238, 0.14);
+  border-color: rgba(34, 211, 238, 0.56);
 }
 
 .pill-btn.drama-opt.drama-opt-war {
@@ -410,8 +507,40 @@ body {
 
 .pill-btn.drama-opt.active {
   background: rgba(251, 113, 133, 0.22);
-  border-color: rgba(251, 113, 133, 0.62);
+  border-color: rgba(251, 113, 133, 0.66);
   color: #ffe4e6;
+}
+
+.pill-btn.drama-opt.drama-opt-civic.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.68);
+  color: #e0f2fe;
+}
+
+.pill-btn.drama-opt.drama-opt-econ.active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fef3c7;
+}
+
+.pill-btn.drama-opt.drama-opt-cyber.active {
+  background: rgba(6, 182, 212, 0.24);
+  border-color: rgba(34, 211, 238, 0.72);
+  color: #cffafe;
+}
+
+.drama-active-desc {
+  padding: 5px 8px 3px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(203, 213, 225, 0.90);
+  white-space: normal;
+  text-align: center;
+}
+
+.rules-drama-tabs {
+  margin-bottom: 6px;
 }
 
 .shock-badge {
@@ -3053,8 +3182,13 @@ body {
     font-size: 13px;
   }
   .drama-menu {
-    max-width: calc(100vw - 24px);
-    grid-template-columns: repeat(2, minmax(105px, 1fr));
+    width: min(304px, calc(100vw - 20px));
+    max-width: calc(100vw - 20px);
+    padding: 7px 8px;
+  }
+  .drama-tab {
+    font-size: 9px;
+    padding: 4.5px 3px;
   }
 }
 
@@ -3170,6 +3304,39 @@ body {
   background: rgba(234, 179, 84, 0.16);
   border-color: rgba(234, 179, 84, 0.62);
   color: #fde68a;
+}
+
+.preset-btn.preset-btn-civic {
+  border-color: rgba(56, 189, 248, 0.24);
+  color: #bae6fd;
+}
+
+.preset-btn.preset-btn-civic.active {
+  background: rgba(56, 189, 248, 0.20);
+  border-color: rgba(56, 189, 248, 0.66);
+  color: #e0f2fe;
+}
+
+.preset-btn.preset-btn-econ {
+  border-color: rgba(251, 191, 36, 0.24);
+  color: #fde68a;
+}
+
+.preset-btn.preset-btn-econ.active {
+  background: rgba(245, 158, 11, 0.20);
+  border-color: rgba(251, 191, 36, 0.66);
+  color: #fef3c7;
+}
+
+.preset-btn.preset-btn-cyber {
+  border-color: rgba(34, 211, 238, 0.28);
+  color: #a5f3fc;
+}
+
+.preset-btn.preset-btn-cyber.active {
+  background: rgba(6, 182, 212, 0.22);
+  border-color: rgba(34, 211, 238, 0.68);
+  color: #cffafe;
 }
 
 .preset-btn.preset-btn-war {

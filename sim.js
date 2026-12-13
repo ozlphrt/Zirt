@@ -153,7 +153,9 @@
         clash: 0,
         battle: 0,
         capture: 0,
-        flee: 0
+        flee: 0,
+        election: 0,
+        gift: 0
       };
       this.chatTotal = 0;
       this.ambientChatCounts = {
@@ -178,7 +180,19 @@
         drama_war: 0,
         drama_crusade: 0,
         drama_revolution: 0,
-        drama_martial: 0
+        drama_martial: 0,
+        drama_democracy: 0,
+        drama_oligarchy: 0,
+        drama_dictatorship: 0,
+        drama_colonization: 0,
+        drama_ai: 0,
+        drama_capitalism: 0,
+        drama_socialism: 0,
+        drama_communism: 0,
+        drama_altruism: 0,
+        drama_techno: 0,
+        drama_madmax: 0,
+        drama_chaos: 0
       };
       this.ambientChatTotal = 0;
       this._ambientSampleAccum = 0;
@@ -199,6 +213,14 @@
       this.conflictIntensity = 0;
       this.warCasualties = 0;
       this.hallCaptures = 0;
+      this._electionTimer = 0;
+      this._tributeTimer = 0;
+      this._aiPulseTimer = 0;
+      this.electionCycles = 0;
+      this.altruismGifts = 0;
+      this.tributePulses = 0;
+      this.aiDirectives = 0;
+      this.capitalSpotId = 0;
       this.history = [];
       this._histAccum = 0;
       this._tickCount = 0;
@@ -996,6 +1018,24 @@
             "Everyone indoors or down the far slope, hurry!",
             "Too dangerous near the plaza—keep moving!"
           ], "flee");
+        case "election": {
+          const city = ctx.city || "our hall";
+          const pol = ctx.pol || "the new majority";
+          return this._pickFreshChat([
+            `Ballots counted at ${city}—${pol} carried the vote!`,
+            `Peaceful handover at ${city} Hall today!`,
+            `Turnout hit a record high in ${city} this cycle!`,
+            `New mandate for ${pol} right here in ${city}!`,
+            `Voices heard—let's see what ${pol} brings next.`
+          ], "election");
+        }
+        case "gift":
+          return this._pickFreshChat([
+            target ? `Here ${target}, take what you need—happy to share.` : "Take a few credits—we look after each other here.",
+            "No neighbor goes hungry on our block.",
+            "Share the surplus while times are good!",
+            "Pass the kindness down the hill whenever you can."
+          ], "gift");
         default:
           return this._pickFreshChat(["Quiet day in town.", "Just taking an easy walk."], "default");
       }
@@ -1053,6 +1093,18 @@
       if (this.activePreset === "holy_war") return ["drama_crusade"];
       if (this.activePreset === "revolution") return ["drama_revolution"];
       if (this.activePreset === "martial_law") return ["drama_martial"];
+      if (this.activePreset === "democracy") return ["drama_democracy"];
+      if (this.activePreset === "oligarchy") return ["drama_oligarchy"];
+      if (this.activePreset === "dictatorship") return ["drama_dictatorship"];
+      if (this.activePreset === "colonization") return ["drama_colonization"];
+      if (this.activePreset === "ai_governance") return ["drama_ai"];
+      if (this.activePreset === "capitalism") return ["drama_capitalism"];
+      if (this.activePreset === "socialism") return ["drama_socialism"];
+      if (this.activePreset === "communism") return ["drama_communism"];
+      if (this.activePreset === "altruism") return ["drama_altruism"];
+      if (this.activePreset === "techno_lords") return ["drama_techno"];
+      if (this.activePreset === "mad_max") return ["drama_madmax"];
+      if (this.activePreset === "full_chaos") return ["drama_chaos"];
       if (this.activePreset === "pluralism") return [];
 
       const themes = [];
@@ -1273,12 +1325,26 @@
 
     _isHighConflictPreset() {
       const p = this.activePreset;
-      return p === "bread_riot" || p === "city_war" || p === "holy_war" || p === "revolution" || p === "martial_law";
+      return (
+        p === "bread_riot" ||
+        p === "city_war" ||
+        p === "holy_war" ||
+        p === "revolution" ||
+        p === "martial_law" ||
+        p === "colonization" ||
+        p === "dictatorship" ||
+        p === "communism" ||
+        p === "techno_lords" ||
+        p === "mad_max" ||
+        p === "full_chaos"
+      );
     }
 
     _personMatchesMob(p, mob, q25, q75) {
       if (!mob) return false;
       if (mob.kind === "city_war") return p.alliance === mob.alliance;
+      if (mob.kind === "full_chaos") return (p.id % 4) === mob.side;
+      if (mob.kind === "mad_max") return p.wealth < q75 || (p.id % 3) === mob.side;
       if (mob.parsedGroup) return this.matchesParsedGroup(p, mob.parsedGroup, q25, q75);
       return false;
     }
@@ -1387,6 +1453,87 @@
           color = "#ef4444";
           newPolBias = 0;
         }
+      } else if (preset === "colonization") {
+        const isImperial = ((this._nextMobId || 1) % 3) !== 0;
+        const metSpots = spots.filter((s) => s.isMetropole);
+        const frSpots = spots.filter((s) => !s.isMetropole);
+        if (isImperial) {
+          originSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
+          targetSpot = frSpots.length ? frSpots[(Math.random() * frSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          side = 0;
+          groupKey = "pol:3";
+          label = "Imperial Expedition";
+          color = "#eab308";
+          newPolBias = 3;
+          newFaithBias = 0;
+        } else {
+          originSpot = frSpots.length ? frSpots[(Math.random() * frSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          targetSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
+          side = 1;
+          groupKey = "pol:0";
+          label = "Frontier Resistance";
+          color = "#10b981";
+          newPolBias = 0;
+        }
+      } else if (preset === "dictatorship") {
+        const cap = spots[this.capitalSpotId || 0] || spots[0];
+        const opp = spots.filter((s) => s.id !== cap.id && s.polBias !== 4);
+        originSpot = cap;
+        targetSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : spots[(cap.id + 1) % spots.length];
+        side = 0;
+        groupKey = "pol:4";
+        label = "Iron Guard";
+        color = "#a855f7";
+        newPolBias = 4;
+      } else if (preset === "communism") {
+        const commSpots = spots.filter((s) => s.polBias === 0);
+        const opp = spots.filter((s) => s.polBias !== 0);
+        originSpot = commSpots.length ? commSpots[(Math.random() * commSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+        targetSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : sortedByRich[0];
+        side = 0;
+        groupKey = "pol:0";
+        label = "Party Commissars";
+        color = "#ef4444";
+        newPolBias = 0;
+        newFaithBias = 4;
+      } else if (preset === "techno_lords") {
+        const isDroneGuard = ((this._nextMobId || 1) % 2) === 0;
+        const metSpots = spots.filter((s) => s.isMetropole);
+        const valSpots = spots.filter((s) => !s.isMetropole);
+        if (isDroneGuard) {
+          originSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
+          targetSpot = valSpots.length ? valSpots[(Math.random() * valSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          side = 0;
+          groupKey = "wealth:rich";
+          label = "Cyber-Sec Enforcers";
+          color = "#22d3ee";
+          newPolBias = 3;
+          newFaithBias = 4;
+        } else {
+          originSpot = valSpots.length ? valSpots[(Math.random() * valSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          targetSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
+          side = 1;
+          groupKey = "wealth:poor";
+          label = "Gig Uprising";
+          color = "#f97316";
+          newPolBias = 0;
+        }
+      } else if (preset === "mad_max") {
+        const idx = (this._nextMobId || 1) % 3;
+        originSpot = spots[1 + ((this._nextMobId || 1) % Math.max(1, spots.length - 1))];
+        targetSpot = idx === 0 ? spots[0] : spots[(originSpot.id + 2) % spots.length];
+        side = idx;
+        label = idx === 0 ? "Chrome Marauders" : idx === 1 ? "Dust Raiders" : "Rust Warband";
+        color = idx === 0 ? "#ea580c" : idx === 1 ? "#dc2626" : "#f59e0b";
+      } else if (preset === "full_chaos") {
+        const cSide = (this._nextMobId || 1) % 4;
+        const cols4 = ["#ef4444", "#f97316", "#f43f5e", "#eab308"];
+        originSpot = spots[(this._nextMobId || 1) % spots.length];
+        targetSpot = spots[(originSpot.id + 1 + ((Math.random() * (spots.length - 1)) | 0)) % spots.length];
+        side = cSide;
+        label = `Anarchy Mob ${cSide + 1}`;
+        color = cols4[cSide];
+        newPolBias = (cSide + 1) % COALITIONS.length;
       } else if (rivalRule) {
         originSpot = spots[(Math.random() * spots.length) | 0];
         targetSpot = spots[(originSpot.id + 1 + ((Math.random() * (spots.length - 1)) | 0)) % spots.length];
@@ -1439,7 +1586,7 @@
         spots[i].captureFlash = Math.max(0, (spots[i].captureFlash || 0) - dt * 0.65);
       }
 
-      const desiredMobs = highConflict ? 3 : (hasRival && volat >= 0.72 ? 2 : 0);
+      const desiredMobs = this.activePreset === "full_chaos" ? 4 : highConflict ? 3 : (hasRival && volat >= 0.72 ? 2 : 0);
       if (desiredMobs > 0) {
         this._mobSpawnCd = Math.max(0, (this._mobSpawnCd || 0) - dt);
         if (this.mobs.length < desiredMobs && this._mobSpawnCd <= 0) {
@@ -1571,7 +1718,11 @@
         spots[i].siegeProgress = 0;
         spots[i].siegeColor = null;
         spots[i].siegeAttacker = null;
+        spots[i].isMetropole = false;
       }
+      this._electionTimer = 0;
+      this._tributeTimer = 0;
+      this._aiPulseTimer = 0;
 
       if (presetId === "gilded") {
         this.socialClimate = { tribalism: 0.68, wealthGap: 0.90, volatility: 0.50 };
@@ -1636,6 +1787,88 @@
         this.addGroupRule("pol:4", "rival", "rel:4");
         this.addGroupRule("pol:4", "favor");
         this.addGroupRule("pol:4", "rally");
+      } else if (presetId === "democracy") {
+        this.socialClimate = { tribalism: 0.28, wealthGap: 0.36, volatility: 0.62 };
+        this._electionTimer = 3.5;
+        for (let i = 0; i < this.people.length; i++) {
+          this.people[i]._fightTimer = 0;
+          this.people[i]._fleeTimer = 0;
+        }
+      } else if (presetId === "oligarchy") {
+        this.socialClimate = { tribalism: 0.78, wealthGap: 0.95, volatility: 0.45 };
+        this.addGroupRule("wealth:rich", "favor");
+        this.addGroupRule("wealth:rich", "segregate", "wealth:poor");
+        this.addGroupRule("wealth:rich", "rally");
+        this.addGroupRule("wealth:poor", "rival", "wealth:rich");
+      } else if (presetId === "dictatorship") {
+        this.socialClimate = { tribalism: 0.90, wealthGap: 0.74, volatility: 0.55 };
+        this.capitalSpotId = 0;
+        if (spots[0]) spots[0].polBias = 4;
+        this._tributeTimer = 1.5;
+        this.addGroupRule("pol:4", "favor");
+        this.addGroupRule("pol:4", "proselytize");
+        this.addGroupRule("pol:4", "rival", "pol:0");
+        this.addGroupRule("pol:4", "segregate", "others");
+      } else if (presetId === "colonization") {
+        this.socialClimate = { tribalism: 0.88, wealthGap: 0.86, volatility: 0.82 };
+        const sortedR = spots.slice().sort((a, b) => b.baseRichness - a.baseRichness);
+        for (let i = 0; i < sortedR.length; i++) {
+          sortedR[i].isMetropole = i < 2;
+        }
+        this._tributeTimer = 1.8;
+        this.addGroupRule("pol:3", "favor");
+        this.addGroupRule("pol:3", "proselytize");
+        this.addGroupRule("rel:0", "proselytize");
+        this.addGroupRule("pol:3", "rival", "pol:0");
+      } else if (presetId === "ai_governance") {
+        this.socialClimate = { tribalism: 0.14, wealthGap: 0.12, volatility: 0.22 };
+        this._aiPulseTimer = 1.4;
+        for (let i = 0; i < this.people.length; i++) {
+          this.people[i]._fightTimer = 0;
+          this.people[i]._fleeTimer = 0;
+        }
+      } else if (presetId === "capitalism") {
+        this.socialClimate = { tribalism: 0.42, wealthGap: 0.82, volatility: 0.52 };
+        this.addGroupRule("wealth:rich", "favor");
+      } else if (presetId === "socialism") {
+        this.socialClimate = { tribalism: 0.26, wealthGap: 0.16, volatility: 0.34 };
+        this.addGroupRule("wealth:rich", "tax", "wealth:poor");
+      } else if (presetId === "communism") {
+        this.socialClimate = { tribalism: 0.68, wealthGap: 0.05, volatility: 0.62 };
+        this.addGroupRule("pol:0", "proselytize");
+        this.addGroupRule("rel:4", "proselytize");
+        this.addGroupRule("pol:0", "rally");
+        this.addGroupRule("pol:0", "rival", "wealth:rich");
+        this.addGroupRule("wealth:rich", "tax", "wealth:poor");
+      } else if (presetId === "altruism") {
+        this.socialClimate = { tribalism: 0.08, wealthGap: 0.14, volatility: 0.18 };
+        for (let i = 0; i < this.people.length; i++) {
+          this.people[i]._fightTimer = 0;
+          this.people[i]._fleeTimer = 0;
+        }
+      } else if (presetId === "techno_lords") {
+        this.socialClimate = { tribalism: 0.84, wealthGap: 0.96, volatility: 0.78 };
+        const sortedR = spots.slice().sort((a, b) => b.baseRichness - a.baseRichness);
+        for (let i = 0; i < sortedR.length; i++) {
+          sortedR[i].isMetropole = i < 2;
+        }
+        this._tributeTimer = 1.8;
+        this.addGroupRule("wealth:rich", "favor");
+        this.addGroupRule("wealth:rich", "segregate", "wealth:poor");
+        this.addGroupRule("wealth:rich", "rally");
+        this.addGroupRule("wealth:poor", "rival", "wealth:rich");
+        this.addGroupRule("rel:4", "proselytize");
+      } else if (presetId === "mad_max") {
+        this.socialClimate = { tribalism: 0.94, wealthGap: 0.85, volatility: 0.96 };
+        this.addGroupRule("wealth:poor", "rival", "wealth:rich");
+        this.addGroupRule("pol:0", "rival", "pol:3");
+        this.addGroupRule("pol:4", "rival", "pol:1");
+      } else if (presetId === "full_chaos") {
+        this.socialClimate = { tribalism: 1.0, wealthGap: 0.88, volatility: 1.0 };
+        this.addGroupRule("pol:0", "rival", "others");
+        this.addGroupRule("pol:3", "rival", "others");
+        this.addGroupRule("rel:0", "rival", "others");
+        this.addGroupRule("wealth:poor", "rival", "wealth:rich");
       } else {
         this.socialClimate = { tribalism: 0.20, wealthGap: 0.30, volatility: 0.25 };
         for (let i = 0; i < this.people.length; i++) {
@@ -1651,6 +1884,102 @@
         this._mobSpawnCd = 4.5;
       }
       return presetId;
+    }
+
+    _stepRegimeEvents(dt) {
+      const spots = this.hotspots || [];
+      const spotCount = spots.length;
+      if (spotCount === 0) return;
+
+      if (this.activePreset === "democracy") {
+        this._electionTimer -= dt;
+        if (this._electionTimer <= 0) {
+          this._electionTimer = 17.5;
+          this.electionCycles++;
+          let winnerName = "Centrist";
+          let winnerCity = spots[0].name;
+          for (let h = 0; h < spotCount; h++) {
+            const s = spots[h];
+            let bestPol = (s.polBias + 1) % COALITIONS.length;
+            let bestCnt = -1;
+            for (let c = 0; c < COALITIONS.length; c++) {
+              const cnt = (s.polCounts[c] || 0) + Math.random() * 14;
+              if (cnt > bestCnt) {
+                bestCnt = cnt;
+                bestPol = c;
+              }
+            }
+            s.polBias = bestPol;
+            const winCol = COALITIONS[bestPol].color;
+            this._emitFx("election", s.x, 0, s.z, winCol, 125, -1);
+            if (h === this.electionCycles % spotCount) {
+              winnerName = COALITIONS[bestPol].name;
+              winnerCity = s.name;
+            }
+          }
+          this._recordAction("politics", spots[0].x, spots[0].z, `Election cycle #${this.electionCycles} won across halls`, -1);
+          for (let i = 0; i < this.people.length; i += 7) {
+            const p = this.people[i];
+            if (p && p.alive && p.age >= 18) {
+              this._emitChat("election", p, this._eventChatLine("election", { city: winnerCity, pol: winnerName }), "#38bdf8", "✓", 3, 11.5);
+              break;
+            }
+          }
+        }
+      } else if (
+        this.activePreset === "dictatorship" ||
+        this.activePreset === "colonization" ||
+        this.activePreset === "techno_lords"
+      ) {
+        this._tributeTimer -= dt;
+        if (this._tributeTimer <= 0) {
+          this._tributeTimer = 3.2;
+          let hubs = [];
+          let subjects = [];
+          if (this.activePreset === "dictatorship") {
+            const cap = spots[this.capitalSpotId || 0] || spots[0];
+            hubs = [cap];
+            subjects = spots.filter((s) => s.id !== cap.id);
+          } else {
+            hubs = spots.filter((s) => s.isMetropole);
+            subjects = spots.filter((s) => !s.isMetropole);
+          }
+          if (hubs.length > 0 && subjects.length > 0) {
+            const tCol = this.activePreset === "dictatorship" ? "#a855f7" : this.activePreset === "techno_lords" ? "#22d3ee" : "#eab308";
+            for (let i = 0; i < subjects.length; i++) {
+              const from = subjects[i];
+              const to = hubs[i % hubs.length];
+              from.richness = Math.max(0.55, (from.richness || from.baseRichness) - 0.012);
+              to.richness = Math.min(2.2, (to.richness || to.baseRichness) + 0.015);
+              this._emitFx("tribute", from.x, 0, from.z, tCol, 95, -1, { tx: to.x, tz: to.z });
+              this.tributePulses++;
+            }
+          }
+        }
+      } else if (this.activePreset === "ai_governance") {
+        this._aiPulseTimer -= dt;
+        if (this._aiPulseTimer <= 0) {
+          this._aiPulseTimer = 7.2;
+          this.aiDirectives++;
+          for (let h = 0; h < spotCount; h++) {
+            const s = spots[h];
+            this._emitFx("ai_directive", s.x, 0, s.z, "#22d3ee", 130, -1);
+          }
+          for (let i = 0; i < this.people.length; i++) {
+            const p = this.people[i];
+            if (!p || !p.alive) continue;
+            if (p.infected > 0 && Math.random() < 0.60) {
+              p.infected = 0;
+              p.immune = 18;
+            }
+            if (p.age >= 18 && p.politicsCooldown <= 0 && p.politics !== 2 && Math.random() < 0.04) {
+              p.politics = p.politics > 2 ? p.politics - 1 : p.politics + 1;
+              p.politicsCooldown = 12;
+            }
+          }
+          this._recordAction("politics", spots[0].x, spots[0].z, `AI Optimization Directive #${this.aiDirectives}`, -1);
+        }
+      }
     }
 
     getPerson(id) {
@@ -2004,15 +2333,19 @@
         }
       }
 
-      // Approximate wealth quartiles from a fast sample of up to 256 citizens
-      let q25 = 10, q50 = 20, q75 = 40;
+      // Approximate wealth quartiles & mean from a fast sample of up to 256 citizens
+      let q25 = 10, q50 = 20, q75 = 40, meanWealth = 25;
       if (n >= 4) {
         const sample = this._wealthSample;
         sample.length = 0;
+        let sampleSum = 0;
         const step = Math.max(1, (n / 256) | 0);
         for (let i = 0; i < n; i += step) {
-          sample.push(people[i].wealth);
+          const wVal = people[i].wealth;
+          sample.push(wVal);
+          sampleSum += wVal;
         }
+        meanWealth = sampleSum / Math.max(1, sample.length);
         sample.sort((a, b) => a - b);
         const m = sample.length;
         q25 = sample[(m * 0.25) | 0];
@@ -2033,6 +2366,7 @@
       const rules = this.groupRules || [];
       this._clashPulse = Math.max(0, (this._clashPulse || 0) - dt * 0.45);
       this._stepMobsAndSieges(dt, q25, q75);
+      this._stepRegimeEvents(dt);
       const anyActiveSiege = spots.some((s) => (s.siegeProgress || 0) > 0.08);
       const rawConflict = clamp(
         this._clashPulse * 0.75 + Math.min(1, (this.mobs ? this.mobs.length : 0) * 0.25) + (anyActiveSiege ? 0.35 : 0),
@@ -2460,6 +2794,25 @@
                           sAz -= (dz / d) * outRepelBase * convScale;
                         }
 
+                        if (this.activePreset === "altruism") {
+                          if (p.wealth > other.wealth + 18 && other.wealth < q50 && Math.random() < 0.10 * dt * 3) {
+                            const giftAmt = Math.min((p.wealth - other.wealth) * 0.14, 9);
+                            if (giftAmt > 0.5) {
+                              p.wealth = Math.max(0, p.wealth - giftAmt);
+                              other.wealth += giftAmt;
+                              this.altruismGifts++;
+                              this._emitFx("gift", other.x, 0, other.z, "#34d399", 24, p.id);
+                              if ((p._careChatCd || 0) <= 0) {
+                                p._careChatCd = 24;
+                                this._emitChat("gift", p, this._eventChatLine("gift", { target: other.name.split(" ")[0] }), "#34d399", "♥", 3, 11.0, other.id);
+                              }
+                            }
+                          }
+                          if (p.health > 0.65 && (other.health < 0.62 || other.infected > 0)) {
+                            other.health = clamp(other.health + 0.08 * dt, 0, 0.96);
+                          }
+                        }
+
                         if (other._fightTimer > 0 && (p.age < 17 || p.age >= 60 || p.health <= 0.34)) {
                           sAx -= (dx / d) * 48;
                           sAz -= (dz / d) * 48;
@@ -2483,6 +2836,11 @@
                           }
                         }
                         if (!pairRival && isAllyFoe) pairRival = true;
+                        if (!pairRival && this.activePreset === "full_chaos" && p.age >= 17 && other.age >= 17) {
+                          if (p.politics !== other.politics || p.religion !== other.religion || Math.abs(p.wealth - other.wealth) > 35) {
+                            pairRival = true;
+                          }
+                        }
                         if (pairRival) {
                           const bothAdults = p.age >= 17 && other.age >= 17;
                           if (conflictActive && bothAdults && d > 24 && d < 78) {
@@ -2512,7 +2870,7 @@
                             }
 
                             // Real scuffle damage + scenario spoils/conversions + population-floored casualties
-                            const dmgBase = (this.activePreset === "city_war" || this.activePreset === "holy_war" || this.activePreset === "bread_riot")
+                            const dmgBase = (this.activePreset === "city_war" || this.activePreset === "holy_war" || this.activePreset === "bread_riot" || this.activePreset === "mad_max" || this.activePreset === "full_chaos" || this.activePreset === "colonization" || this.activePreset === "techno_lords")
                               ? 0.24
                               : conflictActive ? 0.17 : 0.08;
                             const loserFirst = (p.health + randRange(-0.18, 0.18)) < other.health;
@@ -2533,8 +2891,10 @@
                             applyCombatHit(loser, randRange(dmgBase * 0.75, dmgBase * 1.25));
                             applyCombatHit(winner, randRange(dmgBase * 0.25, dmgBase * 0.65));
 
-                            if (this.activePreset === "bread_riot" || this.activePreset === "revolution") {
-                              const loot = Math.min(loser.wealth * 0.22, 16);
+                            if (this.activePreset === "bread_riot" || this.activePreset === "revolution" || this.activePreset === "mad_max" || this.activePreset === "full_chaos" || this.activePreset === "techno_lords") {
+                              const lootCap = (this.activePreset === "mad_max" || this.activePreset === "full_chaos") ? 22 : 16;
+                              const lootRate = (this.activePreset === "mad_max" || this.activePreset === "full_chaos") ? 0.32 : 0.22;
+                              const loot = Math.min(loser.wealth * lootRate, lootCap);
                               if (loot > 0.5) {
                                 loser.wealth = Math.max(0, loser.wealth - loot);
                                 winner.wealth += loot;
@@ -3011,6 +3371,34 @@
           }
         }
         p.wealth = Math.max(0, p.wealth + income - upkeep);
+        if (this.activePreset === "capitalism") {
+          p.wealth = Math.max(0, p.wealth + income * 0.28 + (p.wealth > q75 ? p.wealth * 0.006 * dt : 0));
+        } else if (this.activePreset === "socialism") {
+          if (p.wealth > q75) {
+            p.wealth = Math.max(q50, p.wealth - (p.wealth - q75) * 0.055 * dt);
+          } else if (p.wealth < q50) {
+            p.wealth += (p.wealth < q25 ? 4.8 : 2.1) * dt;
+          }
+        } else if (this.activePreset === "communism") {
+          p.wealth = Math.max(0, p.wealth + (meanWealth - p.wealth) * 0.32 * dt);
+        } else if (this.activePreset === "oligarchy") {
+          if (p.wealth > q75) p.wealth += (income * 0.24 + 2.2 * dt);
+          else if (p.wealth < q50) p.wealth = Math.max(0, p.wealth - 1.4 * dt);
+        } else if (this.activePreset === "techno_lords") {
+          if (p.wealth > q75) p.wealth += (income * 1.1 + 3.2 * dt);
+          else if (p.wealth < q50) p.wealth = Math.max(0, p.wealth - (income * 0.22 + 1.2 * dt));
+        } else if (this.activePreset === "colonization") {
+          const onMet = bestSpot && bestSpot.isMetropole;
+          if (onMet) p.wealth += income * 0.35;
+          else p.wealth = Math.max(0, p.wealth - income * 0.22);
+        } else if (this.activePreset === "mad_max") {
+          if (curCityId !== 0) {
+            p.wealth = Math.max(0, p.wealth - (income * 0.45 + 1.8 * dt));
+          }
+        } else if (this.activePreset === "ai_governance") {
+          if (p.wealth < q50) p.wealth += 3.5 * dt;
+          else if (p.wealth > q75) p.wealth -= (p.wealth - q75) * 0.03 * dt;
+        }
 
         // Dynamic political coalition realignment (spectrum inertia + volatility + recruitment + conviction persuasion)
         if (doSocial && p.age >= 16 && p.politicsCooldown <= 0 && Math.random() < realignProb * (0.65 + volat * 1.85) * 3) {
@@ -3082,7 +3470,15 @@
         const ageHealthWear = Math.max(0, lifeRatio - 0.30) * 0.44 + (p.age < 4 ? 0.05 : 0);
         const shockHealthAdj = shockType === "famine" ? -0.18 : shockType === "plague" ? -0.10 : shockType === "boom" ? 0.05 : 0;
         const careHealthAdj = hasCaregiver ? 0.08 : 0;
-        const targetHealth = clamp(0.78 + vit * 0.18 + wealthHealthAdj + envHealthAdj - ageHealthWear + shockHealthAdj + careHealthAdj, 0.24, 0.99);
+        let regimeHealthAdj = 0;
+        if (this.activePreset === "socialism" || this.activePreset === "altruism" || this.activePreset === "ai_governance") {
+          regimeHealthAdj = 0.10;
+        } else if (this.activePreset === "oligarchy" || this.activePreset === "techno_lords") {
+          regimeHealthAdj = p.wealth > q75 ? 0.08 : p.wealth < q25 ? -0.05 : 0;
+        } else if (this.activePreset === "mad_max" && curCityId !== 0) {
+          regimeHealthAdj = -0.14;
+        }
+        const targetHealth = clamp(0.78 + vit * 0.18 + wealthHealthAdj + envHealthAdj - ageHealthWear + shockHealthAdj + careHealthAdj + regimeHealthAdj, 0.24, 0.99);
 
         let healthDelta = (targetHealth - p.health) * 0.16 * dt;
         if (p.wealth < 1.5) healthDelta -= 0.025 * dt;
@@ -4302,6 +4698,10 @@
         conflictIntensity: this.conflictIntensity || 0,
         warCasualties: this.warCasualties || 0,
         hallCaptures: this.hallCaptures || 0,
+        electionCycles: this.electionCycles || 0,
+        altruismGifts: this.altruismGifts || 0,
+        tributePulses: this.tributePulses || 0,
+        aiDirectives: this.aiDirectives || 0,
         socialClimate: this.socialClimate ? { ...this.socialClimate } : { tribalism: 0.25, wealthGap: 0.35, volatility: 0.30 },
         groupRules: (this.groupRules || []).map((r) => ({ id: r.id, groupA: r.groupA, action: r.action, groupB: r.groupB })),
         activePreset: this.activePreset || "pluralism",

@@ -61,7 +61,35 @@
   const dramaPillLabel = document.getElementById("drama-pill-label");
   const dramaStatusEl = document.getElementById("drama-status");
   const dramaMenu = document.getElementById("drama-menu");
+  const dramaActiveDescEl = document.getElementById("drama-active-desc");
+  const dramaTabBtns = document.querySelectorAll("[data-drama-tab]");
   const fpsBadge = document.getElementById("fps-badge");
+
+  const SCENARIO_META = {
+    pluralism: { label: "Peace", short: "Peaceful", cat: "governance", desc: "Balanced mixing, open intermarriage, calm towns.", urgent: false },
+    democracy: { label: "Democracy", short: "Democracy", cat: "governance", desc: "Periodic election waves rotate City Hall majorities.", urgent: false },
+    oligarchy: { label: "Oligarchy", short: "Oligarchy", cat: "governance", desc: "Wealthy enclaves lock power and steepen the wealth gap.", urgent: false },
+    dictatorship: { label: "Dictatorship", short: "Dictatorship", cat: "governance", desc: "Single-party regime extracts tribute and polices dissent.", urgent: true },
+    colonization: { label: "Colonization", short: "Colonization", cat: "governance", desc: "Central metropole siphons tribute from subject towns.", urgent: true },
+    ai_governance: { label: "AI Governance", short: "AI Rule", cat: "governance", desc: "Algorithmic optimizer dampens clashes and equalizes care.", urgent: false },
+    capitalism: { label: "Capitalism", short: "Capitalism", cat: "economy", desc: "High growth and compounding returns sharpen class mobility.", urgent: false },
+    socialism: { label: "Socialism", short: "Socialism", cat: "economy", desc: "Progressive redistribution funds health and shared prosperity.", urgent: false },
+    communism: { label: "Communism", short: "Communism", cat: "economy", desc: "Equalized communes enforce collective wealth sharing.", urgent: true },
+    gilded: { label: "Gilded Divide", short: "Gilded", cat: "economy", desc: "Extreme wealth inequality sparks entrenched elite enclaves.", urgent: false },
+    techno_lords: { label: "Techno Lords", short: "Techno Lords", cat: "economy", desc: "Tech barons drain outer hills with mechanized enforcers.", urgent: true },
+    altruism: { label: "Altruism", short: "Altruism", cat: "ideology", desc: "Neighbors gift credits freely and heal struggling strangers.", urgent: false },
+    revival: { label: "Faith Revival", short: "Revival", cat: "ideology", desc: "Solari zeal surges past normal caps and rallies believers.", urgent: false },
+    culture_war: { label: "Culture War", short: "Polarized", cat: "ideology", desc: "Rival ideological blocs segregate and clash in town squares.", urgent: false },
+    holy_war: { label: "Holy War", short: "Holy War", cat: "ideology", desc: "Sacred crusades march across hills with forced conversions.", urgent: true },
+    bread_riot: { label: "Bread Riot", short: "Bread Riot", cat: "war", desc: "Low-wealth crowds storm uphill halls to seize hoarded gold.", urgent: true },
+    city_war: { label: "City-State War", short: "City War", cat: "war", desc: "Rival hill alliances clash in streets to capture City Halls.", urgent: true },
+    revolution: { label: "Revolution", short: "Revolution", cat: "war", desc: "Uprising brigades topple conservative and elite strongholds.", urgent: true },
+    martial_law: { label: "Martial Law", short: "Martial Law", cat: "war", desc: "Garrison patrols lock down squares against rebel ambushes.", urgent: true },
+    mad_max: { label: "Mad Max", short: "Mad Max", cat: "war", desc: "Scorched wasteland scavengers raid around the lone Citadel.", urgent: true },
+    full_chaos: { label: "Full Chaos", short: "Full Chaos", cat: "war", desc: "Every faction fights and loots across lawless streets.", urgent: true },
+    custom: { label: "Custom", short: "Custom", cat: "governance", desc: "Custom social climate dials and faction interaction rules.", urgent: false }
+  };
+  let activeDramaCat = "governance";
 
   const sidebar = document.getElementById("sidebar");
   const sidebarToggle = document.getElementById("sidebar-toggle");
@@ -103,6 +131,7 @@
   const mxQuickActionsEl = document.getElementById("mx-quick-actions");
   const mxQaLabelEl = document.getElementById("mx-qa-label");
   const mxQaOpenRulesBtn = document.getElementById("mx-qa-open-rules");
+  const rulesDramaTabBtns = document.querySelectorAll("[data-rules-tab]");
   const rulesPresetBtns = document.querySelectorAll("[data-social-preset]");
   const rulesPresetMetaEl = document.getElementById("rules-preset-meta");
   const tensionMetaEl = document.getElementById("tension-meta");
@@ -718,8 +747,33 @@
     shockPillBtn.setAttribute("aria-expanded", String(open));
   }
 
+  function setDramaTab(cat) {
+    const validCat = (cat === "governance" || cat === "economy" || cat === "ideology" || cat === "war")
+      ? cat
+      : "governance";
+    activeDramaCat = validCat;
+    dramaTabBtns.forEach((t) => {
+      const isAct = t.dataset.dramaTab === validCat;
+      t.classList.toggle("active", isAct);
+      t.setAttribute("aria-selected", String(isAct));
+    });
+    rulesDramaTabBtns.forEach((t) => {
+      const isAct = t.dataset.rulesTab === validCat;
+      t.classList.toggle("active", isAct);
+      t.setAttribute("aria-selected", String(isAct));
+    });
+    rulesPresetBtns.forEach((btn) => {
+      const btnCat = btn.dataset.dramaCat || "governance";
+      btn.classList.toggle("tab-hidden", btnCat !== validCat);
+    });
+  }
+
   function setDramaMenuOpen(open) {
     if (!dramaMenu || !dramaPillBtn) return;
+    if (open) {
+      const curMeta = SCENARIO_META[sim.activePreset || "pluralism"];
+      setDramaTab((curMeta && curMeta.cat) || activeDramaCat || "governance");
+    }
     dramaMenu.classList.toggle("hidden", !open);
     dramaPillBtn.classList.toggle("open", open);
     dramaPillBtn.setAttribute("aria-expanded", String(open));
@@ -1713,17 +1767,17 @@
     let rateDelta = 0;
     let volMult = 1.0;
 
-    if (/birth|bond|coming_of_age|recovery|shock_boom|prosperity/.test(key)) {
+    if (/birth|bond|coming_of_age|recovery|shock_boom|prosperity|gift|drama_altruism/.test(key)) {
       mood = "joyful";
       pitchDelta = 0.09;
       rateDelta = 0.08;
       volMult = 1.08;
-    } else if (/outbreak|shock_plague|clash|battle|capture|flee|drama_riot|drama_war|drama_crusade|drama_revolution/.test(key)) {
+    } else if (/outbreak|shock_plague|clash|battle|capture|flee|drama_riot|drama_war|drama_crusade|drama_revolution|drama_madmax|drama_chaos/.test(key)) {
       mood = "urgent";
       pitchDelta = 0.11;
       rateDelta = 0.13;
       volMult = 1.12;
-    } else if (/debate|pol_shift|coalition|drama_culture/.test(key)) {
+    } else if (/debate|pol_shift|coalition|election|drama_culture|drama_democracy|drama_dictatorship|drama_colonization|drama_communism/.test(key)) {
       mood = "emphatic";
       pitchDelta = (id % 2 === 0) ? 0.06 : -0.05;
       rateDelta = 0.09;
@@ -1733,7 +1787,7 @@
       pitchDelta = 0.07;
       rateDelta = 0.06;
       volMult = 1.07;
-    } else if (/drama_gilded|drama_martial/.test(key)) {
+    } else if (/drama_gilded|drama_martial|drama_oligarchy|drama_techno|drama_capitalism/.test(key)) {
       mood = "sharp";
       pitchDelta = -0.05;
       rateDelta = 0.04;
@@ -1748,7 +1802,7 @@
       pitchDelta = -0.10;
       rateDelta = -0.11;
       volMult = 0.86;
-    } else if (/elder|elderhood|faith|faith_shift|secular|youth|migration|inheritance/.test(key)) {
+    } else if (/elder|elderhood|faith|faith_shift|secular|youth|migration|inheritance|drama_ai|drama_socialism/.test(key)) {
       mood = "reflective";
       pitchDelta = -0.03;
       rateDelta = -0.06;
@@ -2480,6 +2534,8 @@
       for (let i = 0; i < dramaTour.length; i++) {
         const sc = dramaTour[i];
         setDramaMenuOpen(true);
+        const scCat = (SCENARIO_META[sc.id] && SCENARIO_META[sc.id].cat) || "governance";
+        setDramaTab(scCat);
         const btn = dramaMenu.querySelector(`[data-social-preset="${sc.id}"]`);
         setDemoCaption(sc.text, true, sc.clip);
         if (btn) {
@@ -4655,6 +4711,8 @@
     { key: "battle", label: "Street Fight", icon: "⚔", color: "#fb923c" },
     { key: "capture", label: "Hall Capture", icon: "⚑", color: "#fde047" },
     { key: "flee", label: "Civilian Flight", icon: "!", color: "#fbbf24" },
+    { key: "election", label: "Election Wave", icon: "⚑", color: "#38bdf8" },
+    { key: "gift", label: "Mutual Aid Gift", icon: "✦", color: "#4ade80" },
     { key: "loss", label: "Bereavement / Loss", icon: "†", color: "#94a3b8" }
   ];
 
@@ -4673,14 +4731,26 @@
     { key: "shock_boom", label: "Shock: Boom", icon: "✦", color: "#4ade80" },
     { key: "shock_famine", label: "Shock: Famine", icon: "•", color: "#fb923c" },
     { key: "shock_plague", label: "Shock: Plague", icon: "✚", color: "#f87171" },
+    { key: "drama_democracy", label: "Drama: Democracy", icon: "⚑", color: "#38bdf8" },
+    { key: "drama_oligarchy", label: "Drama: Oligarchy", icon: "◈", color: "#fbbf24" },
+    { key: "drama_dictatorship", label: "Drama: Dictatorship", icon: "★", color: "#a855f7" },
+    { key: "drama_colonization", label: "Drama: Colonization", icon: "➤", color: "#eab308" },
+    { key: "drama_ai", label: "Drama: AI Governance", icon: "◎", color: "#22d3ee" },
+    { key: "drama_capitalism", label: "Drama: Capitalism", icon: "◈", color: "#4ade80" },
+    { key: "drama_socialism", label: "Drama: Socialism", icon: "✦", color: "#34d399" },
+    { key: "drama_communism", label: "Drama: Communism", icon: "★", color: "#f43f5e" },
     { key: "drama_gilded", label: "Drama: Class Divide", icon: "◈", color: "#fbbf24" },
+    { key: "drama_techno", label: "Drama: Techno Lords", icon: "⚡", color: "#38bdf8" },
+    { key: "drama_altruism", label: "Drama: Altruism", icon: "♥", color: "#6ee7b7" },
     { key: "drama_revival", label: "Drama: Faith Revival", icon: "✧", color: "#c084fc" },
     { key: "drama_culture", label: "Drama: Culture War", icon: "⚡", color: "#fb7185" },
+    { key: "drama_crusade", label: "Drama: Holy War", icon: "✦", color: "#fbbf24" },
     { key: "drama_riot", label: "Drama: Bread Riot", icon: "🔥", color: "#f97316" },
     { key: "drama_war", label: "Drama: City-State War", icon: "⚔", color: "#38bdf8" },
-    { key: "drama_crusade", label: "Drama: Holy War", icon: "✦", color: "#fbbf24" },
     { key: "drama_revolution", label: "Drama: Revolution", icon: "⚑", color: "#f43f5e" },
-    { key: "drama_martial", label: "Drama: Martial Law", icon: "🛡", color: "#a855f7" }
+    { key: "drama_martial", label: "Drama: Martial Law", icon: "🛡", color: "#a855f7" },
+    { key: "drama_madmax", label: "Drama: Mad Max", icon: "🔥", color: "#f97316" },
+    { key: "drama_chaos", label: "Drama: Full Chaos", icon: "⚔", color: "#fb7185" }
   ];
 
   const CHAT_ROW_PITCH = 23;
@@ -5228,19 +5298,6 @@
     rally: "rallies to hall"
   };
 
-  const PRESET_LABELS = {
-    pluralism: "Peaceful",
-    gilded: "Gilded",
-    revival: "Revival",
-    culture_war: "Polarized",
-    bread_riot: "Bread Riot",
-    city_war: "City War",
-    holy_war: "Holy War",
-    revolution: "Revolution",
-    martial_law: "Martial Law",
-    custom: "Custom"
-  };
-
   function populateGroupSelect(selEl, includeOthers) {
     if (!selEl) return;
     selEl.replaceChildren();
@@ -5350,38 +5407,30 @@
     if (tensionMetaEl) tensionMetaEl.textContent = `Tension ${Math.round((sim.tensionLevel || 0) * 100)}%`;
 
     const preset = sim.activePreset || "custom";
-    if (rulesPresetMetaEl) rulesPresetMetaEl.textContent = PRESET_LABELS[preset] || "Custom";
+    const meta = SCENARIO_META[preset] || SCENARIO_META.custom;
+    if (rulesPresetMetaEl) rulesPresetMetaEl.textContent = meta.short;
     rulesPresetBtns.forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.socialPreset === preset);
     });
+    if (dramaActiveDescEl) {
+      dramaActiveDescEl.textContent = meta.desc;
+    }
 
     const rules = sim.groupRules || [];
     if (dramaPillLabel && dramaPillBtn) {
-      const dNameMap = {
-        pluralism: "Peace",
-        gilded: "Gilded Divide",
-        revival: "Faith Revival",
-        culture_war: "Culture War",
-        bread_riot: "Bread Riot",
-        city_war: "City-State War",
-        holy_war: "Holy War",
-        revolution: "Revolution",
-        martial_law: "Martial Law",
-        custom: "Custom"
-      };
       const isActiveDrama = preset !== "pluralism" || rules.length > 0;
       dramaPillLabel.textContent = "Drama";
       dramaPillBtn.classList.toggle("has-drama", isActiveDrama);
       dramaPillBtn.setAttribute(
         "data-tip",
         isActiveDrama
-          ? `Active: ${dNameMap[preset] || "Custom"} · Tap to switch`
+          ? `Active: ${meta.label} · Tap to switch`
           : "Switch society drama scenario"
       );
       if (dramaStatusEl) {
         if (isActiveDrama) {
           dramaStatusEl.style.display = "";
-          dramaStatusEl.textContent = dNameMap[preset] || "Custom";
+          dramaStatusEl.textContent = meta.label;
         } else {
           dramaStatusEl.style.display = "none";
         }
@@ -5443,16 +5492,27 @@
       ruleActionEl.addEventListener("change", syncRuleBuilderVisibility);
     }
 
+    dramaTabBtns.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        setDramaTab(tab.dataset.dramaTab || "governance");
+      });
+    });
+
+    rulesDramaTabBtns.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        setDramaTab(tab.dataset.rulesTab || "governance");
+      });
+    });
+
     rulesPresetBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
         setDramaMenuOpen(false);
         const pId = btn.dataset.socialPreset;
         sim.applySocialPreset(pId);
+        const scMeta = SCENARIO_META[pId];
+        if (scMeta && scMeta.cat) setDramaTab(scMeta.cat);
         renderRulesUI();
-        if (
-          ui.camPreset === "director" &&
-          (pId === "bread_riot" || pId === "city_war" || pId === "holy_war" || pId === "revolution" || pId === "martial_law")
-        ) {
+        if (ui.camPreset === "director" && scMeta && scMeta.urgent) {
           ui.pendingImportantKind = "crisis";
           ui.pendingImportantUrgent = true;
           ui.urgentDelay = 0.6;
