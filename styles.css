@@ -750,9 +750,9 @@ body {
   z-index: 20;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px 5px 6px;
-  border-radius: 13px;
+  gap: 0;
+  padding: 4px;
+  border-radius: 12px;
   background: rgba(11, 16, 28, 0.72);
   border: 1px solid rgba(148, 163, 184, 0.22);
   backdrop-filter: blur(14px);
@@ -763,9 +763,9 @@ body {
 }
 
 .brand-badge-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   display: block;
   flex-shrink: 0;
 }
@@ -3189,13 +3189,13 @@ body {
   .brand-badge {
     top: 10px;
     left: 10px;
-    padding: 4px 10px 4px 5px;
-    gap: 6px;
+    padding: 3px;
+    border-radius: 10px;
   }
   .brand-badge-icon {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
   }
   .brand-badge-name {
     font-size: 14px;

@@ -413,7 +413,7 @@
           for (let sIdx = 0; sIdx < this.hotspots.length; sIdx++) {
             const s = this.hotspots[sIdx];
             const r = Math.hypot(x - s.x, z - s.z);
-            const rFlat = 58;
+            const rFlat = 70;
             const rHill = s.radius * 0.90;
             if (r <= rFlat) {
               h = s.hillHeight;
@@ -489,7 +489,7 @@
           vx: 0,
           vz: 0,
           radius: randRange(390, 460),
-          hallRadius: 48,
+          hallRadius: 58,
           baseRichness: randRange(1.0, 1.38),
           richness: 1.0,
           crowdMult: 1.0,

@@ -507,7 +507,7 @@
     </div>
   </div>
 
-  <script src="renderer.js?v=1.5.4"></script>
+  <script src="renderer.js?v=1.5.5"></script>
   <script>
     (function () {
       "use strict";
@@ -704,8 +704,8 @@
             indices.push(topCenter, topRing + ((i + 1) % segs), topRing + i);
           }
         }
-        addRingPrism(-0.08, 0.0, 1.32, 1.24, 32, 2.0);
-        addRingPrism(-0.015, 0.004, 1.26, 1.26, 32, 5.0);
+        addRingPrism(-0.08, 0.0, 1.56, 1.48, 32, 2.0);
+        addRingPrism(-0.015, 0.004, 1.50, 1.50, 32, 5.0);
         return {
           vertices: new Float32Array(verts),
           indices: new Uint16Array(indices),
@@ -731,8 +731,8 @@
       const cam = {
         yaw: 0.65,
         pitch: 0.34,
-        dist: 258,
-        targetY: 60,
+        dist: 245,
+        targetY: 42,
         goalYaw: null,
         goalPitch: null,
         goalDist: null,
@@ -744,13 +744,13 @@
           b.classList.toggle("active", b.dataset.cam === preset);
         });
         if (preset === "hero") {
-          cam.goalPitch = 0.34; cam.goalDist = 258; cam.goalTargetY = 60;
+          cam.goalPitch = 0.34; cam.goalDist = 245; cam.goalTargetY = 42;
         } else if (preset === "front") {
-          cam.goalYaw = 0.0; cam.goalPitch = 0.22; cam.goalDist = 248; cam.goalTargetY = 60;
+          cam.goalYaw = 0.0; cam.goalPitch = 0.22; cam.goalDist = 235; cam.goalTargetY = 42;
         } else if (preset === "crown") {
-          cam.goalPitch = 0.24; cam.goalDist = 155; cam.goalTargetY = 102;
+          cam.goalPitch = 0.24; cam.goalDist = 145; cam.goalTargetY = 74;
         } else if (preset === "top") {
-          cam.goalPitch = 1.18; cam.goalDist = 250; cam.goalTargetY = 44;
+          cam.goalPitch = 1.18; cam.goalDist = 255; cam.goalTargetY = 32;
         }
       }
 
@@ -1071,7 +1071,7 @@
         gl.uniform1f(loc.time, nowSec);
 
         const HALL_SCALE = 46;
-        const FINIAL_SCALE = 13.5;
+        const FINIAL_SCALE = 10.5;
 
         // 1. Studio Plinth Disc
         instData[0] = 0; instData[1] = 0;

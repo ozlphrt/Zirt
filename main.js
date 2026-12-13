@@ -5460,7 +5460,7 @@
     const rules = sim.groupRules || [];
     if (dramaPillLabel && dramaPillBtn) {
       const isActiveDrama = preset !== "pluralism" || rules.length > 0;
-      dramaPillLabel.textContent = "Drama";
+      dramaPillLabel.textContent = isActiveDrama ? meta.label : "Drama";
       dramaPillBtn.classList.toggle("has-drama", isActiveDrama);
       dramaPillBtn.setAttribute(
         "data-tip",
@@ -5469,12 +5469,7 @@
           : "Switch society drama scenario"
       );
       if (dramaStatusEl) {
-        if (isActiveDrama) {
-          dramaStatusEl.style.display = "";
-          dramaStatusEl.textContent = meta.label;
-        } else {
-          dramaStatusEl.style.display = "none";
-        }
+        dramaStatusEl.style.display = "none";
       }
     }
     if (rulesTabCountEl) {
