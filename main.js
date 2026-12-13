@@ -1279,6 +1279,7 @@
     let elderW = 0;
     let movingW = 0;
     let sickW = 0;
+    let fightW = 0;
     const coalW = [0, 0, 0, 0, 0];
 
     const people = sim.people;
@@ -1298,6 +1299,7 @@
       else if (p.age >= 66) elderW += w;
       movingW += w * Math.min(1, p._walkAmp || 0);
       if ((p.health ?? 1) < 0.45) sickW += w;
+      if (p._fightTimer > 0) fightW += w;
       const cIdx = p.coalition | 0;
       if (cIdx >= 0 && cIdx < 5) coalW[cIdx] += w;
     }
@@ -1309,6 +1311,7 @@
     const elderShare = totalW > 0.0001 ? elderW * invW : 0;
     const activity = totalW > 0.0001 ? movingW * invW : 0;
     const sickShare = totalW > 0.0001 ? sickW * invW : 0;
+    const fightShare = totalW > 0.0001 ? fightW * invW : 0;
 
     let coalMix = 0;
     if (totalW > 0.0001) {
@@ -1325,8 +1328,9 @@
     const density = Math.max(0, Math.min(1, Math.sqrt(totalW / 28)));
     const shockType = sim.shock && sim.shock.type ? sim.shock.type : "";
     const tension = sim.tensionLevel || 0;
-    const distress = Math.max(0, Math.min(1, sickShare * 1.25 + tension * 0.28 + (shockType === "plague" || shockType === "famine" ? 0.35 : 0)));
-    const liveliness = Math.max(0, Math.min(1, 0.35 + activity * 0.45 + childShare * 0.35 + coalMix * 0.25 + tension * 0.24 + (shockType === "boom" ? 0.28 : 0) - sickShare * 0.25));
+    const conflict = sim.conflictIntensity || 0;
+    const distress = Math.max(0, Math.min(1, sickShare * 1.25 + tension * 0.28 + fightShare * 1.4 + conflict * 0.35 + (shockType === "plague" || shockType === "famine" ? 0.35 : 0)));
+    const liveliness = Math.max(0, Math.min(1, 0.35 + activity * 0.45 + childShare * 0.35 + coalMix * 0.25 + tension * 0.24 + fightShare * 0.9 + conflict * 0.35 + (shockType === "boom" ? 0.28 : 0) - sickShare * 0.25));
 
     return {
       density,
@@ -1337,6 +1341,8 @@
       elderShare,
       activity,
       sickShare,
+      fightShare,
+      conflict,
       distress,
       liveliness
     };
@@ -1352,6 +1358,7 @@
     let highBed = null;
     let stepBed = null;
     let lastBurstsAt = 0;
+    let lastClashAudioAt = 0;
     let failed = false;
 
     function buildNoiseBuffer(audioCtx) {
@@ -1509,6 +1516,51 @@
       } catch (_) {}
     }
 
+    function triggerClashImpact(tel, nowMs) {
+      if (!ctx || !noiseBuffer || !masterGain || ctx.state !== "running") return;
+      try {
+        const t = ctx.currentTime;
+        const intensity = Math.min(1, (tel.fightShare || 0) * 5 + (tel.conflict || 0) * 0.65);
+
+        const osc = ctx.createOscillator();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(145 + Math.random() * 55, t);
+        osc.frequency.exponentialRampToValueAtTime(48, t + 0.11);
+        const punchEnv = ctx.createGain();
+        punchEnv.gain.setValueAtTime(0.0001, t);
+        punchEnv.gain.linearRampToValueAtTime(0.18 + intensity * 0.22, t + 0.01);
+        punchEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        osc.connect(punchEnv);
+        punchEnv.connect(masterGain);
+        osc.start(t);
+        osc.stop(t + 0.15);
+
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 1150 + Math.random() * 550;
+        bp.Q.value = 1.8;
+        const crackEnv = ctx.createGain();
+        crackEnv.gain.setValueAtTime(0.0001, t);
+        crackEnv.gain.linearRampToValueAtTime(0.10 + intensity * 0.14, t + 0.008);
+        crackEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+        src.connect(bp);
+        if (ctx.createStereoPanner) {
+          const pan = ctx.createStereoPanner();
+          pan.pan.value = (Math.random() * 2 - 1) * 0.72;
+          bp.connect(pan);
+          pan.connect(crackEnv);
+        } else {
+          bp.connect(crackEnv);
+        }
+        crackEnv.connect(masterGain);
+        src.start(t, Math.random() * Math.max(0.5, noiseBuffer.duration - 0.5), 0.14);
+        src.stop(t + 0.15);
+        lastClashAudioAt = nowMs;
+      } catch (_) {}
+    }
+
     function update(tel, state, nowMs = performance.now()) {
       if (!ctx || !masterGain) return;
       const t = ctx.currentTime || 0;
@@ -1521,7 +1573,8 @@
 
       const crowdLevel = tel.density * Math.pow(tel.closeness, 1.35);
       const duck = state.demoRunning ? 0.32 : (state.speaking ? 0.52 : 1.0);
-      const targetMaster = Math.min(0.16, 0.16 * crowdLevel * duck);
+      const maxMaster = 0.16 + (tel.conflict || 0) * 0.06;
+      const targetMaster = Math.min(0.22, maxMaster * crowdLevel * duck);
       masterGain.gain.setTargetAtTime(targetMaster, t, tau);
 
       if (lowBed) {
@@ -1550,6 +1603,9 @@
         const interval = 950 - tel.liveliness * 450;
         if (nowMs - lastBurstsAt >= interval) {
           triggerMurmurBurst(tel, nowMs);
+        }
+        if (((tel.fightShare || 0) > 0.015 || (tel.conflict || 0) > 0.48) && nowMs - lastClashAudioAt >= 360 + Math.random() * 290) {
+          triggerClashImpact(tel, nowMs);
         }
       }
     }
@@ -1662,7 +1718,7 @@
       pitchDelta = 0.09;
       rateDelta = 0.08;
       volMult = 1.08;
-    } else if (/outbreak|shock_plague|clash/.test(key)) {
+    } else if (/outbreak|shock_plague|clash|battle|capture|flee|drama_riot|drama_war|drama_crusade|drama_revolution/.test(key)) {
       mood = "urgent";
       pitchDelta = 0.11;
       rateDelta = 0.13;
@@ -1677,7 +1733,7 @@
       pitchDelta = 0.07;
       rateDelta = 0.06;
       volMult = 1.07;
-    } else if (/drama_gilded/.test(key)) {
+    } else if (/drama_gilded|drama_martial/.test(key)) {
       mood = "sharp";
       pitchDelta = -0.05;
       rateDelta = 0.04;
@@ -4596,6 +4652,9 @@
     { key: "recovery", label: "Recovery", icon: "✚", color: "#4ade80" },
     { key: "inherit", label: "Inheritance", icon: "◈", color: "#f59e0b" },
     { key: "clash", label: "Faction Clash", icon: "⚡", color: "#fb7185" },
+    { key: "battle", label: "Street Fight", icon: "⚔", color: "#fb923c" },
+    { key: "capture", label: "Hall Capture", icon: "⚑", color: "#fde047" },
+    { key: "flee", label: "Civilian Flight", icon: "!", color: "#fbbf24" },
     { key: "loss", label: "Bereavement / Loss", icon: "†", color: "#94a3b8" }
   ];
 
@@ -4616,7 +4675,12 @@
     { key: "shock_plague", label: "Shock: Plague", icon: "✚", color: "#f87171" },
     { key: "drama_gilded", label: "Drama: Class Divide", icon: "◈", color: "#fbbf24" },
     { key: "drama_revival", label: "Drama: Faith Revival", icon: "✧", color: "#c084fc" },
-    { key: "drama_culture", label: "Drama: Culture War", icon: "⚡", color: "#fb7185" }
+    { key: "drama_culture", label: "Drama: Culture War", icon: "⚡", color: "#fb7185" },
+    { key: "drama_riot", label: "Drama: Bread Riot", icon: "🔥", color: "#f97316" },
+    { key: "drama_war", label: "Drama: City-State War", icon: "⚔", color: "#38bdf8" },
+    { key: "drama_crusade", label: "Drama: Holy War", icon: "✦", color: "#fbbf24" },
+    { key: "drama_revolution", label: "Drama: Revolution", icon: "⚑", color: "#f43f5e" },
+    { key: "drama_martial", label: "Drama: Martial Law", icon: "🛡", color: "#a855f7" }
   ];
 
   const CHAT_ROW_PITCH = 23;
@@ -5169,6 +5233,11 @@
     gilded: "Gilded",
     revival: "Revival",
     culture_war: "Polarized",
+    bread_riot: "Bread Riot",
+    city_war: "City War",
+    holy_war: "Holy War",
+    revolution: "Revolution",
+    martial_law: "Martial Law",
     custom: "Custom"
   };
 
@@ -5293,6 +5362,11 @@
         gilded: "Gilded Divide",
         revival: "Faith Revival",
         culture_war: "Culture War",
+        bread_riot: "Bread Riot",
+        city_war: "City-State War",
+        holy_war: "Holy War",
+        revolution: "Revolution",
+        martial_law: "Martial Law",
         custom: "Custom"
       };
       const isActiveDrama = preset !== "pluralism" || rules.length > 0;
@@ -5372,8 +5446,17 @@
     rulesPresetBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
         setDramaMenuOpen(false);
-        sim.applySocialPreset(btn.dataset.socialPreset);
+        const pId = btn.dataset.socialPreset;
+        sim.applySocialPreset(pId);
         renderRulesUI();
+        if (
+          ui.camPreset === "director" &&
+          (pId === "bread_riot" || pId === "city_war" || pId === "holy_war" || pId === "revolution" || pId === "martial_law")
+        ) {
+          ui.pendingImportantKind = "crisis";
+          ui.pendingImportantUrgent = true;
+          ui.urgentDelay = 0.6;
+        }
       });
     });
 

@@ -222,6 +222,7 @@
     uniform float u_aspect;
     uniform float u_tanHalfFov;
     uniform float u_time;
+    uniform float u_tension;
 
     in vec2 v_ndc;
     out vec4 fragColor;
@@ -234,7 +235,16 @@
         u_camRight * (v_ndc.x * u_aspect * u_tanHalfFov) +
         u_camUp * (v_ndc.y * u_tanHalfFov)
       );
-      fragColor = vec4(clamp(evalGoldenSky(ray, u_time, true), 0.0, 1.0), 1.0);
+      vec3 sky = clamp(evalGoldenSky(ray, u_time, true), 0.0, 1.0);
+      float stormT = smoothstep(0.30, 0.95, u_tension) * 0.58;
+      if (stormT > 0.001) {
+        float horizBand = exp(-abs(ray.y) * 8.5);
+        vec3 stormZenith = vec3(0.055, 0.048, 0.095);
+        vec3 stormEmber = vec3(0.76, 0.25, 0.16);
+        vec3 stormTarget = mix(stormZenith, stormEmber, horizBand * 0.85 + 0.10);
+        sky = mix(sky, stormTarget, stormT);
+      }
+      fragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
     }
   `;
 
@@ -2425,7 +2435,15 @@
         civic: 0,
         shock_boom: 0,
         shock_famine: 0,
-        shock_plague: 0
+        shock_plague: 0,
+        drama_gilded: 0,
+        drama_revival: 0,
+        drama_culture: 0,
+        drama_riot: 0,
+        drama_war: 0,
+        drama_crusade: 0,
+        drama_revolution: 0,
+        drama_martial: 0
       };
       this.ambientChatTotal = 0;
     }
@@ -2589,6 +2607,51 @@
             ["Never seen the town this sharply divided.", "Flags, banners, arguments—every single street feels wired."]
           ], "drama_culture");
           return { category: "drama_culture", text: picked.text, reply: picked.reply, accent: "#fb7185", icon: "⚡" };
+        }
+        if (theme === "drama_riot") {
+          const picked = this._pickFreshPair([
+            ["Bread prices just doubled again—marching uphill now!", "Count me in! Nobody starves while the ridge feasts."],
+            ["Everyone grab your banners near the lower square!", "Straight up to the richest hall—no more squeezing us!"],
+            ["They're boarding up the upper terraces right now!", "Won't stop the crowd pouring up the slope."],
+            [`Lower quarters at ${city} are boiling over tonight!`, "About time those velvet halls heard our boots!"]
+          ], "drama_riot");
+          return { category: "drama_riot", text: picked.text, reply: picked.reply, accent: "#f97316", icon: "🔥" };
+        }
+        if (theme === "drama_war") {
+          const picked = this._pickFreshPair([
+            ["Rival banners spotted crossing the central basin!", "Sound the bells—form up in front of the hall!"],
+            [`Our scouts say ${city}'s hill column is already marching!`, "Meet them on the ridge before they reach the plaza!"],
+            ["Get the children and elders clear of the lower valley!", "Hurry—two warbands are closing in right down there!"],
+            ["Hold the terrace! If our hall falls, the whole hill flips!", "Not giving up a single stone—stay beside me!"]
+          ], "drama_war");
+          return { category: "drama_war", text: picked.text, reply: picked.reply, accent: "#38bdf8", icon: "⚔" };
+        }
+        if (theme === "drama_crusade") {
+          const picked = this._pickFreshPair([
+            ["Our sacred banners are marching on the rival hill!", "No compromise—the valley will kneel to true faith!"],
+            ["Look at the hillside—two rival crusades are colliding!", "Stay together, they're converting anyone stranded outside!"],
+            [`Protect the ${city} sanctuary before they breach the gates!`, "Lock arms along the steps—stand fast!"],
+            ["Even neighbors of decades are glaring across the plaza.", "Belief turned to steel overnight across every hill."]
+          ], "drama_crusade");
+          return { category: "drama_crusade", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "✦" };
+        }
+        if (theme === "drama_revolution") {
+          const picked = this._pickFreshPair([
+            ["Every square is rising tonight—bring down the old order!", "To the upper halls! Time to turn the whole city upside down!"],
+            ["Half the guard just threw off their coats and joined us!", "Keep pushing! The plaza belongs to the crowd now!"],
+            [`They're storming ${city} City Hall as we speak!`, "Won't be long till every banner switches sides!"],
+            ["Loyalists are rallying up on the wealthier ridges!", "Then we march right up there and meet them head-on!"]
+          ], "drama_revolution");
+          return { category: "drama_revolution", text: picked.text, reply: picked.reply, accent: "#f43f5e", icon: "⚑" };
+        }
+        if (theme === "drama_martial") {
+          const picked = this._pickFreshPair([
+            ["Keep moving—patrols are clearing minorities off the square!", "Duck toward the side lanes till they pass!"],
+            ["Curfew orders just posted outside the City Hall doors.", "Heard resistance cells are planning an ambush down south."],
+            [`${city} feels like a fortress under lockdown tonight.`, "One wrong word and a squad shuts the whole block down."],
+            ["Meet after dusk near the lower ridge—stay off the main terrace.", "Copy that. Nobody wants to cross a state patrol alone."]
+          ], "drama_martial");
+          return { category: "drama_martial", text: picked.text, reply: picked.reply, accent: "#a855f7", icon: "🛡" };
         }
       }
 
@@ -3055,6 +3118,61 @@
             accent: "#fb7185",
             icon: "⚡"
           };
+        case "drama_riot":
+          return {
+            text: this._pickFreshAmbient([
+              "Lower streets are marching!",
+              "Lock the gates on the hill!",
+              "We demand fair bread now!",
+              "Crowds are surging uphill!"
+            ], "r_riot"),
+            accent: "#f97316",
+            icon: "🔥"
+          };
+        case "drama_war":
+          return {
+            text: this._pickFreshAmbient([
+              "Warbands are on the slope!",
+              "Hold the City Hall plaza!",
+              "Move civilians out of reach!",
+              "Clashes across the valley!"
+            ], "r_war"),
+            accent: "#38bdf8",
+            icon: "⚔"
+          };
+        case "drama_crusade":
+          return {
+            text: this._pickFreshAmbient([
+              "Sacred columns are advancing!",
+              "Guard our temple hill!",
+              "Faiths clashing in the basin!",
+              "Banners rising on the ridge!"
+            ], "r_crusade"),
+            accent: "#fbbf24",
+            icon: "✦"
+          };
+        case "drama_revolution":
+          return {
+            text: this._pickFreshAmbient([
+              "Topple the old elites!",
+              "The uprising is spreading!",
+              "Every square is flipping red!",
+              "No turning back now!"
+            ], "r_revolution"),
+            accent: "#f43f5e",
+            icon: "⚑"
+          };
+        case "drama_martial":
+          return {
+            text: this._pickFreshAmbient([
+              "Stay clear of the patrols!",
+              "Curfew on the upper hill!",
+              "Watch the outer alleyways!",
+              "Quiet—they're sweeping the square!"
+            ], "r_martial"),
+            accent: "#a855f7",
+            icon: "🛡"
+          };
         default:
           return {
             text: this._pickFreshAmbient([
@@ -3106,7 +3224,8 @@
         camUp: gl.getUniformLocation(this.skyProg, "u_camUp"),
         aspect: gl.getUniformLocation(this.skyProg, "u_aspect"),
         tanHalfFov: gl.getUniformLocation(this.skyProg, "u_tanHalfFov"),
-        time: gl.getUniformLocation(this.skyProg, "u_time")
+        time: gl.getUniformLocation(this.skyProg, "u_time"),
+        tension: gl.getUniformLocation(this.skyProg, "u_tension")
       };
 
       // 1. Physical 3D Topographic Base Plate & GPU Heightmap Texture
@@ -4363,7 +4482,11 @@
       gl.uniform3fv(this.skyLoc.camUp, this.camUp);
       gl.uniform1f(this.skyLoc.aspect, this.viewW / Math.max(1, this.viewH));
       gl.uniform1f(this.skyLoc.tanHalfFov, Math.tan(this.fov * 0.5));
+      this._skyTension = this._skyTension === undefined
+        ? (sim.tensionLevel || 0)
+        : this._skyTension + ((sim.tensionLevel || 0) - this._skyTension) * 0.04;
       gl.uniform1f(this.skyLoc.time, nowSec);
+      gl.uniform1f(this.skyLoc.tension, this._skyTension);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       this._syncTerrainGpu(sim);
@@ -4419,7 +4542,8 @@
       gl.enable(gl.BLEND);
       gl.depthMask(false);
 
-      this._ensureGroundCap(sim.hotspots.length * 4 + n * 3 + (showBonds ? n * 12 : 0) + 512 + sim.fx.length * 30);
+      const mobList = sim.mobs || [];
+      this._ensureGroundCap(sim.hotspots.length * 6 + n * 4 + (showBonds ? n * 12 : 0) + 512 + sim.fx.length * 30 + mobList.length * 4);
       let qCount = 0;
 
       for (let i = 0; i < sim.hotspots.length; i++) {
@@ -4445,6 +4569,24 @@
         this._pushGroundQuad(qCount++, spot.x, 0.55, spot.z, 54, 0.04, 0.06, 0.11, 0.42, 1);
         this._pushGroundQuad(qCount++, spot.x, 0.60, spot.z, 58, pr[0], pr[1], pr[2], 0.38, 2);
         this._pushGroundQuad(qCount++, spot.x, 0.62, spot.z, 46, fr[0], fr[1], fr[2], 0.20, 0);
+        if ((spot.siegeProgress || 0) > 0.02) {
+          const [sr, sg, sb] = hexToRgb01(spot.siegeColor || "#fb7185");
+          const spPulse = 0.5 + 0.5 * Math.sin(nowSec * 8 + i);
+          this._pushGroundQuad(qCount++, spot.x, 0.72, spot.z, 64 + spPulse * 5, sr, sg, sb, 0.32 + spot.siegeProgress * 0.45, 2);
+          this._pushGroundQuad(qCount++, spot.x, 0.74, spot.z, 32 + spot.siegeProgress * 28, sr, sg, sb, 0.28 * spot.siegeProgress, 0);
+        }
+        if ((spot.captureFlash || 0) > 0.02) {
+          this._pushGroundQuad(qCount++, spot.x, 0.78, spot.z, 84 * (1.2 - spot.captureFlash * 0.3), 1.0, 0.92, 0.62, spot.captureFlash * 0.55, 0);
+        }
+      }
+
+      // Marching mob & warband rally/march rings
+      for (let i = 0; i < mobList.length; i++) {
+        const m = mobList[i];
+        const [mr, mg, mb] = hexToRgb01(m.color || "#fb7185");
+        const mPulse = 0.5 + 0.5 * Math.sin(nowSec * (m.fighting ? 12 : 6) + m.id);
+        this._pushGroundQuad(qCount++, m.x, 0.70, m.z, m.radius * (0.64 + 0.08 * mPulse), mr, mg, mb, m.fighting ? 0.55 : 0.34, 2);
+        this._pushGroundQuad(qCount++, m.x, 0.68, m.z, m.radius * 0.42, mr, mg, mb, m.fighting ? 0.22 : 0.12, 0);
       }
 
       // Additive local birth flashes illuminating nearby ground right as the heart lands
@@ -4480,6 +4622,10 @@
           this._pushGroundQuad(qCount++, p.x, 0.75, p.z, r * 1.45, 0.01, 0.02, 0.05, 0.28, 1);
         }
 
+        if (p._fightTimer > 0) {
+          const fPulse = 0.5 + 0.5 * Math.sin(nowSec * 18 + p.id);
+          this._pushGroundQuad(qCount++, p.x, 0.94, p.z, r * (1.85 + 0.45 * fPulse), 1.0, 0.42, 0.18, 0.72, 2);
+        }
         if (p.infected > 0) {
           const pulse = 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id);
           this._pushGroundQuad(qCount++, p.x, 0.90, p.z, r * (2.0 + 0.35 * pulse), 0.80, 0.36, 0.32, 0.55 + 0.35 * pulse, 2);
@@ -4664,6 +4810,18 @@
               qCount = this._pushGroundQuadGrid(qCount, f.x, 1.32, f.z, rad2 * 1.18, pc.fR, pc.fG, pc.fB, (1 - t2) * 0.78, 3, rad2 * 1.18 > 55 ? 3 : 1);
             }
           }
+        } else if (f.type === "fight") {
+          const fRad = 7 + t * (f.maxRadius || 28);
+          this._pushGroundQuad(qCount++, f.x, 1.24, f.z, 11 * (1 - t * 0.7), 1.0, 0.84, 0.36, (1 - t) * 0.85, 0);
+          qCount = this._pushGroundQuadGrid(qCount, f.x, 1.26, f.z, fRad, 0.98, 0.42, 0.18, (1 - t) * 0.85, 2, 1);
+        } else if (f.type === "capture") {
+          const capRad = 18 + Math.pow(t, 0.65) * (f.maxRadius || 135);
+          qCount = this._pushGroundQuadGrid(qCount, f.x, 1.30, f.z, capRad * 1.15, fr, fg, fb, (1 - t) * 0.92, 3, capRad > 55 ? 3 : 1);
+          if (t > 0.12) {
+            const t2 = (t - 0.12) / 0.88;
+            const capRad2 = 12 + Math.pow(t2, 0.7) * (f.maxRadius || 135) * 0.75;
+            qCount = this._pushGroundQuadGrid(qCount, f.x, 1.34, f.z, capRad2 * 1.15, 1.0, 0.92, 0.55, (1 - t2) * 0.78, 3, capRad2 > 55 ? 3 : 1);
+          }
         } else {
           const rad = 6 + t * f.maxRadius;
           qCount = this._pushGroundQuadGrid(qCount, f.x, 1.20, f.z, rad * 1.18, fr, fg, fb, (1 - t) * 0.8, 3, rad * 1.18 > 55 ? 3 : 1);
@@ -4770,13 +4928,55 @@
 
       // Overhead brackets removed — couples & kin now use floor-level Shared Couple Halos & subtle ground tethers in Pass 2
 
-      // Vertical soul-tether light threads (deaths) & parabolic sparkle fountain rays (births)
+      // Vertical soul-tether light threads (deaths), parabolic sparkle fountain rays (births), & combat sparks / capture banners
       let birthRayCount = 0;
+      let fightSparkCount = 0;
       for (let i = 0; i < sim.fx.length; i++) {
         const f = sim.fx[i];
-        if (!f.snap) continue;
         const t = Math.min(1, f.age / f.duration);
         const fty = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
+        if (f.type === "fight" && fightSparkCount < 45 && t < 0.75) {
+          fightSparkCount++;
+          const u = t / 0.75;
+          const uTail = Math.max(0, u - 0.25);
+          const sparkA = (1 - u) * 0.96;
+          for (let sIdx = 0; sIdx < 6; sIdx++) {
+            const ang = (sIdx / 6) * Math.PI * 2 + (f.personId || 0) * 1.3;
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            const r0 = 2 + 17 * uTail;
+            const r1 = 2 + 17 * u;
+            const y0 = fty + 11 + 18 * uTail - 16 * uTail * uTail;
+            const y1 = fty + 11 + 18 * u - 16 * u * u;
+            const warm = sIdx % 2 === 0;
+            lVerts = this._pushLine(
+              lVerts,
+              f.x + ca * r0, y0, f.z + sa * r0,
+              f.x + ca * r1, y1, f.z + sa * r1,
+              1.0, warm ? 0.78 : 0.34, warm ? 0.24 : 0.16, sparkA
+            );
+          }
+          continue;
+        }
+        if (f.type === "capture" && t < 0.92) {
+          const u = t / 0.92;
+          const uTail = Math.max(0, u - 0.18);
+          const [cr, cg, cb] = hexToRgb01(f.color || "#fbbf24");
+          const cA = Math.sin(u * Math.PI) * 0.92;
+          for (let bIdx = 0; bIdx < 10; bIdx++) {
+            const ang = (bIdx / 10) * Math.PI * 2;
+            const bx = f.x + Math.cos(ang) * 44;
+            const bz = f.z + Math.sin(ang) * 44;
+            lVerts = this._pushLine(
+              lVerts,
+              bx, fty + 6 + 95 * uTail, bz,
+              bx, fty + 6 + 95 * u, bz,
+              cr, cg, cb, cA
+            );
+          }
+          continue;
+        }
+        if (!f.snap) continue;
         if (f.type === "death") {
           if (t < 0.05 || t >= 0.78) continue;
           const st = (t - 0.05) / 0.73;
@@ -4873,10 +5073,18 @@
           const targetAmp = clamp(vel / 14, 0, 1);
           p._walkAmp = p._walkAmp === undefined ? targetAmp : lerp(p._walkAmp, targetAmp, 0.22);
         }
+        if (p._fightTimer > 0) {
+          p._walkPhase += 0.42;
+          p._walkAmp = 1.48;
+        } else if (p._fleeTimer > 0) {
+          p._walkAmp = Math.max(p._walkAmp || 0, 1.28);
+        }
 
         const rgb = getAgentRgb(p, lens);
         const isSel = selected && selected.id === p.id;
-        const pulse = p.infected > 0 ? 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id) : 0;
+        const pulse = p._fightTimer > 0
+          ? (0.72 + 0.28 * Math.sin(nowSec * 18 + p.id))
+          : (p.infected > 0 ? 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id) : 0);
         const isFemale = p.sex === "F";
         const buf = isFemale ? instF : instM;
         const o = (isFemale ? idxF++ : idxM++) * this.figInstStride;

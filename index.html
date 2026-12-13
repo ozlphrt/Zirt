@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Ethos" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=1.2.0" />
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.2.0" />
-  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.2.0" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.2.0" />
-  <link rel="stylesheet" href="styles.css?v=1.2.0" />
+  <link rel="manifest" href="manifest.json?v=1.3.0" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.3.0" />
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.3.0" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.3.0" />
+  <link rel="stylesheet" href="styles.css?v=1.3.0" />
 </head>
 <body>
   <canvas id="sim-canvas"></canvas>
@@ -28,7 +28,7 @@
 
   <!-- Top-Left Ethos Brand Badge -->
   <div class="brand-badge" aria-label="Ethos">
-    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.2.0" alt="Ethos logo" width="30" height="30" />
+    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.3.0" alt="Ethos logo" width="30" height="30" />
     <span class="brand-badge-name">ethos</span>
   </div>
 
@@ -139,10 +139,17 @@
     <div class="bar-divider"></div>
     <div class="bar-group drama-dropdown" id="drama-dropdown">
       <div id="drama-menu" class="drama-menu hidden" role="menu" aria-label="Social drama presets">
+        <div class="drama-menu-label">Tensions</div>
         <button type="button" class="pill-btn drama-opt active" data-social-preset="pluralism" role="menuitem" data-tip="Balanced mixing &amp; calm towns">Peace</button>
         <button type="button" class="pill-btn drama-opt" data-social-preset="gilded" role="menuitem" data-tip="Extreme wealth gap &amp; elite enclaves">Gilded Divide</button>
         <button type="button" class="pill-btn drama-opt" data-social-preset="revival" role="menuitem" data-tip="Solari surges past cap &amp; clashes with Secular">Faith Revival</button>
         <button type="button" class="pill-btn drama-opt" data-social-preset="culture_war" role="menuitem" data-tip="Conservatives &amp; Egalitarians polarize &amp; clash">Culture War</button>
+        <div class="drama-menu-label drama-menu-label-war">Unrest &amp; War</div>
+        <button type="button" class="pill-btn drama-opt drama-opt-war" data-social-preset="bread_riot" role="menuitem" data-tip="Low-wealth crowds march uphill &amp; loot richest halls">Bread Riot</button>
+        <button type="button" class="pill-btn drama-opt drama-opt-war" data-social-preset="city_war" role="menuitem" data-tip="Two hill alliances march warbands to capture rival City Halls">City-State War</button>
+        <button type="button" class="pill-btn drama-opt drama-opt-war" data-social-preset="holy_war" role="menuitem" data-tip="Rival faiths launch crusades, battles &amp; forced conversions">Holy War</button>
+        <button type="button" class="pill-btn drama-opt drama-opt-war" data-social-preset="revolution" role="menuitem" data-tip="Coordinated uprising storms conservative &amp; elite halls">Revolution</button>
+        <button type="button" class="pill-btn drama-opt drama-opt-war" data-social-preset="martial_law" role="menuitem" data-tip="Patrols lock down squares against resistance ambushes">Martial Law</button>
       </div>
       <button id="drama-pill-btn" type="button" class="pill-btn drama-trigger-btn" aria-haspopup="true" aria-expanded="false" aria-controls="drama-menu" data-tip="Switch society polarization preset">
         <span id="drama-pill-label">Drama</span>
@@ -297,6 +304,11 @@
             <button type="button" class="preset-btn" data-social-preset="gilded" data-tip-title="Gilded Divide" data-tip="Extreme wealth gap, elite enclaves &amp; class clashes">Gilded Divide</button>
             <button type="button" class="preset-btn" data-social-preset="revival" data-tip-title="Faith Revival" data-tip="Solari surges past cap &amp; clashes with Secular folk">Faith Revival</button>
             <button type="button" class="preset-btn" data-social-preset="culture_war" data-tip-title="Culture War" data-tip="Conservatives &amp; Egalitarians polarize &amp; split cities">Culture War</button>
+            <button type="button" class="preset-btn preset-btn-war" data-social-preset="bread_riot" data-tip-title="Bread Riot" data-tip="Low-wealth crowds march uphill, clash &amp; redistribute wealth">Bread Riot</button>
+            <button type="button" class="preset-btn preset-btn-war" data-social-preset="city_war" data-tip-title="City-State War" data-tip="Two city alliances wage warbands &amp; capture rival City Halls">City-State War</button>
+            <button type="button" class="preset-btn preset-btn-war" data-social-preset="holy_war" data-tip-title="Holy War" data-tip="Sacred crusades clash across hills with forced conversions">Holy War</button>
+            <button type="button" class="preset-btn preset-btn-war" data-social-preset="revolution" data-tip-title="Revolution" data-tip="Egalitarian insurgents storm halls to flip the regime">Revolution</button>
+            <button type="button" class="preset-btn preset-btn-war" data-social-preset="martial_law" data-tip-title="Martial Law" data-tip="State patrols clash with underground resistance raids">Martial Law</button>
           </div>
         </div>
 
@@ -404,8 +416,8 @@
   </div>
 
   <audio id="demo-audio" playsinline webkit-playsinline preload="auto" style="display:none"></audio>
-  <script src="sim.js?v=1.2.0"></script>
-  <script src="renderer.js?v=1.2.0"></script>
-  <script src="main.js?v=1.2.0"></script>
+  <script src="sim.js?v=1.3.0"></script>
+  <script src="renderer.js?v=1.3.0"></script>
+  <script src="main.js?v=1.3.0"></script>
 </body>
 </html>

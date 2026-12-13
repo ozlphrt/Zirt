@@ -354,12 +354,12 @@ body {
   bottom: calc(100% + 10px);
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(118px, 1fr));
   gap: 5px;
-  padding: 6px 8px;
+  padding: 8px 10px;
   border-radius: 12px;
-  background: rgba(7, 13, 28, 0.94);
+  background: rgba(7, 13, 28, 0.95);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(251, 113, 133, 0.34);
@@ -370,16 +370,42 @@ body {
 }
 
 .drama-menu.hidden {
-  display: flex;
+  display: grid;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transform: translate(-50%, 6px);
 }
 
+.drama-menu-label {
+  grid-column: 1 / -1;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.85);
+  padding: 2px 2px 0;
+}
+
+.drama-menu-label-war {
+  color: rgba(251, 146, 60, 0.92);
+  margin-top: 2px;
+}
+
 .pill-btn.drama-opt {
   font-size: 11px;
-  padding: 4px 9px;
+  padding: 5px 9px;
+  text-align: center;
+}
+
+.pill-btn.drama-opt.drama-opt-war {
+  border-color: rgba(249, 115, 22, 0.32);
+  color: #fed7aa;
+}
+
+.pill-btn.drama-opt.drama-opt-war:hover {
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(251, 146, 60, 0.56);
 }
 
 .pill-btn.drama-opt.active {
@@ -3026,6 +3052,10 @@ body {
   .demo-cap-text {
     font-size: 13px;
   }
+  .drama-menu {
+    max-width: calc(100vw - 24px);
+    grid-template-columns: repeat(2, minmax(105px, 1fr));
+  }
 }
 
 /* Matrix Quick Actions & Polarization Rules Tab */
@@ -3140,6 +3170,17 @@ body {
   background: rgba(234, 179, 84, 0.16);
   border-color: rgba(234, 179, 84, 0.62);
   color: #fde68a;
+}
+
+.preset-btn.preset-btn-war {
+  border-color: rgba(249, 115, 22, 0.28);
+  color: #fdba74;
+}
+
+.preset-btn.preset-btn-war.active {
+  background: rgba(244, 63, 94, 0.20);
+  border-color: rgba(251, 113, 133, 0.66);
+  color: #ffe4e6;
 }
 
 .climate-dial-list {
