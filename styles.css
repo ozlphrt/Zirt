@@ -276,17 +276,22 @@ body {
   align-items: center;
   gap: 5px;
   font-variant-numeric: tabular-nums;
-  color: #f6c97a;
-  border-color: rgba(212, 162, 89, 0.30);
-  background: rgba(212, 162, 89, 0.08);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .shock-trigger-btn:hover,
-.shock-trigger-btn.open,
+.shock-trigger-btn.open {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(203, 213, 225, 0.42);
+  color: #f8fafc;
+}
+
 .shock-trigger-btn.has-shock {
-  background: rgba(212, 162, 89, 0.20);
-  border-color: rgba(212, 162, 89, 0.56);
-  color: #fde68a;
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(226, 232, 240, 0.50);
+  color: #f8fafc;
 }
 
 .shock-caret {
@@ -311,7 +316,7 @@ body {
   background: rgba(7, 13, 28, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(212, 162, 89, 0.34);
+  border: 1px solid rgba(148, 163, 184, 0.26);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   z-index: 40;
   white-space: nowrap;
@@ -334,17 +339,22 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #fda4af;
-  border-color: rgba(251, 113, 133, 0.30);
-  background: rgba(251, 113, 133, 0.08);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .drama-trigger-btn:hover,
-.drama-trigger-btn.open,
+.drama-trigger-btn.open {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(203, 213, 225, 0.42);
+  color: #f8fafc;
+}
+
 .drama-trigger-btn.has-drama {
-  background: rgba(251, 113, 133, 0.20);
-  border-color: rgba(251, 113, 133, 0.56);
-  color: #ffe4e6;
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(226, 232, 240, 0.50);
+  color: #f8fafc;
 }
 
 .drama-trigger-btn.open .shock-caret {
@@ -735,25 +745,27 @@ body {
 }
 
 .voices-pill-btn.active {
-  color: #bae6fd;
-  border-color: rgba(56, 189, 248, 0.45);
-  background: rgba(14, 116, 144, 0.24);
+  color: #f8fafc;
+  border-color: rgba(203, 213, 225, 0.36);
+  background: rgba(255, 255, 255, 0.10);
 }
 
 .voices-pill-btn:not(.active) {
-  color: rgba(148, 163, 184, 0.78);
+  color: rgba(148, 163, 184, 0.50);
+  border-color: rgba(148, 163, 184, 0.14);
+  background: transparent;
 }
 
 .dice-pill-btn {
-  color: #c4b5fd;
-  border-color: rgba(167, 139, 250, 0.36);
-  background: rgba(139, 92, 246, 0.14);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .dice-pill-btn:hover {
-  color: #ede9fe;
-  border-color: rgba(167, 139, 250, 0.65);
-  background: rgba(139, 92, 246, 0.26);
+  color: #f8fafc;
+  border-color: rgba(203, 213, 225, 0.42);
+  background: rgba(255, 255, 255, 0.11);
 }
 
 .dice-pill-btn .dice-icon {

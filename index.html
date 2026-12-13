@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Ethos" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=1.6.1" />
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.6.1" />
-  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.6.1" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.6.1" />
-  <link rel="stylesheet" href="styles.css?v=1.6.1" />
+  <link rel="manifest" href="manifest.json?v=1.6.2" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.6.2" />
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.6.2" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.6.2" />
+  <link rel="stylesheet" href="styles.css?v=1.6.2" />
 </head>
 <body>
   <canvas id="sim-canvas"></canvas>
@@ -28,7 +28,7 @@
 
   <!-- Top-Left Ethos Brand Badge -->
   <div class="brand-badge" aria-label="Ethos">
-    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.6.1" alt="Ethos" width="64" height="64" />
+    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.6.2" alt="Ethos" width="64" height="64" />
   </div>
 
   <!-- Bottom-Left Color Lens Pull-Down Pill -->
@@ -189,16 +189,17 @@
     <div class="bar-group">
       <button id="btn-randomize" type="button" class="pill-btn icon-pill-btn dice-pill-btn" aria-label="Randomize Rules and Shock" data-tip="Roll dice: randomize Rules &amp; Shock">
         <svg class="dice-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-          <path d="M12 2.4L20.4 7.2L12 12L3.6 7.2Z" fill="currentColor" fill-opacity="0.22"/>
-          <path d="M3.6 7.2L12 12V21.6L3.6 16.8Z" fill="currentColor" fill-opacity="0.08"/>
-          <path d="M12 2.4L20.4 7.2V16.8L12 21.6L3.6 16.8V7.2Z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>
-          <path d="M3.6 7.2L12 12M20.4 7.2L12 12M12 12V21.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
-          <ellipse cx="12" cy="7.2" rx="1.65" ry="1.05" fill="currentColor"/>
-          <circle cx="6.2" cy="12.1" r="1.15" fill="currentColor"/>
-          <circle cx="9.4" cy="16.7" r="1.15" fill="currentColor"/>
-          <circle cx="14.5" cy="17.3" r="1.05" fill="currentColor"/>
-          <circle cx="16.3" cy="14.4" r="1.05" fill="currentColor"/>
-          <circle cx="18.1" cy="11.5" r="1.05" fill="currentColor"/>
+          <defs>
+            <mask id="dice-pips-mask">
+              <rect x="0" y="0" width="24" height="24" fill="#fff"/>
+              <circle cx="7.8" cy="7.8" r="1.75" fill="#000"/>
+              <circle cx="16.2" cy="7.8" r="1.75" fill="#000"/>
+              <circle cx="12" cy="12" r="1.75" fill="#000"/>
+              <circle cx="7.8" cy="16.2" r="1.75" fill="#000"/>
+              <circle cx="16.2" cy="16.2" r="1.75" fill="#000"/>
+            </mask>
+          </defs>
+          <rect x="3" y="3" width="18" height="18" rx="4.2" fill="currentColor" mask="url(#dice-pips-mask)"/>
         </svg>
       </button>
       <button id="btn-voices" type="button" class="pill-btn icon-pill-btn voices-pill-btn active" aria-pressed="true" aria-label="Toggle citizen voices &amp; nearby crowd ambience" data-tip="Toggle citizen voices & nearby crowd ambience (V)">
@@ -484,8 +485,8 @@
   </div>
 
   <audio id="demo-audio" playsinline webkit-playsinline preload="auto" style="display:none"></audio>
-  <script src="sim.js?v=1.6.1"></script>
-  <script src="renderer.js?v=1.6.1"></script>
-  <script src="main.js?v=1.6.1"></script>
+  <script src="sim.js?v=1.6.2"></script>
+  <script src="renderer.js?v=1.6.2"></script>
+  <script src="main.js?v=1.6.2"></script>
 </body>
 </html>
