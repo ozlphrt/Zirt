@@ -432,6 +432,7 @@
       crowdAudio.ensureStarted();
       syncCrowdAudioState();
       lastCitizenSpeechEndedAt = -10000;
+      nextCitizenSpeechAt = 0;
       tickCitizenVoices(performance.now());
     }
   }
@@ -1239,6 +1240,7 @@
   let activeCitizenUtterance = null;
   let citizenVoiceTimer = null;
   let lastCitizenSpeechEndedAt = -10000;
+  let nextCitizenSpeechAt = 0;
   let lastSpokenPersonId = null;
   let lastSpokenVoiceName = "";
   let lastSpokenPitch = 1.0;
@@ -1818,6 +1820,7 @@
     }
     citizenVoiceBusy = false;
     lastCitizenSpeechEndedAt = nowMs;
+    nextCitizenSpeechAt = nowMs + 4800 + Math.random() * 3400;
     if (renderer) renderer.speakingChatKey = null;
     syncCrowdAudioState(nowMs);
   }
@@ -1907,13 +1910,13 @@
       }
     }
     if (replyCand) {
-      if (nowMs >= lastCitizenSpeechEndedAt + 150) {
+      if (nowMs >= lastCitizenSpeechEndedAt + 280) {
         speakCitizenBalloon(replyCand, nowMs);
       }
       return;
     }
 
-    if (nowMs < lastCitizenSpeechEndedAt + 950) return;
+    if (nowMs < nextCitizenSpeechAt) return;
 
     // Tier 1: Always prefer unspoken ambient conversations (especially 2-person opener+reply pairs)
     let best = null;
@@ -1950,6 +1953,7 @@
     setDemoCaption("");
     stopDemoSpeech();
     lastCitizenSpeechEndedAt = performance.now() - 400;
+    nextCitizenSpeechAt = performance.now() + 1800;
     syncCrowdAudioState(performance.now());
     setCamMenuOpen(false);
     setShockMenuOpen(false);

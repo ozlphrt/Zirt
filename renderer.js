@@ -5406,8 +5406,8 @@
       }
 
       // Gently spawn diverse ambient conversations & paired replies whenever zoomed near citizens
-      if (this._ambientChats.length < 5 && nowSec >= this._ambientChatNextSec) {
-        this._ambientChatNextSec = nowSec + 0.7;
+      if (this._ambientChats.length < 3 && nowSec >= this._ambientChatNextSec) {
+        this._ambientChatNextSec = nowSec + 3.2 + Math.random() * 1.6;
         const closePool = [];
         for (let i = 0; i < n; i++) {
           const p = people[i];
@@ -5424,7 +5424,7 @@
         closePool.sort((a, b) => a.camD - b.camD);
 
         let spawned = 0;
-        for (let c = 0; c < closePool.length && spawned < 2 && this._ambientChats.length < 5; c++) {
+        for (let c = 0; c < closePool.length && spawned < 1 && this._ambientChats.length < 3; c++) {
           const { p } = closePool[c];
           if (activeIds.has(p.id)) continue;
           let msg = null;
@@ -5500,7 +5500,7 @@
               listener.id !== selectedId &&
               !activeIds.has(listener.id) &&
               (listener._chatCooldownUntil || 0) <= nowSec &&
-              this._ambientChats.length < 5 &&
+              this._ambientChats.length < 4 &&
               Math.random() < 0.85
             ) {
               const replyObj = msg.reply
@@ -5606,7 +5606,7 @@
       candidates.sort((a, b) => b.score - a.score);
       const hasActiveSpeaker = Boolean(this.speakingChatKey && candidates.some((c) => c.isSpeaking));
 
-      const MAX_BALLOONS = 4;
+      const MAX_BALLOONS = this.width < 640 ? 2 : 3;
       const placed = [];
       const visiblePlaced = [];
       const nextVisibleIds = new Set();
