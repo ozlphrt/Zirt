@@ -801,6 +801,9 @@
         _clashCd: 0,
         _fightTimer: 0,
         _fightTargetId: null,
+        _fightPhase: 0,
+        _fightCircleDir: 1,
+        _fightSparked: false,
         _fleeTimer: 0,
         _deathCause: null,
         alliance: (opts.originCityId !== undefined && opts.originCityId >= 0 && opts.originCityId < 6)
@@ -2469,7 +2472,8 @@
               while (j !== -1) {
                 const other = people[j];
                 const isHuddlePair = (p._birthHuddle && p._birthHuddle.father === other) || (other._birthHuddle && other._birthHuddle.father === p);
-                const minDist = (pr + other.r) * (isHuddlePair ? 0.58 : 1.14);
+                const isFightPair = p._fightTimer > 0 && other._fightTimer > 0 && (p._fightTargetId === other.id || other._fightTargetId === p.id);
+                const minDist = (pr + other.r) * (isHuddlePair ? 0.58 : isFightPair ? 1.38 : 1.14);
                 const dx = other.x - p.x;
                 const dz = other.z - p.z;
                 const d2 = dx * dx + dz * dz;
@@ -2481,15 +2485,23 @@
                   const invSumR = 1 / (pr + other.r);
                   let wP = other.r * invSumR;
                   let wO = pr * invSumR;
-                  if (!isHuddlePair) {
+                  if (!isHuddlePair && !isFightPair) {
                     const pHuddle = Boolean(p._birthHuddle || p._birthHuddlePartner);
                     const oHuddle = Boolean(other._birthHuddle || other._birthHuddlePartner);
+                    const pFight = p._fightTimer > 0;
+                    const oFight = other._fightTimer > 0;
                     if (pHuddle && !oHuddle) {
                       wP = 0.12;
                       wO = 0.88;
                     } else if (oHuddle && !pHuddle) {
                       wP = 0.88;
                       wO = 0.12;
+                    } else if (pFight && !oFight) {
+                      wP = 0.25;
+                      wO = 0.75;
+                    } else if (oFight && !pFight) {
+                      wP = 0.75;
+                      wO = 0.25;
                     }
                   }
                   const overlap = (minDist - d) * 1.002;
@@ -3282,10 +3294,17 @@
                           if (bothAdults && d2 < 1225 && (p._clashCd || 0) <= 0 && Math.random() < clashProb) {
                             p._clashCd = conflictActive ? 5.5 : 14;
                             other._clashCd = conflictActive ? 5.5 : 14;
-                            p._fightTimer = 2.0;
-                            other._fightTimer = 2.0;
+                            p._fightTimer = 2.8;
+                            other._fightTimer = 2.8;
                             p._fightTargetId = other.id;
                             other._fightTargetId = p.id;
+                            p._fightPhase = 0;
+                            other._fightPhase = Math.PI;
+                            const cDir = Math.random() < 0.5 ? 1 : -1;
+                            p._fightCircleDir = cDir;
+                            other._fightCircleDir = cDir;
+                            p._fightSparked = false;
+                            other._fightSparked = true;
                             this._clashPulse = Math.min(1, (this._clashPulse || 0) + (conflictActive ? 0.32 : 0.22));
                             this._emitFx("fight", (p.x + other.x) * 0.5, 0, (p.z + other.z) * 0.5, "#fb923c", 30, p.id, { vx: dx, vz: dz });
                             const nearHall = this._nearestSpotInfo(p.x, p.z);
@@ -3702,6 +3721,40 @@
           }
         }
 
+        if (p._fightTimer > 0 && !p._birthHuddle && !p._birthHuddlePartner) {
+          const foe = p._fightTargetId ? this.getPerson(p._fightTargetId) : null;
+          if (!foe || !foe.alive || foe._fightTimer <= 0) {
+            p._fightTimer = Math.min(p._fightTimer, 0.25);
+          } else {
+            const dx = foe.x - p.x;
+            const dz = foe.z - p.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 90) {
+              p._fightTimer = 0;
+              p._fightTargetId = null;
+            } else if (d > 0.01) {
+              const ux = dx / d;
+              const uz = dz / d;
+              p._fightPhase = (p._fightPhase || 0) + dt * 5.6;
+              if (!p._fightSparked && p._fightTimer < 1.50) {
+                p._fightSparked = true;
+                this._emitFx("fight", (p.x + foe.x) * 0.5, 0, (p.z + foe.z) * 0.5, "#fb923c", 26, p.id, { vx: dx, vz: dz });
+              }
+              const strikePulse = Math.sin(p._fightPhase);
+              const idealDist = (p.r + foe.r) * 1.62 - strikePulse * 2.0;
+              ax *= 0.08;
+              az *= 0.08;
+              const radialForce = clamp((d - idealDist) * 16.0, -140, 140);
+              const circleSpeed = 18.0 * (p._fightCircleDir || 1);
+              ax += ux * radialForce + (-uz) * circleSpeed;
+              az += uz * radialForce + ux * circleSpeed;
+              const fDamp = Math.max(0.4, 1 - 5.2 * dt);
+              p.vx *= fDamp;
+              p.vz *= fDamp;
+            }
+          }
+        }
+
         // Integrate velocity & XZ position on the base plate
         p.vx = (p.vx + ax * dt) * damp;
         p.vz = (p.vz + az * dt) * damp;
@@ -3715,7 +3768,7 @@
         const fx = Math.sin(p.facing);
         const fz = Math.cos(p.facing);
         const fwd = p.vx * fx + p.vz * fz;
-        if (fwd > 0 && !p._birthHuddle && !p._birthHuddlePartner) {
+        if (fwd > 0 && !p._birthHuddle && !p._birthHuddlePartner && !(p._fightTimer > 0)) {
           const latKeep = Math.max(0, 1 - 3.2 * dt);
           const latX = p.vx - fwd * fx;
           const latZ = p.vz - fwd * fz;
@@ -4074,7 +4127,7 @@
         const dirSpd2 = p.dirX * p.dirX + p.dirZ * p.dirZ;
         const huddleMate = p._birthHuddle ? p._birthHuddle.father : p._birthHuddlePartner || null;
         const fightMate = p._fightTimer > 0 && p._fightTargetId ? this.getPerson(p._fightTargetId) : null;
-        if (fightMate && fightMate.alive && ((fightMate.x - p.x) * (fightMate.x - p.x) + (fightMate.z - p.z) * (fightMate.z - p.z)) < 65 * 65) {
+        if (fightMate && fightMate.alive && ((fightMate.x - p.x) * (fightMate.x - p.x) + (fightMate.z - p.z) * (fightMate.z - p.z)) < 90 * 90) {
           const fdx = fightMate.x - p.x;
           const fdz = fightMate.z - p.z;
           if (fdx * fdx + fdz * fdz > 1e-4) {

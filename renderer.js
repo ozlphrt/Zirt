@@ -623,6 +623,89 @@
       float limbId = floor((rawPart + 0.5) / 10.0);
       matPart = rawPart - limbId * 10.0;
       float amp = walk.y;
+      if (amp < -0.001) {
+        float fAmp = clamp(-amp, 0.0, 1.0);
+        float fPhase = walk.x;
+        float sMain = sin(fPhase);
+        float atkWindow = smoothstep(-0.15, 0.25, sMain);
+        float jab = pow(max(0.0, sin(fPhase * 2.0)), 2.0) * atkWindow * fAmp;
+        float cross = pow(max(0.0, -sin(fPhase * 2.0)), 1.8) * atkWindow * fAmp;
+        float recoil = pow(max(0.0, -sMain), 1.6) * fAmp;
+
+        if (limbId > 0.5 && limbId < 2.5) {
+          // Athletic split boxing stance (left lead leg forward, right rear leg planted back)
+          bool isLead = limbId < 1.5;
+          float hipY = 0.41 * h;
+          float kneeY = 0.215 * h;
+          float ankleY = 0.055 * h;
+          float shift = sin(fPhase) * 0.08 * fAmp;
+          float hipTheta = (isLead ? (0.26 * fAmp + shift) : (-0.28 * fAmp + cross * 0.14 - shift));
+          float kneeBend = (isLead ? -0.32 : -0.30) * fAmp - cross * (isLead ? 0.06 : 0.0);
+          float ankleBend = -hipTheta * 0.35 - kneeBend * 0.32;
+          float wAnkle = smoothstep(ankleY + 0.025 * h, ankleY - 0.015 * h, pIso.y);
+          rotYZ(pIso, nIso, ankleY, 0.0, ankleBend * wAnkle);
+          float wKnee = smoothstep(kneeY + 0.025 * h, kneeY - 0.035 * h, pIso.y);
+          rotYZ(pIso, nIso, kneeY, 0.0, kneeBend * wKnee);
+          float wHip = smoothstep(hipY + 0.03 * h, hipY - 0.03 * h, pIso.y);
+          rotYZ(pIso, nIso, hipY, 0.0, hipTheta * wHip);
+        } else if (limbId > 2.5 && limbId < 4.5) {
+          // High boxing guard + alternating straight Left Jab & Right Cross
+          bool isLeft = limbId < 3.5;
+          float punch = isLeft ? jab : cross;
+          float shY = 0.625 * h;
+          float elbY = 0.495 * h;
+          float guardElb = (isLeft ? 1.62 : 1.72) * fAmp + 0.16 * recoil;
+          float punchElb = (isLeft ? 0.12 : 0.10) * fAmp;
+          float elbBend = mix(guardElb, punchElb, clamp(punch, 0.0, 1.0));
+          float wElb = smoothstep(elbY + 0.025 * h, elbY - 0.025 * h, pIso.y);
+          rotYZ(pIso, nIso, elbY, 0.015 * r, elbBend * wElb);
+
+          float guardSh = (isLeft ? 0.88 : 0.68) * fAmp + 0.16 * recoil;
+          float punchSh = (isLeft ? 1.62 : 1.68) * fAmp;
+          float shTheta = mix(guardSh, punchSh, clamp(punch, 0.0, 1.0));
+          float wSh = smoothstep(shY + 0.03 * h, shY - 0.03 * h, pIso.y);
+          rotYZ(pIso, nIso, shY, 0.0, shTheta * wSh);
+
+          // Converge guard & punching fists smoothly toward opponent centerline (zero shoulder tear)
+          float reachT = clamp(pIso.z / (0.24 * h), 0.0, 1.0);
+          pIso.x *= mix(1.0, isLeft ? 0.46 : 0.40, reachT * fAmp);
+          pIso.z += (isLeft ? 0.07 : 0.10) * h * punch * reachT;
+        } else if (limbId < 0.5 && matPart < 0.5 && pIso.y < 0.38 * h) {
+          // Split-stance dress hem adjustment
+          float hemW = 1.0 - pIso.y / (0.38 * h);
+          float sideSign = (pIso.x < 0.0) ? 1.0 : -1.0;
+          pIso.z += 0.055 * h * fAmp * hemW * hemW * sideSign;
+        }
+
+        // Bladed boxing stance twist + kinetic cross torque (head stays locked on opponent)
+        float twistMask = (limbId < 0.5)
+          ? smoothstep(0.42 * h, 0.66 * h, pIso.y) * (1.0 - smoothstep(0.70 * h, 0.80 * h, pIso.y))
+          : (limbId > 2.5 ? 0.92 : 0.0);
+        float yawT = (-0.34 * fAmp - 0.20 * jab + 0.88 * cross - 0.24 * recoil) * twistMask;
+        if (abs(yawT) > 0.0001) {
+          float cw = cos(yawT);
+          float sw = sin(yawT);
+          float tx = pIso.x;
+          float tz = pIso.z;
+          pIso.x = tx * cw - tz * sw;
+          pIso.z = tx * sw + tz * cw;
+          float nx = nIso.x;
+          float nz = nIso.z;
+          nIso.x = nx * cw - nz * sw;
+          nIso.z = nx * sw + nz * cw;
+        }
+
+        // Crouched athletic center of gravity + defensive slip/recoil (zero head-butting)
+        float stanceDrop = (0.032 - 0.008 * sin(fPhase * 2.0)) * h * fAmp;
+        pIso.y -= stanceDrop;
+        if (limbId > 0.5 && limbId < 2.5) {
+          pIso.y = max(0.0, pIso.y);
+        }
+        float upperW = max(0.0, pIso.y - 0.45 * h);
+        pIso.z += upperW * (0.055 * (jab * 0.5 + cross) - 0.20 * recoil);
+        pIso.x += max(0.0, pIso.y - 0.66 * h) * 0.14 * recoil;
+        return;
+      }
       if (amp <= 0.001) return;
 
       float phase = walk.x;
@@ -5731,17 +5814,16 @@
           const targetAmp = clamp(vel / 14, 0, 1);
           p._walkAmp = p._walkAmp === undefined ? targetAmp : lerp(p._walkAmp, targetAmp, 0.22);
         }
-        if (p._fightTimer > 0) {
-          p._walkPhase += 0.42;
-          p._walkAmp = 1.48;
-        } else if (p._fleeTimer > 0) {
+        const isFighting = p._fightTimer > 0;
+        if (!isFighting && p._fleeTimer > 0) {
           p._walkAmp = Math.max(p._walkAmp || 0, 1.28);
         }
 
         const rgb = getAgentRgb(p, lens);
         const isSel = selected && selected.id === p.id;
-        const pulse = p._fightTimer > 0
-          ? (0.72 + 0.28 * Math.sin(nowSec * 18 + p.id))
+        const fightPhase = p._fightPhase || 0;
+        const pulse = isFighting
+          ? (0.28 + 0.32 * Math.max(0, Math.sin(fightPhase)))
           : (p.infected > 0 ? 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id) : 0);
         const isFemale = p.sex === "F";
         const buf = isFemale ? instF : instM;
@@ -5759,8 +5841,8 @@
         buf[o + 9] = isSel ? 1.0 : 0.0;
         buf[o + 10] = p.facing || 0;
         buf[o + 11] = pulse;
-        buf[o + 12] = p._walkPhase;
-        buf[o + 13] = p._walkAmp;
+        buf[o + 12] = isFighting ? fightPhase : p._walkPhase;
+        buf[o + 13] = isFighting ? -clamp(p._fightTimer / 0.35, 0.18, 1.0) : p._walkAmp;
       }
 
       const HALL_SCALE = 46;
