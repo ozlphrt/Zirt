@@ -848,6 +848,7 @@
   let speechSynthPrimed = false;
   let demoAudioEl = null;
   let demoAudioUnlocked = false;
+  let demoAudioUnlocking = false;
 
   const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
@@ -867,20 +868,24 @@
   }
 
   function primeSpeechSynthesis() {
-    if (speechSynthPrimed || typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.getVoices();
-      const u = new SpeechSynthesisUtterance(" ");
-      u.volume = 0;
-      u.rate = 10;
-      window.speechSynthesis.speak(u);
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
       speechSynthPrimed = true;
     } catch (_) {}
   }
 
   function getDemoAudioEl() {
-    if (typeof Audio === "undefined") return null;
-    if (!demoAudioEl) {
+    if (!demoAudioEl && typeof document !== "undefined" && document.getElementById) {
+      const domEl = document.getElementById("demo-audio");
+      if (domEl) {
+        domEl.playsInline = true;
+        domEl.preload = "auto";
+        demoAudioEl = domEl;
+      }
+    }
+    if (!demoAudioEl && typeof Audio !== "undefined") {
       const el = new Audio();
       el.playsInline = true;
       el.preload = "auto";
@@ -894,11 +899,12 @@
   }
 
   function unlockDemoAudioEl() {
-    if (demoAudioUnlocked || demoState.running) return;
+    if (demoAudioUnlocked || demoAudioUnlocking || demoState.running) return;
     setPlaybackAudioSession();
     const el = getDemoAudioEl();
     if (!el) return;
     try {
+      demoAudioUnlocking = true;
       el.onloadedmetadata = null;
       el.onended = null;
       el.onerror = null;
@@ -907,16 +913,22 @@
       const p = el.play();
       if (p && typeof p.then === "function") {
         p.then(() => {
+          demoAudioUnlocking = false;
           if (!demoState.running) {
             try { el.pause(); } catch (_) {}
           }
           el.volume = 1.0;
           demoAudioUnlocked = true;
         }).catch(() => {
+          demoAudioUnlocking = false;
           el.volume = 1.0;
         });
+      } else {
+        demoAudioUnlocking = false;
+        demoAudioUnlocked = true;
       }
     } catch (_) {
+      demoAudioUnlocking = false;
       el.volume = 1.0;
     }
   }
@@ -1035,15 +1047,16 @@
   function prefetchDemoAudio(clipId) {
     if (!clipId || !DEMO_AUDIO_CLIPS[clipId]) return;
     if (demoAudioBlobUrlCache.has(clipId) || demoAudioFetchCache.has(clipId)) return;
-    if (typeof fetch !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
-    const p = fetch(DEMO_AUDIO_CLIPS[clipId])
+    if (typeof fetch !== "function" || typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+    const p = fetch(DEMO_AUDIO_CLIPS[clipId] + "?v=1.1.4")
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.blob();
+        return res.arrayBuffer();
       })
-      .then((blob) => {
-        if (blob && blob.size > 0) {
-          demoAudioBlobUrlCache.set(clipId, URL.createObjectURL(blob));
+      .then((buf) => {
+        if (buf && buf.byteLength > 0) {
+          const mp3Blob = new Blob([buf], { type: "audio/mpeg" });
+          demoAudioBlobUrlCache.set(clipId, URL.createObjectURL(mp3Blob));
         }
         demoAudioFetchCache.delete(clipId);
       })
@@ -1180,8 +1193,9 @@
         };
         el.muted = false;
         el.volume = 1.0;
-        el.src = demoAudioBlobUrlCache.get(clipId) || DEMO_AUDIO_CLIPS[clipId];
+        el.src = demoAudioBlobUrlCache.get(clipId) || (DEMO_AUDIO_CLIPS[clipId] + "?v=1.1.4");
         try {
+          el.load();
           const playPromise = el.play();
           if (playPromise && typeof playPromise.then === "function") {
             playPromise.then(() => {
@@ -1406,11 +1420,24 @@
       return { filter, gain, lfo, lfoGain };
     }
 
+    function playSilentUnlockSample(audioCtx) {
+      if (!audioCtx || audioCtx.state === "closed") return;
+      try {
+        const sb = audioCtx.createBuffer(1, 1, 22050);
+        const s = audioCtx.createBufferSource();
+        s.buffer = sb;
+        s.connect(audioCtx.destination);
+        s.start(0);
+      } catch (_) {}
+    }
+
     function ensureStarted() {
       if (failed) return false;
       if (ctx) {
         if (ctx.state === "suspended" && ctx.resume) {
-          ctx.resume().catch(() => {});
+          ctx.resume().then(() => playSilentUnlockSample(ctx)).catch(() => {});
+        } else {
+          playSilentUnlockSample(ctx);
         }
         return true;
       }
@@ -1430,7 +1457,9 @@
         stepBed = createModulatedBed("lowpass", 170, 0.8, 1.8, 0.02, 0.0);
 
         if (ctx.state === "suspended" && ctx.resume) {
-          ctx.resume().catch(() => {});
+          ctx.resume().then(() => playSilentUnlockSample(ctx)).catch(() => {});
+        } else {
+          playSilentUnlockSample(ctx);
         }
         return true;
       } catch (_) {
@@ -1552,14 +1581,11 @@
       userHasInteracted = true;
       setPlaybackAudioSession();
       crowdAudio.ensureStarted();
-      const evType = e && e.type ? e.type : "";
-      if (evType === "touchend" || evType === "click" || evType === "keydown") {
-        const tgt = e && e.target && e.target.closest ? e.target : null;
-        const isDemoTrigger = Boolean(tgt && tgt.closest("#demo-pill-btn, #demo-invite-tip"));
-        if (!isDemoTrigger && !demoState.running) {
-          unlockDemoAudioEl();
-          if (ui.chatVoices) primeSpeechSynthesis();
-        }
+      const tgt = e && e.target && e.target.closest ? e.target : null;
+      const isDemoTrigger = Boolean(tgt && tgt.closest("#demo-pill-btn, #demo-invite-tip"));
+      if (!isDemoTrigger && !demoState.running) {
+        unlockDemoAudioEl();
+        if (ui.chatVoices) primeSpeechSynthesis();
       }
       const nowMs = performance.now();
       syncCrowdAudioState(nowMs);
@@ -1567,7 +1593,6 @@
         tickCitizenVoices(nowMs);
       }
     };
-    window.addEventListener("pointerdown", markVoiceInteraction, { capture: true, passive: true });
     window.addEventListener("touchend", markVoiceInteraction, { capture: true, passive: true });
     window.addEventListener("click", markVoiceInteraction, { capture: true, passive: true });
     window.addEventListener("keydown", markVoiceInteraction, { capture: true, passive: true });
