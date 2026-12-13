@@ -439,8 +439,11 @@
   if (btnVoices) {
     btnVoices.addEventListener("click", () => {
       userHasInteracted = true;
+      setPlaybackAudioSession();
       crowdAudio.ensureStarted();
-      setChatVoicesEnabled(!ui.chatVoices);
+      const willEnable = !ui.chatVoices;
+      if (willEnable) primeSpeechSynthesis();
+      setChatVoicesEnabled(willEnable);
     });
   }
 
@@ -841,9 +844,82 @@
   let activeDemoSpeechTimer = null;
   let activeDemoSpeechEndedAt = 0;
   let activeDemoSpeechMinEndAt = 0;
-  let activeDemoAudioSource = null;
   let activeDemoSpeechGen = 0;
-  let fallbackDemoAudioCtx = null;
+  let speechSynthPrimed = false;
+  let demoAudioEl = null;
+  let demoAudioUnlocked = false;
+
+  const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+  function setPlaybackAudioSession() {
+    try {
+      if (typeof navigator !== "undefined" && navigator.audioSession && navigator.audioSession.type !== "playback") {
+        navigator.audioSession.type = "playback";
+      }
+    } catch (_) {}
+  }
+
+  function getDefaultSpeechLang() {
+    if (typeof navigator !== "undefined" && navigator.language && navigator.language.toLowerCase().startsWith("en")) {
+      return navigator.language;
+    }
+    return "en-US";
+  }
+
+  function primeSpeechSynthesis() {
+    if (speechSynthPrimed || typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    try {
+      window.speechSynthesis.getVoices();
+      const u = new SpeechSynthesisUtterance(" ");
+      u.volume = 0;
+      u.rate = 10;
+      window.speechSynthesis.speak(u);
+      speechSynthPrimed = true;
+    } catch (_) {}
+  }
+
+  function getDemoAudioEl() {
+    if (typeof Audio === "undefined") return null;
+    if (!demoAudioEl) {
+      const el = new Audio();
+      el.playsInline = true;
+      el.preload = "auto";
+      if (el.setAttribute) {
+        el.setAttribute("playsinline", "");
+        el.setAttribute("webkit-playsinline", "");
+      }
+      demoAudioEl = el;
+    }
+    return demoAudioEl;
+  }
+
+  function unlockDemoAudioEl() {
+    if (demoAudioUnlocked || demoState.running) return;
+    setPlaybackAudioSession();
+    const el = getDemoAudioEl();
+    if (!el) return;
+    try {
+      el.onloadedmetadata = null;
+      el.onended = null;
+      el.onerror = null;
+      el.volume = 0;
+      el.src = SILENT_WAV_DATA_URI;
+      const p = el.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          if (!demoState.running) {
+            try { el.pause(); } catch (_) {}
+          }
+          el.volume = 1.0;
+          demoAudioUnlocked = true;
+        }).catch(() => {
+          el.volume = 1.0;
+        });
+      }
+    } catch (_) {
+      el.volume = 1.0;
+    }
+  }
 
   const MALE_VOICE_RE = /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark|gordon|aaron|rishi|malcolm|lee|evan|nathan|jamie/i;
   const FEMALE_VOICE_RE = /female|sonia|libby|aria|jenny|ava|emma|michelle|maisie|samantha|serena|martha|karen|moira|tessa|natasha|clara|neerja|molly|emily|nicky|fiona|allison|zoe|siri|stephanie|kate|google us english/i;
@@ -901,7 +977,7 @@
     demo_33_outro: "audio/demo/demo_33_outro.mp3"
   };
 
-  const demoAudioBufferCache = new Map();
+  const demoAudioBlobUrlCache = new Map();
   const demoAudioFetchCache = new Map();
 
   function scoreDemoSpeechVoice(voice) {
@@ -956,62 +1032,25 @@
     };
   }
 
-  function ensureDemoAudioCtx() {
-    if (typeof crowdAudio !== "undefined" && crowdAudio) {
-      crowdAudio.ensureStarted();
-      const shared = crowdAudio.getContext ? crowdAudio.getContext() : null;
-      if (shared) return shared;
-    }
-    if (!fallbackDemoAudioCtx && typeof window !== "undefined") {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) {
-        try {
-          fallbackDemoAudioCtx = new Ctx();
-        } catch (_) {}
-      }
-    }
-    if (fallbackDemoAudioCtx && fallbackDemoAudioCtx.state === "suspended") {
-      fallbackDemoAudioCtx.resume().catch(() => {});
-    }
-    return fallbackDemoAudioCtx;
-  }
-
-  function loadDemoAudioBuffer(clipId) {
-    if (!clipId || !DEMO_AUDIO_CLIPS[clipId]) return Promise.resolve(null);
-    if (demoAudioBufferCache.has(clipId)) {
-      return Promise.resolve(demoAudioBufferCache.get(clipId));
-    }
-    if (demoAudioFetchCache.has(clipId)) {
-      return demoAudioFetchCache.get(clipId);
-    }
-    if (typeof fetch !== "function") return Promise.resolve(null);
-    const url = DEMO_AUDIO_CLIPS[clipId];
-    const p = fetch(url)
+  function prefetchDemoAudio(clipId) {
+    if (!clipId || !DEMO_AUDIO_CLIPS[clipId]) return;
+    if (demoAudioBlobUrlCache.has(clipId) || demoAudioFetchCache.has(clipId)) return;
+    if (typeof fetch !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+    const p = fetch(DEMO_AUDIO_CLIPS[clipId])
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.arrayBuffer();
+        return res.blob();
       })
-      .then((arrBuf) => {
-        const ctx = ensureDemoAudioCtx();
-        if (!ctx) return null;
-        return ctx.decodeAudioData(arrBuf.slice(0));
-      })
-      .then((decoded) => {
-        if (decoded) demoAudioBufferCache.set(clipId, decoded);
+      .then((blob) => {
+        if (blob && blob.size > 0) {
+          demoAudioBlobUrlCache.set(clipId, URL.createObjectURL(blob));
+        }
         demoAudioFetchCache.delete(clipId);
-        return decoded || null;
       })
       .catch(() => {
         demoAudioFetchCache.delete(clipId);
-        return null;
       });
     demoAudioFetchCache.set(clipId, p);
-    return p;
-  }
-
-  function prefetchDemoAudio(clipId) {
-    if (!clipId || !DEMO_AUDIO_CLIPS[clipId]) return;
-    loadDemoAudioBuffer(clipId).catch(() => {});
   }
 
   function finishActiveDemoSpeech(markEnded = true) {
@@ -1019,13 +1058,12 @@
       clearTimeout(activeDemoSpeechTimer);
       activeDemoSpeechTimer = null;
     }
-    if (activeDemoAudioSource) {
-      const src = activeDemoAudioSource;
-      activeDemoAudioSource = null;
+    if (demoAudioEl) {
+      demoAudioEl.onloadedmetadata = null;
+      demoAudioEl.onended = null;
+      demoAudioEl.onerror = null;
       try {
-        src.onended = null;
-        src.stop();
-        src.disconnect();
+        demoAudioEl.pause();
       } catch (_) {}
     }
     if (activeDemoUtterance) {
@@ -1064,7 +1102,7 @@
       const voice = getDemoSpeechVoice();
       const gentle = isMobileSpeechDevice() || isCompactOrLocalVoice(voice);
       const utter = new SpeechSynthesisUtterance(spoken);
-      utter.lang = (voice && voice.lang) ? voice.lang : "en-GB";
+      utter.lang = (voice && voice.lang) ? voice.lang : getDefaultSpeechLang();
       utter.rate = gentle ? 0.97 : 0.96;
       utter.pitch = gentle ? 1.02 : 1.07;
       utter.volume = 0.98;
@@ -1109,52 +1147,59 @@
     if (!spoken) return;
 
     if (clipId && DEMO_AUDIO_CLIPS[clipId]) {
-      activeDemoSpeechPromise = new Promise((resolve) => {
-        activeDemoSpeechResolve = resolve;
-      });
-      activeDemoSpeechMinEndAt = performance.now() + Math.max(1500, Math.round(spoken.length * 52) + 450);
-      activeDemoSpeechTimer = setTimeout(() => {
-        if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
-      }, 15000);
+      setPlaybackAudioSession();
+      const el = getDemoAudioEl();
+      if (el) {
+        activeDemoSpeechPromise = new Promise((resolve) => {
+          activeDemoSpeechResolve = resolve;
+        });
+        const estMinMs = Math.max(1500, Math.round(spoken.length * 52) + 450);
+        activeDemoSpeechMinEndAt = performance.now() + estMinMs;
+        activeDemoSpeechTimer = setTimeout(() => {
+          if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+        }, 15000);
 
-      loadDemoAudioBuffer(clipId).then((buffer) => {
-        if (myGen !== activeDemoSpeechGen || !demoState.running) return;
-        const ctx = buffer ? ensureDemoAudioCtx() : null;
-        if (!buffer || !ctx) {
-          speakDemoWithWebSpeech(spoken, myGen, true);
-          return;
-        }
-        const playBuffer = () => {
+        el.onloadedmetadata = () => {
           if (myGen !== activeDemoSpeechGen || !demoState.running) return;
-          try {
-            const src = ctx.createBufferSource();
-            const gain = ctx.createGain();
-            gain.gain.value = 1.0;
-            src.buffer = buffer;
-            src.connect(gain);
-            gain.connect(ctx.destination);
-            activeDemoAudioSource = src;
-            const durMs = Math.max(800, Math.round(buffer.duration * 1000));
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            const durMs = Math.max(800, Math.round(el.duration * 1000));
             activeDemoSpeechMinEndAt = performance.now() + durMs;
             if (activeDemoSpeechTimer !== null) clearTimeout(activeDemoSpeechTimer);
             activeDemoSpeechTimer = setTimeout(() => {
               if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
-            }, durMs + 1500);
-            src.onended = () => {
-              if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
-            };
-            src.start(0);
-          } catch (_) {
+            }, durMs + 1600);
+          }
+        };
+        el.onended = () => {
+          if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+        };
+        el.onerror = () => {
+          if (myGen === activeDemoSpeechGen && demoState.running) {
             speakDemoWithWebSpeech(spoken, myGen, true);
           }
         };
-        if (ctx.state === "suspended") {
-          ctx.resume().then(playBuffer).catch(() => speakDemoWithWebSpeech(spoken, myGen, true));
-        } else {
-          playBuffer();
+        el.muted = false;
+        el.volume = 1.0;
+        el.src = demoAudioBlobUrlCache.get(clipId) || DEMO_AUDIO_CLIPS[clipId];
+        try {
+          const playPromise = el.play();
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise.then(() => {
+              demoAudioUnlocked = true;
+            }).catch(() => {
+              if (myGen === activeDemoSpeechGen && demoState.running) {
+                speakDemoWithWebSpeech(spoken, myGen, true);
+              }
+            });
+          } else {
+            demoAudioUnlocked = true;
+          }
+          return;
+        } catch (_) {
+          speakDemoWithWebSpeech(spoken, myGen, true);
+          return;
         }
-      });
-      return;
+      }
     }
 
     speakDemoWithWebSpeech(spoken, myGen, false);
@@ -1503,16 +1548,28 @@
   }
 
   if (typeof window !== "undefined" && window.addEventListener) {
-    const markVoiceInteraction = () => {
-      const first = !userHasInteracted;
+    const markVoiceInteraction = (e) => {
       userHasInteracted = true;
+      setPlaybackAudioSession();
       crowdAudio.ensureStarted();
-      syncCrowdAudioState(performance.now());
-      if (first && ui.chatVoices && !demoState.running && !ui.paused) {
-        tickCitizenVoices(performance.now());
+      const evType = e && e.type ? e.type : "";
+      if (evType === "touchend" || evType === "click" || evType === "keydown") {
+        const tgt = e && e.target && e.target.closest ? e.target : null;
+        const isDemoTrigger = Boolean(tgt && tgt.closest("#demo-pill-btn, #demo-invite-tip"));
+        if (!isDemoTrigger && !demoState.running) {
+          unlockDemoAudioEl();
+          if (ui.chatVoices) primeSpeechSynthesis();
+        }
+      }
+      const nowMs = performance.now();
+      syncCrowdAudioState(nowMs);
+      if (ui.chatVoices && !demoState.running && !ui.paused) {
+        tickCitizenVoices(nowMs);
       }
     };
     window.addEventListener("pointerdown", markVoiceInteraction, { capture: true, passive: true });
+    window.addEventListener("touchend", markVoiceInteraction, { capture: true, passive: true });
+    window.addEventListener("click", markVoiceInteraction, { capture: true, passive: true });
     window.addEventListener("keydown", markVoiceInteraction, { capture: true, passive: true });
   }
   if (typeof document !== "undefined" && document.addEventListener) {
@@ -1774,7 +1831,7 @@
     const vol = Math.max(0.25, Math.min(1.0, baseVol * prosody.volMult));
     try {
       const utter = new SpeechSynthesisUtterance(spoken);
-      utter.lang = (profile.voice && profile.voice.lang) ? profile.voice.lang : "en-GB";
+      utter.lang = (profile.voice && profile.voice.lang) ? profile.voice.lang : getDefaultSpeechLang();
       if (profile.voice) utter.voice = profile.voice;
       utter.pitch = profile.pitch;
       utter.rate = profile.rate;
@@ -2060,9 +2117,8 @@
     }
     if (!demoPillBtn || !demoCursor) return;
 
-    ensureDemoAudioCtx();
-    prefetchDemoAudio("demo_01_welcome");
-    prefetchDemoAudio("demo_02_lens_politics");
+    setPlaybackAudioSession();
+    crowdAudio.ensureStarted();
     stopCitizenVoice();
     const runId = ++demoState.runId;
     demoState.running = true;
@@ -2076,10 +2132,12 @@
 
     const origLens = ui.lens;
     setLensMenuOpen(false);
+    // Start clip 1 synchronously inside the user's tap/click gesture so mobile Safari/Chrome allows audio!
+    setDemoCaption("Welcome! Let's start by exploring the different lenses.", true, "demo_01_welcome");
+    prefetchDemoAudio("demo_02_lens_politics");
     if (!(await demoWait(220, runId))) return;
 
     // 1. Move to Lens pill and open it
-    setDemoCaption("Welcome! Let's start by exploring the different lenses.", true, "demo_01_welcome");
     if (!(await moveCursorTo(lensPillBtn, 900, runId))) return;
     if (!(await demoWait(220, runId))) return;
     if (!(await pulseCursorClick(runId))) return;
