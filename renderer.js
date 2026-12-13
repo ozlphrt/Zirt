@@ -960,6 +960,11 @@
 
     out vec4 fragColor;
 
+    vec3 muteSat(vec3 c, float sat) {
+      float luma = dot(c, vec3(0.299, 0.587, 0.114));
+      return mix(vec3(luma), c, sat);
+    }
+
     void main() {
       vec3 N = normalize(v_nrm);
       vec3 V = normalize(u_camPos - v_worldPos);
@@ -976,6 +981,9 @@
       float hallHaze = smoothstep(2800.0, 8600.0, length(u_camPos - v_worldPos)) * 0.30;
       vec3 hazeCol = vec3(0.24, 0.25, 0.34);
 
+      vec3 polMuted = muteSat(u_polCol, 0.42);
+      vec3 faithMuted = muteSat(u_faithCol, 0.44);
+
       if (v_part > 2.5 && v_part < 3.5) {
         // Sacred luminous leaded stained-glass windows & sanctum lanterns driven by major Faith
         float pulse = 0.92 + 0.08 * sin(u_time * 2.1 + v_worldPos.x * 0.015 + v_worldPos.z * 0.015);
@@ -984,32 +992,32 @@
         float leadDiag = smoothstep(0.05, 0.15, abs(fract((v_worldPos.x - v_worldPos.z) * 0.11) - 0.5));
         float tracery = 0.60 + 0.40 * leadY * min(leadXZ, 0.5 + 0.5 * leadDiag);
         float coreWarm = smoothstep(0.0, 0.45, leadY * leadXZ) * 0.26;
-        vec3 glowCol = mix(u_faithCol, vec3(1.0, 0.96, 0.86), 0.36 + coreWarm);
-        vec3 col = glowCol * (0.94 + 0.26 * diff1) * pulse * tracery + glowCol * fresnel * 0.56;
+        vec3 glowCol = mix(faithMuted, vec3(0.95, 0.91, 0.82), 0.54 + coreWarm);
+        vec3 col = glowCol * (0.82 + 0.22 * diff1) * pulse * tracery + glowCol * fresnel * 0.30;
         fragColor = vec4(mix(col, hazeCol, hallHaze * 0.55), 1.0);
         return;
       }
 
       if (v_part >= 4.5 && v_part < 5.5) {
-        // 24K Sacred Gold Leaf & Gilded Filigree (dual-lobe specular + luminous rim)
-        vec3 brassCol = mix(vec3(0.96, 0.78, 0.36), u_faithCol, 0.15);
+        // Antique brushed gold & champagne bronze filigree
+        vec3 brassCol = mix(vec3(0.76, 0.67, 0.48), faithMuted, 0.08);
         float broadSpec = pow(max(dot(N, H), 0.0), 16.0);
         float crispSpec = pow(max(dot(N, H), 0.0), 64.0);
-        vec3 col = brassCol * ao * (vec3(0.46, 0.45, 0.50) + vec3(1.10, 0.92, 0.68) * (0.70 * diff1) + vec3(0.64, 0.78, 1.0) * (0.30 * diff2))
-                 + vec3(1.0, 0.90, 0.64) * broadSpec * 0.42
-                 + vec3(1.0, 0.96, 0.80) * crispSpec * 0.95
-                 + mix(brassCol, vec3(1.0, 0.94, 0.74), 0.45) * fresnel * 0.52;
+        vec3 col = brassCol * ao * (vec3(0.46, 0.45, 0.48) + vec3(0.98, 0.90, 0.78) * (0.64 * diff1) + vec3(0.68, 0.76, 0.88) * (0.26 * diff2))
+                 + vec3(0.96, 0.90, 0.76) * broadSpec * 0.26
+                 + vec3(0.98, 0.94, 0.84) * crispSpec * 0.52
+                 + mix(brassCol, vec3(0.94, 0.90, 0.80), 0.40) * fresnel * 0.30;
         fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
         return;
       }
 
-      if (v_part >= 3.5) {
-        // Radiant Celestial Rooftop Crown Finial with golden aura
+      if (v_part >= 3.5 && v_part < 4.5) {
+        // Celestial Rooftop Crown Finial with champagne patina
         float crownPulse = 0.93 + 0.07 * sin(u_time * 2.5);
-        vec3 finCol = mix(u_faithCol, vec3(1.0, 0.94, 0.74), 0.34);
-        vec3 col = finCol * crownPulse * (vec3(0.60, 0.59, 0.66) + vec3(1.10, 0.92, 0.70) * (0.64 * diff1) + vec3(0.64, 0.78, 1.0) * (0.28 * diff2))
-                 + vec3(1.0, 0.94, 0.78) * pow(max(dot(N, H), 0.0), 48.0) * 0.82
-                 + mix(finCol, vec3(1.0, 0.96, 0.82), 0.52) * fresnel * 0.78;
+        vec3 finCol = mix(faithMuted, vec3(0.88, 0.84, 0.74), 0.50);
+        vec3 col = finCol * crownPulse * (vec3(0.54, 0.54, 0.58) + vec3(0.98, 0.90, 0.78) * (0.60 * diff1) + vec3(0.68, 0.76, 0.88) * (0.24 * diff2))
+                 + vec3(0.98, 0.94, 0.84) * pow(max(dot(N, H), 0.0), 48.0) * 0.46
+                 + mix(finCol, vec3(0.94, 0.91, 0.82), 0.45) * fresnel * 0.38;
         fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
         return;
       }
@@ -1020,31 +1028,32 @@
         // Sacred Alabaster-White Cathedral Roofs & Spires
         float seamWave = sin(v_worldPos.x * 0.44 + v_worldPos.z * 0.44);
         float seam = 0.92 + 0.08 * pow(max(0.0, seamWave * 0.5 + 0.5), 2.2);
-        baseCol = vec3(0.95, 0.96, 0.99) * seam;
-        specAmt = 0.58;
+        baseCol = vec3(0.88, 0.88, 0.90) * seam;
+        specAmt = 0.36;
       } else if (v_part > 6.5) {
-        // Imperial Sun-Yellow Temple Roofs & Domes
+        // Muted Ochre-Yellow Temple Roofs & Domes
         float seamWave = sin(v_worldPos.x * 0.44 + v_worldPos.z * 0.44);
         float seam = 0.91 + 0.09 * pow(max(0.0, seamWave * 0.5 + 0.5), 2.2);
-        baseCol = mix(vec3(0.95, 0.78, 0.18), vec3(1.0, 0.90, 0.45), smoothstep(1.1, 2.3, v_partY) * 0.25) * seam;
-        specAmt = 0.62;
+        baseCol = mix(vec3(0.76, 0.68, 0.42), vec3(0.84, 0.78, 0.56), smoothstep(1.1, 2.3, v_partY) * 0.24) * seam;
+        specAmt = 0.38;
       } else if (v_part > 5.5) {
-        // Imperial Crimson-Red Dome & Roofs
+        // Muted Terracotta / Venetian Red Dome & Roofs
         float seamWave = sin(v_worldPos.x * 0.44 + v_worldPos.z * 0.44);
         float seam = 0.90 + 0.10 * pow(max(0.0, seamWave * 0.5 + 0.5), 2.2);
-        baseCol = mix(vec3(0.84, 0.18, 0.18), vec3(0.96, 0.34, 0.24), smoothstep(1.1, 2.3, v_partY) * 0.22) * seam;
-        specAmt = 0.62;
+        baseCol = mix(vec3(0.62, 0.30, 0.28), vec3(0.72, 0.40, 0.34), smoothstep(1.1, 2.3, v_partY) * 0.22) * seam;
+        specAmt = 0.40;
       } else if (v_part > 1.5) {
         // Dark structural basalt plinth, mullions & trim
-        baseCol = mix(vec3(0.11, 0.15, 0.22), u_polCol, 0.18);
-        specAmt = 0.22;
+        baseCol = mix(vec3(0.14, 0.17, 0.22), polMuted, 0.12);
+        specAmt = 0.18;
       } else if (v_part > 0.5) {
-        // Lustrous Cathedral Domes & Roofs with crisp standing-seam ribs & golden crest sheen
+        // Muted Slate / Patina Cathedral Domes & Roofs with standing-seam ribs
         float seamWave = sin(v_worldPos.x * 0.44 + v_worldPos.z * 0.44);
         float seam = 0.90 + 0.10 * pow(max(0.0, seamWave * 0.5 + 0.5), 2.2);
-        vec3 crestTint = mix(u_polCol, vec3(0.98, 0.86, 0.52), smoothstep(1.3, 2.5, v_partY) * 0.22);
+        vec3 roofTone = mix(vec3(0.42, 0.47, 0.54), polMuted, 0.58);
+        vec3 crestTint = mix(roofTone, vec3(0.78, 0.75, 0.68), smoothstep(1.3, 2.5, v_partY) * 0.18);
         baseCol = crestTint * seam;
-        specAmt = 0.62;
+        specAmt = 0.38;
       } else {
         // Warm Luminous Sacred Travertine / Ivory Temple Marble with subtle veining & upward sun warmth
         float courseY = v_partY * 22.0;
@@ -1055,15 +1064,16 @@
         float vein = 0.96 + 0.04 * sin(v_worldPos.x * 0.14 + v_worldPos.y * 0.22 + sin(v_worldPos.z * 0.11) * 2.0);
         float blockTint = 0.95 + 0.05 * sin(rowIdx * 3.7 + floor(blockX) * 5.3);
         float ashlar = (0.89 + 0.11 * mortarY * mortarX) * blockTint * vein;
-        vec3 marble = mix(vec3(0.90, 0.88, 0.84), u_polCol, 0.14);
-        marble = mix(marble, vec3(1.0, 0.96, 0.88), smoothstep(0.4, 2.5, v_partY) * 0.16);
+        vec3 marble = mix(vec3(0.84, 0.82, 0.78), polMuted, 0.07);
+        marble = mix(marble, vec3(0.92, 0.89, 0.84), smoothstep(0.4, 2.5, v_partY) * 0.14);
         baseCol = marble * ashlar;
-        specAmt = 0.30;
+        specAmt = 0.22;
       }
 
-      vec3 col = baseCol * ao * (vec3(0.38, 0.39, 0.46) + vec3(1.08, 0.90, 0.70) * (0.66 * diff1) + vec3(0.62, 0.76, 1.0) * (0.28 * diff2));
-      col += vec3(1.0, 0.92, 0.76) * spec * specAmt;
-      col += mix(baseCol, vec3(1.0, 0.92, 0.78), 0.34) * fresnel * 0.28;
+      vec3 col = baseCol * ao * (vec3(0.42, 0.43, 0.48) + vec3(0.96, 0.88, 0.78) * (0.62 * diff1) + vec3(0.68, 0.76, 0.88) * (0.26 * diff2));
+      col += vec3(0.98, 0.93, 0.84) * spec * specAmt;
+      col += mix(baseCol, vec3(0.94, 0.90, 0.82), 0.30) * fresnel * 0.20;
+      col = muteSat(col, 0.84);
       fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
     }
   `;
