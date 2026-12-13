@@ -12,13 +12,16 @@
   const TERRAIN_ROWS = 151;
   const YEAR_SECONDS = 7.5;
   const TRAIL_LEN = 5;
-  // Terrain pathing: comfortable grade over a 24-unit lookahead and precomputed candidate detour headings (radians)
-  const SLOPE_OK = 0.17;
-  const SLOPE_TURNS = [0.48, -0.48, 0.98, -0.98, 1.55, -1.55];
+  // Terrain pathing: surface slope limits & precomputed candidate detour headings (radians)
+  const SLOPE_OK = 0.16;
+  const SLOPE_SOFT = 0.21;
+  const SLOPE_HARD = 0.28;
+  const SLOPE_TURNS = [0.48, -0.48, 1.0, -1.0, 1.65, -1.65];
   const SLOPE_COS = new Float64Array(SLOPE_TURNS.map((a) => Math.cos(a)));
   const SLOPE_SIN = new Float64Array(SLOPE_TURNS.map((a) => Math.sin(a)));
   const SLOPE_ABS = new Float64Array(SLOPE_TURNS.map((a) => Math.abs(a)));
   const SLOPE_SIDE = new Int8Array(SLOPE_TURNS.map((a) => (a > 0 ? 1 : -1)));
+  const _slopeEscTmp = { x: 0, z: 0 };
 
   const RELIGIONS = [
     { id: 0, name: "Solari", color: "#e5b244", icon: "☀", iconKey: "solari" },
@@ -472,11 +475,22 @@
 
       const hillShapes = [];
       for (let i = 0; i < this.hotspots.length; i++) {
-        this.hotspots[i].hillHeight = randRange(58, 76);
+        const s = this.hotspots[i];
+        s.hillHeight = randRange(58, 76);
         const rot = randRange(0, Math.PI);
+        const ca = Math.cos(rot);
+        const sa = Math.sin(rot);
+        const toCx = W * 0.5 - s.x;
+        const toCz = D * 0.5 - s.z;
+        const lcx = toCx * ca + toCz * sa;
+        const lcz = -toCx * sa + toCz * ca;
+        const rampA = Math.atan2(lcz, lcx) + randRange(-0.45, 0.45);
+        const rampB = rampA + randRange(Math.PI * 0.72, Math.PI * 1.28);
         hillShapes.push({
-          ca: Math.cos(rot),
-          sa: Math.sin(rot),
+          ca,
+          sa,
+          rampA,
+          rampB,
           aspectX: randRange(0.74, 1.34),
           aspectZ: randRange(0.72, 1.30),
           a2: randRange(0.12, 0.24),
@@ -574,17 +588,28 @@
               const lx = dxH * sh.ca + dzH * sh.sa;
               const lz = -dxH * sh.sa + dzH * sh.ca;
               const ang = Math.atan2(lz, lx);
+              let dA = ang - sh.rampA;
+              while (dA > Math.PI) dA -= Math.PI * 2;
+              while (dA < -Math.PI) dA += Math.PI * 2;
+              let dB = ang - sh.rampB;
+              while (dB > Math.PI) dB -= Math.PI * 2;
+              while (dB < -Math.PI) dB += Math.PI * 2;
+              const rampAlign = Math.max(Math.exp(-(dA * dA) / 0.58), Math.exp(-(dB * dB) / 0.58));
+              const rampDist = rFlat + Math.max(380, s.hillHeight * 6.2) * rampAlign;
               const ellipDir = 1 / Math.hypot(Math.cos(ang) / sh.aspectX, Math.sin(ang) / sh.aspectZ);
               const lobe = 1 + sh.a2 * Math.cos(2 * ang + sh.p2) + sh.a3 * Math.cos(3 * ang + sh.p3) + sh.a5 * Math.cos(5 * ang + sh.p5);
               const nWarp = (valueNoise(x, z, 190, baseSeed + 811 + sIdx * 37) - 0.5) * 0.34;
-              const rHillDir = Math.max(rFlat + 90, s.radius * 0.94 * ellipDir * clamp(lobe + nWarp, 0.58, 1.55));
+              const rHillDir = Math.max(rFlat + 95, rampDist, s.radius * 0.94 * ellipDir * clamp(lobe + nWarp, 0.58, 1.55));
               if (r < rHillDir) {
                 const u = (r - rFlat) / (rHillDir - rFlat);
-                const w = quintic(1 - u);
-                const bench = Math.sin(u * Math.PI * 2.4 + sh.p2) * 3.4 * Math.sin(u * Math.PI);
-                const slopeRough = ((valueNoise(x, z, 72, baseSeed + 907) - 0.5) * 9.5 + (valueNoise(x, z, 32, baseSeed + 971) - 0.5) * 4.8) * Math.sin(u * Math.PI);
+                const wCubic = 1 - u * u * (3 - 2 * u);
+                const w = lerp(quintic(1 - u), wCubic, rampAlign);
+                const rampRoughScale = 1 - 0.85 * rampAlign;
+                const bench = Math.sin(u * Math.PI * 2.4 + sh.p2) * 3.4 * Math.sin(u * Math.PI) * rampRoughScale;
+                const slopeRough = ((valueNoise(x, z, 72, baseSeed + 907) - 0.5) * 9.5 + (valueNoise(x, z, 32, baseSeed + 971) - 0.5) * 4.8) * Math.sin(u * Math.PI) * rampRoughScale;
                 const hillCap = s.hillHeight - (u > 0.08 ? 0.5 : 0.0);
-                h = Math.min(hillCap, lerp(h, s.hillHeight, w) + bench + slopeRough);
+                const baseH = rampAlign > 0.02 ? lerp(h, clamp(h, 8, 24), rampAlign * (1 - u * u)) : h;
+                h = Math.min(hillCap, lerp(baseH, s.hillHeight, w) + bench + slopeRough);
               }
             }
           }
@@ -597,6 +622,80 @@
 
       this.terrainMinY = minY;
       this.terrainMaxY = Math.max(minY + 1, maxY);
+
+      // Precompute exact surface-slope field and 3-pass smoothed escape gradient off steep cliffs
+      const dxCell = W / (cols - 1);
+      const dzCell = D / (rows - 1);
+      const slopeArr = new Float32Array(cols * rows);
+      for (let rz = 0; rz < rows; rz++) {
+        const rPrev = Math.max(0, rz - 1);
+        const rNext = Math.min(rows - 1, rz + 1);
+        const spanZ = (rNext - rPrev) * dzCell;
+        for (let cx = 0; cx < cols; cx++) {
+          const cPrev = Math.max(0, cx - 1);
+          const cNext = Math.min(cols - 1, cx + 1);
+          const spanX = (cNext - cPrev) * dxCell;
+          const gx = (grid[rz * cols + cNext] - grid[rz * cols + cPrev]) / spanX;
+          const gz = (grid[rNext * cols + cx] - grid[rPrev * cols + cx]) / spanZ;
+          slopeArr[rz * cols + cx] = Math.hypot(gx, gz);
+        }
+      }
+      let sBufA = new Float32Array(slopeArr);
+      let sBufB = new Float32Array(cols * rows);
+      for (let pass = 0; pass < 3; pass++) {
+        for (let rz = 0; rz < rows; rz++) {
+          const r0 = Math.max(0, rz - 1);
+          const r1 = Math.min(rows - 1, rz + 1);
+          for (let cx = 0; cx < cols; cx++) {
+            const c0 = Math.max(0, cx - 1);
+            const c1 = Math.min(cols - 1, cx + 1);
+            let sum = 0;
+            let cnt = 0;
+            for (let rr = r0; rr <= r1; rr++) {
+              const rowBase = rr * cols;
+              for (let cc = c0; cc <= c1; cc++) {
+                sum += sBufA[rowBase + cc];
+                cnt++;
+              }
+            }
+            sBufB[rz * cols + cx] = sum / cnt;
+          }
+        }
+        const tmp = sBufA;
+        sBufA = sBufB;
+        sBufB = tmp;
+      }
+      const escX = new Float32Array(cols * rows);
+      const escZ = new Float32Array(cols * rows);
+      for (let rz = 0; rz < rows; rz++) {
+        const rPrev = Math.max(0, rz - 1);
+        const rNext = Math.min(rows - 1, rz + 1);
+        const spanZ = (rNext - rPrev) * dzCell;
+        for (let cx = 0; cx < cols; cx++) {
+          const cPrev = Math.max(0, cx - 1);
+          const cNext = Math.min(cols - 1, cx + 1);
+          const spanX = (cNext - cPrev) * dxCell;
+          const dsx = -(sBufA[rz * cols + cNext] - sBufA[rz * cols + cPrev]) / spanX;
+          const dsz = -(sBufA[rNext * cols + cx] - sBufA[rPrev * cols + cx]) / spanZ;
+          const len = Math.hypot(dsx, dsz);
+          if (len > 1e-5) {
+            escX[rz * cols + cx] = dsx / len;
+            escZ[rz * cols + cx] = dsz / len;
+          } else {
+            const wx = (cx / (cols - 1)) * W;
+            const wz = (rz / (rows - 1)) * D;
+            const fx = W * 0.5 - wx;
+            const fz = D * 0.5 - wz;
+            const fl = Math.hypot(fx, fz) || 1;
+            escX[rz * cols + cx] = fx / fl;
+            escZ[rz * cols + cx] = fz / fl;
+          }
+        }
+      }
+      this.terrainSlope = slopeArr;
+      this.terrainEscX = escX;
+      this.terrainEscZ = escZ;
+
       for (let i = 0; i < this.hotspots.length; i++) {
         const s = this.hotspots[i];
         s.y = this.getTerrainHeight(s.x, s.z);
@@ -618,6 +717,38 @@
       const rowA = r0 * cols + c0;
       const rowB = (r0 + 1) * cols + c0;
       return lerp(lerp(g[rowA], g[rowA + 1], tx), lerp(g[rowB], g[rowB + 1], tx), tz);
+    }
+
+    getTerrainSlope(x, z) {
+      if (!this.terrainSlope) return 0;
+      const cols = this.terrainCols;
+      const rows = this.terrainRows;
+      const fx = clamp(x / this.worldW, 0, 1) * (cols - 1);
+      const fz = clamp(z / this.worldD, 0, 1) * (rows - 1);
+      const c0 = Math.min(cols - 2, fx | 0);
+      const r0 = Math.min(rows - 2, fz | 0);
+      const tx = fx - c0;
+      const tz = fz - r0;
+      const g = this.terrainSlope;
+      const rowA = r0 * cols + c0;
+      const rowB = (r0 + 1) * cols + c0;
+      return lerp(lerp(g[rowA], g[rowA + 1], tx), lerp(g[rowB], g[rowB + 1], tx), tz);
+    }
+
+    getSlopeEscape(x, z, out = _slopeEscTmp) {
+      if (!this.terrainEscX || !this.terrainEscZ) {
+        out.x = 0;
+        out.z = 0;
+        return out;
+      }
+      const cols = this.terrainCols;
+      const rows = this.terrainRows;
+      const cx = clamp(Math.round(clamp(x / this.worldW, 0, 1) * (cols - 1)), 0, cols - 1);
+      const rz = clamp(Math.round(clamp(z / this.worldD, 0, 1) * (rows - 1)), 0, rows - 1);
+      const idx = rz * cols + cx;
+      out.x = this.terrainEscX[idx];
+      out.z = this.terrainEscZ[idx];
+      return out;
     }
 
     _createHotspots() {
@@ -705,29 +836,40 @@
       for (let i = 0; i < START_POP; i++) {
         const spot = this.hotspots[i % this.hotspots.length];
         const nearHotspot = Math.random() < 0.65;
-        let x, z;
-        if (nearHotspot) {
-          const g = Math.sqrt(-2 * Math.log(Math.max(1e-4, Math.random())));
-          const r = g * spot.radius * 0.56;
-          const a = randRange(0, Math.PI * 2);
-          x = clamp(spot.x + Math.cos(a) * r, 24, this.worldW - 24);
-          z = clamp(spot.z + Math.sin(a) * r, 24, this.worldD - 24);
-        } else {
-          x = randRange(24, this.worldW - 24);
-          z = randRange(24, this.worldD - 24);
-        }
-
-        for (let h = 0; h < this.hotspots.length; h++) {
-          const s = this.hotspots[h];
-          const dx = x - s.x;
-          const dz = z - s.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist < s.hallRadius + 12) {
-            const ang = dist > 1e-3 ? Math.atan2(dz, dx) : randRange(0, Math.PI * 2);
-            const pushR = s.hallRadius + randRange(14, 34);
-            x = clamp(s.x + Math.cos(ang) * pushR, 24, this.worldW - 24);
-            z = clamp(s.z + Math.sin(ang) * pushR, 24, this.worldD - 24);
+        let x = 0;
+        let z = 0;
+        let bestS = Infinity;
+        for (let attempt = 0; attempt < 18; attempt++) {
+          let cx, cz;
+          if (nearHotspot) {
+            const g = Math.sqrt(-2 * Math.log(Math.max(1e-4, Math.random())));
+            const r = g * spot.radius * 0.56;
+            const a = randRange(0, Math.PI * 2);
+            cx = clamp(spot.x + Math.cos(a) * r, 24, this.worldW - 24);
+            cz = clamp(spot.z + Math.sin(a) * r, 24, this.worldD - 24);
+          } else {
+            cx = randRange(24, this.worldW - 24);
+            cz = randRange(24, this.worldD - 24);
           }
+          for (let h = 0; h < this.hotspots.length; h++) {
+            const s = this.hotspots[h];
+            const dx = cx - s.x;
+            const dz = cz - s.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < s.hallRadius + 12) {
+              const ang = dist > 1e-3 ? Math.atan2(dz, dx) : randRange(0, Math.PI * 2);
+              const pushR = s.hallRadius + randRange(14, 34);
+              cx = clamp(s.x + Math.cos(ang) * pushR, 24, this.worldW - 24);
+              cz = clamp(s.z + Math.sin(ang) * pushR, 24, this.worldD - 24);
+            }
+          }
+          const sl = this.getTerrainSlope(cx, cz);
+          if (sl < bestS) {
+            bestS = sl;
+            x = cx;
+            z = cz;
+          }
+          if (sl <= 0.22) break;
         }
 
         const sex = Math.random() < 0.5 ? "F" : "M";
@@ -2739,6 +2881,11 @@
               }
             }
           }
+          if (this.terrainSlope && this.getTerrainSlope(p.x, p.z) > SLOPE_HARD) {
+            const esc = this.getSlopeEscape(p.x, p.z);
+            p.x += esc.x * 1.8;
+            p.z += esc.z * 1.8;
+          }
           if (p.x < margin) {
             p.x = margin;
             if (p.vx < 0) p.vx = -p.vx * 0.5;
@@ -3933,71 +4080,103 @@
           }
         }
 
-        // Terrain-aware pathing: avoid steep climbs/descents by contouring toward milder inclines (staggered 2-tick scan)
+        // Terrain-aware pathing: avoid steep surface slopes & cliffs by steering along mild contours
         let steepDamp = 1;
-        if (!(p._fightTimer > 0) && !p._birthHuddle && !p._birthHuddlePartner && !(p._fleeTimer > 0)) {
-          const tvx = p.vx + ax * dt;
-          const tvz = p.vz + az * dt;
-          const tSpd2 = tvx * tvx + tvz * tvz;
-          if (tSpd2 > 9.0) {
-            const tSpd = Math.sqrt(tSpd2);
-            const hx = tvx / tSpd;
-            const hz = tvz / tSpd;
-            if (((i + this._tickCount) & 1) === 0) {
-              const h0 = this.getTerrainHeight(p.x, p.z);
-              const LOOK = 24;
-              const g0 = Math.abs(this.getTerrainHeight(p.x + hx * LOOK, p.z + hz * LOOK) - h0) / LOOK;
-              if (g0 > SLOPE_OK) {
-                let bestCost = g0;
-                let bestDx = hx;
-                let bestDz = hz;
-                let bestSide = 0;
-                const prevSide = p._slopeSide || 0;
-                for (let ci = 0; ci < SLOPE_TURNS.length; ci++) {
-                  const ca = SLOPE_COS[ci];
-                  const sa = SLOPE_SIN[ci];
-                  const cx2 = hx * ca - hz * sa;
-                  const cz2 = hx * sa + hz * ca;
-                  const gC = Math.abs(this.getTerrainHeight(p.x + cx2 * LOOK, p.z + cz2 * LOOK) - h0) / LOOK;
-                  const side = SLOPE_SIDE[ci];
-                  const cost = gC + 0.07 * SLOPE_ABS[ci] + (prevSide !== 0 && prevSide !== side ? 0.05 : 0);
-                  if (cost < bestCost) {
-                    bestCost = cost;
-                    bestDx = cx2;
-                    bestDz = cz2;
-                    bestSide = side;
-                    if (gC < SLOPE_OK * 0.65) break;
+        const curS = this.getTerrainSlope(p.x, p.z);
+        if (!p._birthHuddle && !p._birthHuddlePartner) {
+          if (curS > SLOPE_SOFT) {
+            const esc = this.getSlopeEscape(p.x, p.z);
+            const escMag = 55 + clamp((curS - SLOPE_SOFT) / 0.16, 0, 1) * 145;
+            ax += esc.x * escMag;
+            az += esc.z * escMag;
+            const vDot = p.vx * esc.x + p.vz * esc.z;
+            if (vDot < 0) {
+              p.vx -= esc.x * vDot;
+              p.vz -= esc.z * vDot;
+            }
+            p._slopeDx = esc.x;
+            p._slopeDz = esc.z;
+            p._slopeSteep = 1.0;
+          } else {
+            const tvx = p.vx + ax * dt;
+            const tvz = p.vz + az * dt;
+            const tSpd2 = tvx * tvx + tvz * tvz;
+            if (tSpd2 > 4.0) {
+              const tSpd = Math.sqrt(tSpd2);
+              const hx = tvx / tSpd;
+              const hz = tvz / tSpd;
+              if (((i + this._tickCount) & 1) === 0) {
+                const h0 = this.getTerrainHeight(p.x, p.z);
+                const LOOK = 26;
+                const axX = p.x + hx * LOOK;
+                const axZ = p.z + hz * LOOK;
+                const aheadS = this.getTerrainSlope(axX, axZ);
+                const midS = this.getTerrainSlope(p.x + hx * 13, p.z + hz * 13);
+                const g0 = Math.abs(this.getTerrainHeight(axX, axZ) - h0) / LOOK;
+                if (aheadS > SLOPE_SOFT || midS > SLOPE_SOFT || g0 > SLOPE_OK) {
+                  let bestCost = Math.max(midS, aheadS) * 1.6 + g0;
+                  let bestS = Math.max(midS, aheadS);
+                  let bestDx = hx;
+                  let bestDz = hz;
+                  let bestSide = 0;
+                  const prevSide = p._slopeSide || 0;
+                  for (let ci = 0; ci < SLOPE_TURNS.length; ci++) {
+                    const ca = SLOPE_COS[ci];
+                    const sa = SLOPE_SIN[ci];
+                    const cx2 = hx * ca - hz * sa;
+                    const cz2 = hx * sa + hz * ca;
+                    const txL = p.x + cx2 * LOOK;
+                    const tzL = p.z + cz2 * LOOK;
+                    const candMidS = this.getTerrainSlope(p.x + cx2 * 13, p.z + cz2 * 13);
+                    const candAheadS = this.getTerrainSlope(txL, tzL);
+                    const candG = Math.abs(this.getTerrainHeight(txL, tzL) - h0) / LOOK;
+                    const side = SLOPE_SIDE[ci];
+                    const candMaxS = Math.max(candMidS, candAheadS);
+                    const cost = candMaxS * 1.6 + candG + 0.06 * SLOPE_ABS[ci] + (prevSide !== 0 && prevSide !== side ? 0.05 : 0);
+                    if (cost < bestCost) {
+                      bestCost = cost;
+                      bestS = candMaxS;
+                      bestDx = cx2;
+                      bestDz = cz2;
+                      bestSide = side;
+                      if (candAheadS < SLOPE_SOFT * 0.78 && candMidS < SLOPE_SOFT * 0.78 && candG < SLOPE_OK * 0.75) break;
+                    }
                   }
-                }
-                if (bestSide !== 0) {
-                  p._slopeSide = bestSide;
-                  p._slopeDx = bestDx;
-                  p._slopeDz = bestDz;
-                  p._slopeSteep = clamp((g0 - SLOPE_OK) / 0.20, 0.25, 1.0);
+                  if (bestS >= SLOPE_HARD) {
+                    const esc = this.getSlopeEscape(axX, axZ);
+                    p._slopeDx = esc.x;
+                    p._slopeDz = esc.z;
+                    p._slopeSteep = 0.95;
+                  } else if (bestSide !== 0) {
+                    p._slopeSide = bestSide;
+                    p._slopeDx = bestDx;
+                    p._slopeDz = bestDz;
+                    p._slopeSteep = clamp((Math.max(aheadS, midS) - SLOPE_SOFT) / 0.14 + (g0 - SLOPE_OK) / 0.20, 0.35, 1.0);
+                  } else {
+                    p._slopeDx = 0;
+                    p._slopeDz = 0;
+                    p._slopeSteep = 0;
+                  }
                 } else {
                   p._slopeDx = 0;
                   p._slopeDz = 0;
                   p._slopeSteep = 0;
-                }
-              } else {
-                p._slopeDx = 0;
-                p._slopeDz = 0;
-                p._slopeSteep = 0;
-                if (p._slopeSide && g0 < SLOPE_OK * 0.6) {
-                  p._slopeSide = 0;
+                  if (p._slopeSide && aheadS < SLOPE_SOFT * 0.75 && g0 < SLOPE_OK * 0.75) {
+                    p._slopeSide = 0;
+                  }
                 }
               }
-            }
-            if (p._slopeSteep > 0) {
-              const bf = Math.min(0.75, dt * 7.5 * p._slopeSteep);
-              let nx = hx * (1 - bf) + p._slopeDx * bf;
-              let nz = hz * (1 - bf) + p._slopeDz * bf;
-              const nl = Math.hypot(nx, nz) || 1;
-              nx /= nl;
-              nz /= nl;
-              ax += (nx * tSpd - tvx) / Math.max(dt, 1e-3);
-              az += (nz * tSpd - tvz) / Math.max(dt, 1e-3);
-              steepDamp = Math.max(0.5, 1 - p._slopeSteep * 0.45 * dt * 4);
+              if (p._slopeSteep > 0) {
+                const bf = Math.min(0.88, dt * 14.0 * p._slopeSteep);
+                let nx = hx * (1 - bf) + p._slopeDx * bf;
+                let nz = hz * (1 - bf) + p._slopeDz * bf;
+                const nl = Math.hypot(nx, nz) || 1;
+                nx /= nl;
+                nz /= nl;
+                ax += (nx * tSpd - tvx) / Math.max(dt, 1e-3);
+                az += (nz * tSpd - tvz) / Math.max(dt, 1e-3);
+                steepDamp = Math.max(0.55, 1 - p._slopeSteep * 0.35 * dt * 4);
+              }
             }
           }
         }
@@ -4026,6 +4205,27 @@
         p.prevZ = p.z;
         p.x += p.vx * dt;
         p.z += p.vz * dt;
+
+        // Hard cliff contour barrier: slide smoothly along mild ground instead of stepping onto steep cliffs
+        const newS = this.getTerrainSlope(p.x, p.z);
+        if (newS > SLOPE_HARD && (curS <= SLOPE_HARD || newS >= curS)) {
+          const esc = this.getSlopeEscape(p.x, p.z);
+          const moveDx = p.x - p.prevX;
+          const moveDz = p.z - p.prevZ;
+          const moveInto = moveDx * esc.x + moveDz * esc.z;
+          if (moveInto < 0) {
+            p.x -= esc.x * moveInto;
+            p.z -= esc.z * moveInto;
+          }
+          const push = Math.min(2.2, (newS - SLOPE_HARD) * 14 + 0.35);
+          p.x += esc.x * push;
+          p.z += esc.z * push;
+          const vDot = p.vx * esc.x + p.vz * esc.z;
+          if (vDot < 0) {
+            p.vx -= esc.x * vDot;
+            p.vz -= esc.z * vDot;
+          }
+        }
 
         // Infant proximity leash during first ~2 years so crowd bumps don't carry newborns away from mom
         if (p.age < 2.2 && p.primaryParent !== null && p.primaryParent.alive) {
@@ -4302,9 +4502,23 @@
         const bAng = randRange(0, Math.PI * 2);
         const mx = (mother.x + father.x) * 0.5;
         const mz = (mother.z + father.z) * 0.5;
+        let bx = clamp(mx + Math.cos(bAng) * 11, 24, this.worldW - 24);
+        let bz = clamp(mz + Math.sin(bAng) * 11, 24, this.worldD - 24);
+        if (this.getTerrainSlope(bx, bz) > 0.26) {
+          const esc = this.getSlopeEscape(bx, bz);
+          const bx2 = clamp(bx + esc.x * 12, 24, this.worldW - 24);
+          const bz2 = clamp(bz + esc.z * 12, 24, this.worldD - 24);
+          if (this.getTerrainSlope(bx2, bz2) < this.getTerrainSlope(bx, bz)) {
+            bx = bx2;
+            bz = bz2;
+          } else {
+            bx = clamp(mx, 24, this.worldW - 24);
+            bz = clamp(mz, 24, this.worldD - 24);
+          }
+        }
         const child = this._spawnPerson({
-          x: clamp(mx + Math.cos(bAng) * 11, 24, this.worldW - 24),
-          z: clamp(mz + Math.sin(bAng) * 11, 24, this.worldD - 24),
+          x: bx,
+          z: bz,
           sex: Math.random() < 0.5 ? "F" : "M",
           age: 0,
           lifespan: clamp((mother.lifespan + father.lifespan) * 0.5 + randRange(-7, 7), 70, 102),
