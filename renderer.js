@@ -328,6 +328,27 @@
       return raw * fade;
     }
 
+    float terrainHash(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+
+    float terrainNoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(terrainHash(i), terrainHash(i + vec2(1.0, 0.0)), u.x),
+        mix(terrainHash(i + vec2(0.0, 1.0)), terrainHash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    float microHeight(vec2 xz) {
+      return terrainNoise(xz * 0.055) * 0.65 + terrainNoise(xz * 0.145 + vec2(17.3, 9.1)) * 0.35;
+    }
+
     void main() {
       vec3 n = normalize(v_nrm);
       vec3 lightDir = normalize(vec3(0.58, 0.66, 0.46));
@@ -346,6 +367,20 @@
 
       // Top terrain surface vs extruded architectural skirt walls
       if (n.y > 0.35) {
+        float plazaFlat = 1.0;
+        for (int i = 0; i < 6; i++) {
+          if (i >= u_spotCount) break;
+          float sd = length(v_pos.xz - u_spots[i].xy);
+          plazaFlat = min(plazaFlat, smoothstep(66.0, 86.0, sd));
+        }
+        float mh = microHeight(v_pos.xz);
+        float mhDx = microHeight(v_pos.xz + vec2(3.5, 0.0)) - mh;
+        float mhDz = microHeight(v_pos.xz + vec2(0.0, 3.5)) - mh;
+        float bumpStrength = smoothstep(2200.0, 260.0, camDist) * plazaFlat * 0.34;
+        vec3 nSurf = normalize(n + vec3(-mhDx * bumpStrength, 0.0, -mhDz * bumpStrength));
+        float diffSurf = max(dot(nSurf, lightDir), 0.0);
+        vec3 lightSurf = vec3(0.52, 0.56, 0.66) + vec3(1.06, 0.88, 0.68) * (0.64 * diffSurf);
+
         vec2 center = u_dims * 0.5;
         float radial = length((v_pos.xz - center) / center);
         float hNorm = clamp((v_pos.y + 24.0) / 86.0, 0.0, 1.0);
@@ -356,6 +391,7 @@
           ? mix(valleySlate, midSlate, hNorm * 2.0)
           : mix(midSlate, hillSlate, (hNorm - 0.5) * 2.0);
         vec3 baseSlate = mix(elevCol, vec3(0.030, 0.044, 0.086), clamp(radial * 0.55, 0.0, 0.45));
+        baseSlate *= (0.93 + 0.14 * mh * plazaFlat);
 
         float gMicro = gridLine(v_pos.xz, 5.0) * insideMask;
         float gMid = gridLine(v_pos.xz, 20.0) * mix(0.22 * exp(-outDist / 180.0), 1.0, insideMask);
@@ -363,14 +399,14 @@
         float gridEdgeFade = smoothstep(-180.0, 60.0, edgeDist);
         float g = max(gMicro * 0.065, max(gMid * 0.105, gMajor * 0.175)) * gridEdgeFade;
 
-        vec3 col = baseSlate * lightTerm
+        vec3 col = baseSlate * lightSurf
                  + vec3(0.52, 0.72, 0.82) * g;
 
         // Terrain-wrapped Population Heatmap (gated cleanly to inner diorama bounds)
         if (u_showHeatmap > 0.5 && outDist < 28.0) {
           vec4 hm = texture(u_heatmapTex, clamp(v_pos.xz / u_dims, 0.0, 1.0));
           hm.a *= insideMask;
-          vec3 hmLit = hm.rgb * (vec3(0.62, 0.64, 0.72) + vec3(1.04, 0.90, 0.74) * (0.48 * diff));
+          vec3 hmLit = hm.rgb * (vec3(0.62, 0.64, 0.72) + vec3(1.04, 0.90, 0.74) * (0.48 * diffSurf));
           col = mix(col, hmLit, hm.a * 0.56) + hm.rgb * hm.a * 0.08;
           col += vec3(0.52, 0.72, 0.82) * g * 0.45;
         }
@@ -2473,8 +2509,8 @@
     const hasSim = simOrW && typeof simOrW === "object";
     const W = hasSim ? simOrW.worldW : simOrW;
     const D = hasSim ? simOrW.worldD : maybeD;
-    const cols = hasSim && simOrW.terrainCols ? simOrW.terrainCols : 129;
-    const rows = hasSim && simOrW.terrainRows ? simOrW.terrainRows : 91;
+    const cols = hasSim && simOrW.terrainCols ? simOrW.terrainCols : 193;
+    const rows = hasSim && simOrW.terrainRows ? simOrW.terrainRows : 135;
     const grid = hasSim && simOrW.terrainGrid ? simOrW.terrainGrid : null;
     const H = -68;
     const dx = W / (cols - 1);
@@ -2545,7 +2581,9 @@
       const rolling =
         Math.sin(wx * 0.0028 + wz * 0.0014) * 14 +
         Math.cos(wz * 0.0034 - wx * 0.0019) * 12 +
-        Math.sin((wx + wz) * 0.0062) * 5 -
+        Math.sin((wx + wz) * 0.0062) * 5 +
+        Math.sin(wx * 0.0085 - wz * 0.0052) * 5.5 +
+        Math.cos((wx - wz) * 0.0047) * 4.5 -
         4;
       const tSmooth = Math.min(1, outDist / 480);
       const blend = tSmooth * tSmooth * (3 - 2 * tSmooth);

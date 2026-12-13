@@ -8,8 +8,8 @@
   const CARRY_CAP = 3750;
   const CELL_SIZE = 44;
   const COLL_CELL = 22;
-  const TERRAIN_COLS = 129;
-  const TERRAIN_ROWS = 91;
+  const TERRAIN_COLS = 193;
+  const TERRAIN_ROWS = 135;
   const YEAR_SECONDS = 7.5;
   const TRAIL_LEN = 5;
 
@@ -337,39 +337,64 @@
       };
 
       const octaves = [
-        { scale: 1300, amp: 22, seed: baseSeed + 17 },
-        { scale: 650, amp: 11, seed: baseSeed + 53 },
-        { scale: 310, amp: 5.5, seed: baseSeed + 97 },
-        { scale: 155, amp: 2.6, seed: baseSeed + 193 }
+        { scale: 1250, amp: 20, seed: baseSeed + 17 },
+        { scale: 580, amp: 12.5, seed: baseSeed + 53 },
+        { scale: 260, amp: 7.2, seed: baseSeed + 97 },
+        { scale: 125, amp: 4.2, seed: baseSeed + 193 },
+        { scale: 62, amp: 2.3, seed: baseSeed + 311 },
+        { scale: 34, amp: 1.15, seed: baseSeed + 467 }
       ];
 
-      // Seed 4 gentle valley basins & 3 minor frontier knolls clear of city hills
+      // Seed 26 irregular anisotropic small hills, foothills & valleys/gullies clear of temple plazas
       const features = [];
       let fAttempts = 0;
-      while (features.length < 7 && fAttempts < 120) {
+      while (features.length < 26 && fAttempts < 260) {
         fAttempts++;
-        const fx = randRange(240, W - 240);
-        const fz = randRange(220, D - 220);
+        const fx = randRange(180, W - 180);
+        const fz = randRange(160, D - 160);
         let clear = true;
         for (let h = 0; h < this.hotspots.length; h++) {
           const s = this.hotspots[h];
-          if (Math.hypot(fx - s.x, fz - s.z) < s.radius * 1.05) {
+          if (Math.hypot(fx - s.x, fz - s.z) < 155) {
             clear = false;
             break;
           }
         }
         if (!clear) continue;
-        const isValley = features.length < 4;
+        const isValley = features.length < 11;
+        const rot = randRange(0, Math.PI);
+        const sigmaX = randRange(85, 235);
+        const sigmaZ = sigmaX * randRange(0.42, 0.85);
         features.push({
           x: fx,
           z: fz,
-          amp: isValley ? -randRange(18, 26) : randRange(14, 21),
-          sigma: isValley ? randRange(220, 290) : randRange(180, 240)
+          ca: Math.cos(rot),
+          sa: Math.sin(rot),
+          sigmaX,
+          sigmaZ,
+          lobeFreq: Math.random() < 0.5 ? 2 : 3,
+          lobeAmp: randRange(0.14, 0.30),
+          lobePhase: randRange(0, Math.PI * 2),
+          amp: isValley ? -randRange(10, 24) : randRange(8, 22)
         });
       }
 
+      const hillShapes = [];
       for (let i = 0; i < this.hotspots.length; i++) {
-        this.hotspots[i].hillHeight = randRange(48, 64);
+        this.hotspots[i].hillHeight = randRange(50, 66);
+        const rot = randRange(0, Math.PI);
+        hillShapes.push({
+          ca: Math.cos(rot),
+          sa: Math.sin(rot),
+          aspectX: randRange(0.74, 1.34),
+          aspectZ: randRange(0.72, 1.30),
+          a2: randRange(0.12, 0.24),
+          a3: randRange(0.08, 0.19),
+          a5: randRange(0.04, 0.11),
+          p2: randRange(0, Math.PI * 2),
+          p3: randRange(0, Math.PI * 2),
+          p5: randRange(0, Math.PI * 2)
+        });
       }
 
       let minY = Infinity;
@@ -381,16 +406,35 @@
           const x = (cx / (cols - 1)) * W;
           const edgeX = Math.min(x, W - x);
 
+          const warpX = x + (valueNoise(x, z, 460, baseSeed + 701) - 0.5) * 250;
+          const warpZ = z + (valueNoise(x, z, 460, baseSeed + 733) - 0.5) * 250;
+
           let h = 0;
           for (let o = 0; o < octaves.length; o++) {
             const oct = octaves[o];
-            h += (valueNoise(x, z, oct.scale, oct.seed) - 0.5) * 2 * oct.amp;
+            const sx = o < 4 ? warpX : x;
+            const sz = o < 4 ? warpZ : z;
+            h += (valueNoise(sx, sz, oct.scale, oct.seed) - 0.5) * 2 * oct.amp;
           }
+
+          const r1 = 1 - Math.abs(valueNoise(warpX, warpZ, 420, baseSeed + 607) * 2 - 1);
+          const r2 = 1 - Math.abs(valueNoise(warpX * 1.1, warpZ * 1.1, 175, baseSeed + 641) * 2 - 1);
+          h += (r1 * r1 - 0.35) * 8.5 + (r2 * r2 - 0.35) * 3.4;
 
           for (let f = 0; f < features.length; f++) {
             const feat = features[f];
-            const d2 = (x - feat.x) * (x - feat.x) + (z - feat.z) * (z - feat.z);
-            h += feat.amp * Math.exp(-d2 / (2 * feat.sigma * feat.sigma));
+            const dxF = x - feat.x;
+            const dzF = z - feat.z;
+            const rxF = dxF * feat.ca + dzF * feat.sa;
+            const rzF = -dxF * feat.sa + dzF * feat.ca;
+            const angF = Math.atan2(rzF, rxF);
+            const warpF = 1 + feat.lobeAmp * Math.cos(feat.lobeFreq * angF + feat.lobePhase);
+            const sxW = feat.sigmaX * warpF;
+            const szW = feat.sigmaZ * warpF;
+            const q = (rxF * rxF) / (2 * sxW * sxW) + (rzF * rzF) / (2 * szW * szW);
+            if (q < 9.0) {
+              h += feat.amp * Math.exp(-q);
+            }
           }
 
           let minCityD = Infinity;
@@ -410,18 +454,32 @@
             h *= 0.30 + 0.70 * eb;
           }
 
-          if (h > 30) h = 30;
+          if (h > 34) h = 34;
 
           for (let sIdx = 0; sIdx < this.hotspots.length; sIdx++) {
             const s = this.hotspots[sIdx];
-            const r = Math.hypot(x - s.x, z - s.z);
+            const dxH = x - s.x;
+            const dzH = z - s.z;
+            const r = Math.hypot(dxH, dzH);
             const rFlat = 70;
-            const rHill = s.radius * 0.90;
             if (r <= rFlat) {
               h = s.hillHeight;
-            } else if (r < rHill) {
-              const w = quintic(1 - (r - rFlat) / (rHill - rFlat));
-              h = lerp(h, s.hillHeight, w);
+            } else {
+              const sh = hillShapes[sIdx];
+              const lx = dxH * sh.ca + dzH * sh.sa;
+              const lz = -dxH * sh.sa + dzH * sh.ca;
+              const ang = Math.atan2(lz, lx);
+              const ellipDir = 1 / Math.hypot(Math.cos(ang) / sh.aspectX, Math.sin(ang) / sh.aspectZ);
+              const lobe = 1 + sh.a2 * Math.cos(2 * ang + sh.p2) + sh.a3 * Math.cos(3 * ang + sh.p3) + sh.a5 * Math.cos(5 * ang + sh.p5);
+              const nWarp = (valueNoise(x, z, 190, baseSeed + 811 + sIdx * 37) - 0.5) * 0.34;
+              const rHillDir = Math.max(rFlat + 90, s.radius * 0.94 * ellipDir * clamp(lobe + nWarp, 0.58, 1.55));
+              if (r < rHillDir) {
+                const u = (r - rFlat) / (rHillDir - rFlat);
+                const w = quintic(1 - u);
+                const slopeRough = ((valueNoise(x, z, 82, baseSeed + 907) - 0.5) * 5.6 + (valueNoise(x, z, 38, baseSeed + 971) - 0.5) * 2.6) * Math.sin(u * Math.PI);
+                const hillCap = s.hillHeight - (u > 0.08 ? 0.4 : 0.0);
+                h = Math.min(hillCap, lerp(h, s.hillHeight, w) + slopeRough);
+              }
             }
           }
 
