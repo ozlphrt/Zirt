@@ -6916,6 +6916,10 @@
 
   SocietyRenderer._buildMaleFigurineGeometry = buildMaleFigurineGeometry;
   SocietyRenderer._buildFemaleFigurineGeometry = buildFemaleFigurineGeometry;
+  SocietyRenderer._buildCityHallGeometry = buildCityHallGeometry;
+  SocietyRenderer._buildFaithFinialGeometry = buildFaithFinialGeometry;
+  SocietyRenderer._HALL_VS = HALL_VS;
+  SocietyRenderer._HALL_FS = HALL_FS;
   globalScope.SocietyRenderer = SocietyRenderer;
   globalScope.getAgentRgb = getAgentRgb;
 })(typeof window !== "undefined" ? window : globalThis);

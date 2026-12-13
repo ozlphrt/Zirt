@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ethos · City Hall Architectural Review</title>
+  <link rel="icon" type="image/jpeg" href="ethos_icon.jpg" />
+  <style>
+    :root {
+      --bg-deep: #0b111e;
+      --glass: rgba(13, 19, 34, 0.78);
+      --glass-strong: rgba(13, 19, 34, 0.92);
+      --border: rgba(148, 163, 184, 0.22);
+      --border-hi: rgba(245, 196, 81, 0.55);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --gold: #f5c451;
+      --green: #34d399;
+      --amber: #fbbf24;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #2b2436 0%, #151b2e 48%, #0a0f1c 100%);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+    #gl-canvas:active { cursor: grabbing; }
+
+    /* Top Bar */
+    .top-bar {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+    }
+    .brand img {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      object-fit: cover;
+    }
+    .brand .back-link {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      transition: all 0.15s ease;
+    }
+    .brand .back-link:hover {
+      color: var(--text);
+      border-color: var(--border-hi);
+    }
+
+    .step-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .step-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .step-pill:hover {
+      color: var(--text);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+    .step-pill.active {
+      background: rgba(245, 196, 81, 0.16);
+      border-color: var(--gold);
+      color: var(--text);
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #475569;
+    }
+    .status-dot.approved { background: var(--green); box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+    .status-dot.flagged { background: var(--amber); box-shadow: 0 0 8px rgba(251, 191, 36, 0.7); }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.35); }
+    .btn.primary { background: rgba(245, 196, 81, 0.18); border-color: var(--border-hi); color: #fde68a; }
+    .btn.primary:hover { background: rgba(245, 196, 81, 0.28); }
+    .btn.approve { background: rgba(16, 185, 129, 0.18); border-color: rgba(52, 211, 153, 0.55); color: #a7f3d0; }
+    .btn.approve:hover, .btn.approve.selected { background: rgba(16, 185, 129, 0.34); border-color: var(--green); color: #ecfdf5; }
+    .btn.flag { background: rgba(245, 158, 11, 0.15); border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
+    .btn.flag:hover, .btn.flag.selected { background: rgba(245, 158, 11, 0.32); border-color: var(--amber); color: #fffbeb; }
+
+    /* Side Prev/Next buttons */
+    .side-nav {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 18;
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--glass);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: all 0.16s ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .side-nav:hover {
+      border-color: var(--gold);
+      background: rgba(245, 196, 81, 0.18);
+      transform: translateY(-50%) scale(1.03);
+    }
+    #btn-prev { left: 16px; }
+    #btn-next { right: 16px; }
+
+    /* Bottom Left Info & Controls Card */
+    .info-card {
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      z-index: 20;
+      width: min(410px, calc(100vw - 32px));
+      padding: 14px 16px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .hall-kicker {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--gold);
+    }
+    .hall-stats {
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+      text-transform: none;
+    }
+    .hall-title {
+      font-size: 18px;
+      font-weight: 750;
+      line-height: 1.2;
+    }
+    .hall-desc {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #cbd5e1;
+    }
+
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ctrl-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .swatch-group, .chip-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .swatch {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .swatch:hover { transform: scale(1.12); }
+    .swatch.active { border-color: #fff; transform: scale(1.15); box-shadow: 0 0 10px rgba(255, 255, 255, 0.45); }
+
+    .mini-chip {
+      padding: 4px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .mini-chip:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.35); }
+    .mini-chip.active { background: rgba(245, 196, 81, 0.18); border-color: var(--gold); color: #fef08a; }
+
+    /* Bottom Right Approval Card */
+    .review-card {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 20;
+      width: min(360px, calc(100vw - 32px));
+      padding: 14px 16px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .review-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .review-btns .btn { padding: 9px 10px; font-size: 13px; }
+    .note-box {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: rgba(9, 13, 24, 0.72);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12.5px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .note-box:focus { border-color: var(--gold); }
+    .review-hint {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 11.5px;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .link-btn:hover { color: var(--text); }
+
+    /* Summary Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(5, 9, 18, 0.75);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal {
+      width: min(620px, 100%);
+      max-height: 86vh;
+      overflow-y: auto;
+      background: var(--glass-strong);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-head h2 { font-size: 17px; }
+    .summary-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .summary-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      cursor: pointer;
+    }
+    .summary-item:hover { border-color: rgba(255, 255, 255, 0.3); }
+    .summary-badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .summary-badge.approved { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+    .summary-badge.flagged { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
+    .summary-badge.pending { background: rgba(100, 116, 139, 0.25); color: #cbd5e1; }
+    .summary-note { font-size: 12px; color: #cbd5e1; margin-top: 3px; }
+    .modal-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 860px) {
+      .side-nav span.nav-label { display: none; }
+      .side-nav { padding: 11px 12px; }
+      .info-card {
+        bottom: 138px;
+        left: 10px;
+        right: 10px;
+        width: auto;
+        padding: 10px 12px;
+        gap: 7px;
+      }
+      .review-card {
+        bottom: 10px;
+        left: 10px;
+        right: 10px;
+        width: auto;
+        padding: 10px 12px;
+        gap: 7px;
+      }
+      .hall-desc { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+
+  <header class="top-bar">
+    <div class="brand">
+      <img src="ethos_icon.jpg" alt="Ethos" />
+      <span>Ethos · City Hall Architectural Review</span>
+      <a class="back-link" href="./">← Back to Sim</a>
+    </div>
+
+    <div class="step-pills" id="step-pills"></div>
+
+    <div class="top-actions">
+      <button class="btn" id="btn-spin" type="button">⟳ Spin: On</button>
+      <button class="btn primary" id="btn-summary" type="button">Review Summary</button>
+    </div>
+  </header>
+
+  <button class="side-nav" id="btn-prev" type="button" title="Previous Hall (←)">
+    ◀ <span class="nav-label">Previous</span>
+  </button>
+  <button class="side-nav" id="btn-next" type="button" title="Next Hall (→)">
+    <span class="nav-label">Next</span> ▶
+  </button>
+
+  <section class="info-card">
+    <div class="hall-kicker">
+      <span id="hall-index-city">Hall 1 / 6 · Aurelia Basin</span>
+      <span class="hall-stats" id="hall-stats">0 verts · 0 tris</span>
+    </div>
+    <div class="hall-title" id="hall-title">Sovereign Orrery Citadel</div>
+    <div class="hall-desc" id="hall-desc"></div>
+
+    <div class="ctrl-row">
+      <span class="ctrl-label">Camera</span>
+      <div class="chip-group" id="cam-presets">
+        <button class="mini-chip active" data-cam="hero" type="button">Hero 3/4</button>
+        <button class="mini-chip" data-cam="front" type="button">Front</button>
+        <button class="mini-chip" data-cam="crown" type="button">Crown</button>
+        <button class="mini-chip" data-cam="top" type="button">Top-Down</button>
+      </div>
+    </div>
+
+    <div class="ctrl-row">
+      <span class="ctrl-label">Coalition</span>
+      <div class="swatch-group" id="pol-swatches"></div>
+    </div>
+
+    <div class="ctrl-row">
+      <span class="ctrl-label">Crown</span>
+      <div class="chip-group" id="finial-chips"></div>
+    </div>
+  </section>
+
+  <section class="review-card">
+    <div class="review-btns">
+      <button class="btn approve" id="btn-approve" type="button">✓ Approve</button>
+      <button class="btn flag" id="btn-flag" type="button">✎ Needs Changes</button>
+    </div>
+    <input
+      class="note-box"
+      id="note-input"
+      type="text"
+      placeholder="Optional note for this hall (e.g. taller crown, more gold, swap roof)..."
+    />
+    <div class="review-hint">
+      <span id="review-progress">0 / 6 reviewed · Drag to orbit, scroll to zoom</span>
+      <button class="link-btn" id="btn-reset-review" type="button">Reset</button>
+    </div>
+  </section>
+
+  <div class="modal-backdrop hidden" id="summary-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>City Hall Review Summary</h2>
+        <button class="btn" id="btn-close-modal" type="button">Close</button>
+      </div>
+      <div class="summary-list" id="summary-list"></div>
+      <div class="modal-foot">
+        <span id="copy-status" style="font-size:12px;color:#94a3b8;">Click any hall to jump back and inspect it.</span>
+        <button class="btn primary" id="btn-copy-feedback" type="button">Copy Feedback to Clipboard</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js?v=1.5.2"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      if (!window.SocietyRenderer || !window.SocietyRenderer._buildCityHallGeometry) {
+        document.body.innerHTML = "<p style='padding:24px;color:#fca5a5'>Failed to load SocietyRenderer hall builders.</p>";
+        return;
+      }
+
+      const HALLS = [
+        {
+          style: 0,
+          city: "Aurelia Basin",
+          title: "Sovereign Orrery Citadel",
+          defaultFinial: "solari",
+          defaultPol: 1,
+          desc: "12-column carved limestone peristyle, octagonal flying-buttress gallery, ceremonial staircases, and an open gilded celestial armillary crown."
+        },
+        {
+          style: 1,
+          city: "Cyan Spire",
+          title: "Twin-Sovereign Celestial Gate",
+          defaultFinial: "aetheri",
+          defaultPol: 3,
+          desc: "Two monumental tapered ashlar pylons joined by a lower triumphal bridge, upper colonnaded sky-gallery, and suspended crystal council lantern."
+        },
+        {
+          style: 2,
+          city: "Verdant Reach",
+          title: "Hanging-Gardens Ziggurat",
+          defaultFinial: "verdant",
+          defaultPol: 0,
+          desc: "Four-tier stepped limestone terrace wonder ringed with perimeter colonnades, corner obelisk-piers, terrace balustrades, and an open sky sanctuary."
+        },
+        {
+          style: 3,
+          city: "Lumen Oasis",
+          title: "Four-Way Triumphal Vault & Belvedere",
+          defaultFinial: "vesper",
+          defaultPol: 2,
+          desc: "Four massive corner piers connected by cardinal stone archways revealing a central luminous crystal obelisk under an 8-column starlight belvedere."
+        },
+        {
+          style: 4,
+          city: "Vesper Crossing",
+          title: "Tri-Wing Crown Citadel",
+          defaultFinial: "vesper",
+          defaultPol: 4,
+          desc: "Three 120-degree radial palace wings with arched civic portals and flying buttresses converging on a hexagonal atrium tower and 3-pointed bronze crown."
+        },
+        {
+          style: 5,
+          city: "Helios Harbor",
+          title: "Grand Astronomical Colossus",
+          defaultFinial: "solari",
+          defaultPol: 1,
+          desc: "12-column harbor promenade encircling a massive square ashlar bastion, octagonal gallery tower with bronze ribs, and open astronomical lantern cage."
+        }
+      ];
+
+      const COALITIONS = [
+        { name: "Egalitarian", hex: "#d94e4e", rgb: [0.85, 0.31, 0.31] },
+        { name: "Liberal", hex: "#e6a73c", rgb: [0.90, 0.65, 0.24] },
+        { name: "Centrist", hex: "#ece9df", rgb: [0.93, 0.91, 0.87] },
+        { name: "Conservative", hex: "#3b82c4", rgb: [0.23, 0.51, 0.77] },
+        { name: "Traditionalist", hex: "#a35bb5", rgb: [0.64, 0.36, 0.71] }
+      ];
+
+      const FINIALS = [
+        { key: "solari", label: "Solari", rgb: [0.90, 0.70, 0.27] },
+        { key: "aetheri", label: "Aetheri", rgb: [0.26, 0.60, 0.79] },
+        { key: "verdant", label: "Verdant", rgb: [0.28, 0.67, 0.42] },
+        { key: "vesper", label: "Vesper", rgb: [0.77, 0.36, 0.54] },
+        { key: "secular", label: "Secular", rgb: [0.55, 0.60, 0.65] },
+        { key: "off", label: "Off", rgb: [0.7, 0.7, 0.7] }
+      ];
+
+      const STORAGE_KEY = "ethos_hall_review_v1";
+      let reviewState = {};
+      try {
+        reviewState = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
+      } catch (_) {
+        reviewState = {};
+      }
+      function saveReviewState() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(reviewState)); } catch (_) {}
+      }
+
+      // ---- WebGL2 Setup using exact in-game HALL_VS & HALL_FS ----
+      const canvas = document.getElementById("gl-canvas");
+      const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
+      if (!gl) {
+        alert("WebGL2 is required to preview City Halls.");
+        return;
+      }
+
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(s) || "Shader compile failed");
+        }
+        return s;
+      }
+      function linkProgram(vsSrc, fsSrc) {
+        const p = gl.createProgram();
+        gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+        gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+          throw new Error(gl.getProgramInfoLog(p) || "Program link failed");
+        }
+        return p;
+      }
+
+      const hallProg = linkProgram(window.SocietyRenderer._HALL_VS, window.SocietyRenderer._HALL_FS);
+      const loc = {
+        vp: gl.getUniformLocation(hallProg, "u_vp"),
+        camPos: gl.getUniformLocation(hallProg, "u_camPos"),
+        polCol: gl.getUniformLocation(hallProg, "u_polCol"),
+        faithCol: gl.getUniformLocation(hallProg, "u_faithCol"),
+        time: gl.getUniformLocation(hallProg, "u_time")
+      };
+
+      const instData = new Float32Array(14);
+      const instVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
+
+      function buildMeshVao(geo) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+
+        const vbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, geo.vertices, gl.STATIC_DRAW);
+
+        const ibo = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.STATIC_DRAW);
+
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 56, 0);
+        gl.vertexAttribDivisor(3, 1);
+        gl.enableVertexAttribArray(5);
+        gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 56, 32);
+        gl.vertexAttribDivisor(5, 1);
+
+        gl.bindVertexArray(null);
+        return {
+          vao,
+          indexCount: geo.indexCount,
+          vertCount: Math.round(geo.vertices.length / 7),
+          triCount: Math.round(geo.indexCount / 3),
+          topY: geo.topY || 2.4,
+          finialZ: geo.finialZ || 0
+        };
+      }
+
+      // Studio basalt + gilded rim circular plaza plinth (in-game scaled at 46)
+      function buildStudioPlinthGeometry() {
+        const verts = [];
+        const indices = [];
+        function addRingPrism(y0, y1, r0, r1, segs, part) {
+          const base = verts.length / 7;
+          for (let i = 0; i < segs; i++) {
+            const a = (i / segs) * Math.PI * 2;
+            const c = Math.cos(a), s = Math.sin(a);
+            verts.push(c * r0, y0, s * r0, c, 0, s, part);
+            verts.push(c * r1, y1, s * r1, c, 0, s, part);
+          }
+          for (let i = 0; i < segs; i++) {
+            const i0 = base + i * 2;
+            const i1 = base + ((i + 1) % segs) * 2;
+            indices.push(i0, i1, i1 + 1, i0, i1 + 1, i0 + 1);
+          }
+          const topCenter = verts.length / 7;
+          verts.push(0, y1, 0, 0, 1, 0, part);
+          const topRing = verts.length / 7;
+          for (let i = 0; i < segs; i++) {
+            const a = (i / segs) * Math.PI * 2;
+            verts.push(Math.cos(a) * r1, y1, Math.sin(a) * r1, 0, 1, 0, part);
+          }
+          for (let i = 0; i < segs; i++) {
+            indices.push(topCenter, topRing + ((i + 1) % segs), topRing + i);
+          }
+        }
+        addRingPrism(-0.08, 0.0, 1.32, 1.24, 32, 2.0);
+        addRingPrism(-0.015, 0.004, 1.26, 1.26, 32, 5.0);
+        return {
+          vertices: new Float32Array(verts),
+          indices: new Uint16Array(indices),
+          indexCount: indices.length
+        };
+      }
+
+      const plinthMesh = buildMeshVao(buildStudioPlinthGeometry());
+      const hallMeshes = HALLS.map((h) => buildMeshVao(window.SocietyRenderer._buildCityHallGeometry(h.style)));
+      const finialMap = {};
+      for (const f of FINIALS) {
+        if (f.key !== "off") {
+          finialMap[f.key] = buildMeshVao(window.SocietyRenderer._buildFaithFinialGeometry(f.key));
+        }
+      }
+
+      // ---- App State & Camera ----
+      let activeIdx = 0;
+      let polIdx = HALLS[0].defaultPol;
+      let finialKey = HALLS[0].defaultFinial;
+      let autoSpin = true;
+
+      const cam = {
+        yaw: 0.65,
+        pitch: 0.34,
+        dist: 245,
+        targetY: 56,
+        goalYaw: null,
+        goalPitch: null,
+        goalDist: null,
+        goalTargetY: null
+      };
+
+      function setCameraPreset(preset) {
+        document.querySelectorAll("#cam-presets .mini-chip").forEach((b) => {
+          b.classList.toggle("active", b.dataset.cam === preset);
+        });
+        if (preset === "hero") {
+          cam.goalPitch = 0.34; cam.goalDist = 245; cam.goalTargetY = 56;
+        } else if (preset === "front") {
+          cam.goalYaw = 0.0; cam.goalPitch = 0.22; cam.goalDist = 235; cam.goalTargetY = 56;
+        } else if (preset === "crown") {
+          cam.goalPitch = 0.24; cam.goalDist = 148; cam.goalTargetY = 92;
+        } else if (preset === "top") {
+          cam.goalPitch = 1.18; cam.goalDist = 240; cam.goalTargetY = 42;
+        }
+      }
+
+      // ---- UI Bindings ----
+      const pillsEl = document.getElementById("step-pills");
+      const indexCityEl = document.getElementById("hall-index-city");
+      const statsEl = document.getElementById("hall-stats");
+      const titleEl = document.getElementById("hall-title");
+      const descEl = document.getElementById("hall-desc");
+      const polEl = document.getElementById("pol-swatches");
+      const finialEl = document.getElementById("finial-chips");
+      const btnApprove = document.getElementById("btn-approve");
+      const btnFlag = document.getElementById("btn-flag");
+      const noteInput = document.getElementById("note-input");
+      const progressEl = document.getElementById("review-progress");
+      const btnSpin = document.getElementById("btn-spin");
+      const modalEl = document.getElementById("summary-modal");
+      const summaryListEl = document.getElementById("summary-list");
+      const copyStatusEl = document.getElementById("copy-status");
+
+      function getStatus(style) {
+        return reviewState[style] || { status: "pending", note: "" };
+      }
+
+      function renderControls() {
+        // Step pills
+        pillsEl.replaceChildren();
+        let reviewedCount = 0;
+        HALLS.forEach((h, i) => {
+          const st = getStatus(h.style);
+          if (st.status !== "pending") reviewedCount++;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "step-pill" + (i === activeIdx ? " active" : "");
+          btn.innerHTML = `<span class="status-dot ${st.status}"></span><span>${i + 1}. ${h.city.split(" ")[0]}</span>`;
+          btn.addEventListener("click", () => selectHall(i, true));
+          pillsEl.appendChild(btn);
+        });
+
+        const h = HALLS[activeIdx];
+        const mesh = hallMeshes[activeIdx];
+        const st = getStatus(h.style);
+        indexCityEl.textContent = `Hall ${activeIdx + 1} / ${HALLS.length} · ${h.city}`;
+        statsEl.textContent = `${mesh.vertCount.toLocaleString()} verts · ${mesh.triCount.toLocaleString()} tris`;
+        titleEl.textContent = h.title;
+        descEl.textContent = h.desc;
+
+        btnApprove.classList.toggle("selected", st.status === "approved");
+        btnFlag.classList.toggle("selected", st.status === "flagged");
+        if (document.activeElement !== noteInput) {
+          noteInput.value = st.note || "";
+        }
+        progressEl.textContent = `${reviewedCount} / ${HALLS.length} reviewed · Drag to orbit, scroll to zoom`;
+
+        // Coalition swatches
+        polEl.replaceChildren();
+        COALITIONS.forEach((c, idx) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "swatch" + (idx === polIdx ? " active" : "");
+          b.style.background = c.hex;
+          b.title = c.name;
+          b.addEventListener("click", () => {
+            polIdx = idx;
+            renderControls();
+          });
+          polEl.appendChild(b);
+        });
+
+        // Finial selector
+        finialEl.replaceChildren();
+        FINIALS.forEach((f) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "mini-chip" + (f.key === finialKey ? " active" : "");
+          b.textContent = f.label;
+          b.addEventListener("click", () => {
+            finialKey = f.key;
+            renderControls();
+          });
+          finialEl.appendChild(b);
+        });
+      }
+
+      function selectHall(idx, keepOverrides) {
+        activeIdx = (idx + HALLS.length) % HALLS.length;
+        if (!keepOverrides) {
+          polIdx = HALLS[activeIdx].defaultPol;
+          finialKey = HALLS[activeIdx].defaultFinial;
+        }
+        renderControls();
+      }
+
+      function setVerdict(status) {
+        const h = HALLS[activeIdx];
+        reviewState[h.style] = { status, note: noteInput.value.trim() };
+        saveReviewState();
+        renderControls();
+        if (status === "approved") {
+          const allDone = HALLS.every((item) => getStatus(item.style).status !== "pending");
+          if (allDone) {
+            openSummary();
+          } else {
+            let nextIdx = (activeIdx + 1) % HALLS.length;
+            for (let step = 1; step <= HALLS.length; step++) {
+              const cand = (activeIdx + step) % HALLS.length;
+              if (getStatus(HALLS[cand].style).status === "pending") {
+                nextIdx = cand;
+                break;
+              }
+            }
+            selectHall(nextIdx, false);
+          }
+        }
+      }
+
+      function openSummary() {
+        summaryListEl.replaceChildren();
+        HALLS.forEach((h, i) => {
+          const st = getStatus(h.style);
+          const item = document.createElement("div");
+          item.className = "summary-item";
+          const label = st.status === "approved" ? "✓ Approved" : st.status === "flagged" ? "✎ Needs Changes" : "• Pending";
+          item.innerHTML = `
+            <div>
+              <div style="font-weight:700;font-size:13.5px;">${i + 1}. ${h.city} — ${h.title}</div>
+              ${st.note ? `<div class="summary-note">Note: ${st.note.replace(/</g, "&lt;")}</div>` : ""}
+            </div>
+            <span class="summary-badge ${st.status}">${label}</span>
+          `;
+          item.addEventListener("click", () => {
+            modalEl.classList.add("hidden");
+            selectHall(i, false);
+          });
+          summaryListEl.appendChild(item);
+        });
+        copyStatusEl.textContent = "Click any hall to jump back and inspect it.";
+        modalEl.classList.remove("hidden");
+      }
+
+      document.getElementById("btn-prev").addEventListener("click", () => selectHall(activeIdx - 1, false));
+      document.getElementById("btn-next").addEventListener("click", () => selectHall(activeIdx + 1, false));
+      btnApprove.addEventListener("click", () => setVerdict("approved"));
+      btnFlag.addEventListener("click", () => {
+        setVerdict("flagged");
+        noteInput.focus();
+      });
+      noteInput.addEventListener("input", () => {
+        const h = HALLS[activeIdx];
+        const prev = getStatus(h.style);
+        const nextStatus = prev.status === "pending" && noteInput.value.trim() ? "flagged" : prev.status;
+        reviewState[h.style] = { status: nextStatus, note: noteInput.value };
+        saveReviewState();
+        btnFlag.classList.toggle("selected", nextStatus === "flagged");
+      });
+
+      btnSpin.addEventListener("click", () => {
+        autoSpin = !autoSpin;
+        btnSpin.textContent = autoSpin ? "⟳ Spin: On" : "⟳ Spin: Off";
+      });
+      document.getElementById("btn-summary").addEventListener("click", openSummary);
+      document.getElementById("btn-close-modal").addEventListener("click", () => modalEl.classList.add("hidden"));
+      modalEl.addEventListener("click", (e) => {
+        if (e.target === modalEl) modalEl.classList.add("hidden");
+      });
+      document.getElementById("btn-reset-review").addEventListener("click", () => {
+        reviewState = {};
+        saveReviewState();
+        renderControls();
+      });
+      document.getElementById("btn-copy-feedback").addEventListener("click", async () => {
+        const lines = HALLS.map((h, i) => {
+          const st = getStatus(h.style);
+          const tag = st.status.toUpperCase();
+          return `${i + 1}. ${h.city} (${h.title}): ${tag}${st.note ? " — " + st.note : ""}`;
+        });
+        const text = "Ethos City Hall Review:\n" + lines.join("\n");
+        try {
+          await navigator.clipboard.writeText(text);
+          copyStatusEl.textContent = "Copied! Paste into chat whenever ready.";
+        } catch (_) {
+          copyStatusEl.textContent = "Select & copy manually: " + text;
+        }
+      });
+
+      document.querySelectorAll("#cam-presets .mini-chip").forEach((btn) => {
+        btn.addEventListener("click", () => setCameraPreset(btn.dataset.cam));
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (document.activeElement === noteInput) return;
+        if (e.key === "ArrowLeft") selectHall(activeIdx - 1, false);
+        else if (e.key === "ArrowRight") selectHall(activeIdx + 1, false);
+      });
+
+      // ---- Pointer Orbit & Wheel Zoom ----
+      let dragging = false;
+      let lastX = 0, lastY = 0;
+      canvas.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        cam.goalYaw = null; cam.goalPitch = null; cam.goalDist = null; cam.goalTargetY = null;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        cam.yaw -= dx * 0.008;
+        cam.pitch = Math.max(0.08, Math.min(1.32, cam.pitch + dy * 0.007));
+      });
+      const endDrag = () => { dragging = false; };
+      canvas.addEventListener("pointerup", endDrag);
+      canvas.addEventListener("pointercancel", endDrag);
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        cam.goalDist = null;
+        cam.dist = Math.max(105, Math.min(420, cam.dist + e.deltaY * 0.16));
+      }, { passive: false });
+
+      // ---- Projection & Render Loop ----
+      const vp = new Float32Array(16);
+      function buildVP(camPos, tx, ty, tz, aspect) {
+        const fx = tx - camPos[0], fy = ty - camPos[1], fz = tz - camPos[2];
+        const fl = Math.hypot(fx, fy, fz) || 1;
+        const nfx = fx / fl, nfy = fy / fl, nfz = fz / fl;
+        const zx = -nfx, zy = -nfy, zz = -nfz;
+        // right = normalize(worldUp(0,1,0) x zAxis) = (zz, 0, -zx)
+        let rx = zz, ry = 0, rz = -zx;
+        const rl = Math.hypot(rx, ry, rz) || 1;
+        rx /= rl; rz /= rl;
+        // up = zAxis x right
+        const ux = zy * rz - zz * ry;
+        const uy = zz * rx - zx * rz;
+        const uz = zx * ry - zy * rx;
+
+        const fov = (42 * Math.PI) / 180;
+        const f = 1 / Math.tan(fov * 0.5);
+        const near = 8, far = 2500;
+        const nf = 1 / (near - far);
+        const p00 = f / aspect;
+        const p11 = f;
+        const p22 = (far + near) * nf;
+        const p32 = 2 * far * near * nf;
+
+        const vx = -(rx * camPos[0] + ry * camPos[1] + rz * camPos[2]);
+        const vy = -(ux * camPos[0] + uy * camPos[1] + uz * camPos[2]);
+        const vz = -(zx * camPos[0] + zy * camPos[1] + zz * camPos[2]);
+
+        vp[0] = p00 * rx; vp[4] = p00 * ry; vp[8]  = p00 * rz; vp[12] = p00 * vx;
+        vp[1] = p11 * ux; vp[5] = p11 * uy; vp[9]  = p11 * uz; vp[13] = p11 * vy;
+        vp[2] = p22 * zx; vp[6] = p22 * zy; vp[10] = p22 * zz; vp[14] = p22 * vz + p32;
+        vp[3] = -zx;      vp[7] = -zy;      vp[11] = -zz;      vp[15] = -vz;
+      }
+
+      let lastTs = performance.now();
+      function frame(ts) {
+        const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+        lastTs = ts;
+        const nowSec = ts * 0.001;
+
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+        const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        gl.viewport(0, 0, w, h);
+
+        if (autoSpin && !dragging && cam.goalYaw === null) {
+          cam.yaw += dt * 0.24;
+        }
+        const lerpAlpha = 1 - Math.exp(-7 * dt);
+        if (cam.goalYaw !== null) {
+          cam.yaw += (cam.goalYaw - cam.yaw) * lerpAlpha;
+          if (Math.abs(cam.goalYaw - cam.yaw) < 0.005) cam.goalYaw = null;
+        }
+        if (cam.goalPitch !== null) {
+          cam.pitch += (cam.goalPitch - cam.pitch) * lerpAlpha;
+          if (Math.abs(cam.goalPitch - cam.pitch) < 0.003) cam.goalPitch = null;
+        }
+        if (cam.goalDist !== null) {
+          cam.dist += (cam.goalDist - cam.dist) * lerpAlpha;
+          if (Math.abs(cam.goalDist - cam.dist) < 0.5) cam.goalDist = null;
+        }
+        if (cam.goalTargetY !== null) {
+          cam.targetY += (cam.goalTargetY - cam.targetY) * lerpAlpha;
+          if (Math.abs(cam.goalTargetY - cam.targetY) < 0.2) cam.goalTargetY = null;
+        }
+
+        const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+        const camPos = [
+          Math.sin(cam.yaw) * cp * cam.dist,
+          cam.targetY + sp * cam.dist,
+          Math.cos(cam.yaw) * cp * cam.dist
+        ];
+        buildVP(camPos, 0, cam.targetY, 0, w / h);
+
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+
+        const pol = COALITIONS[polIdx].rgb;
+        const finObj = FINIALS.find((f) => f.key === finialKey) || FINIALS[0];
+
+        gl.useProgram(hallProg);
+        gl.uniformMatrix4fv(loc.vp, false, vp);
+        gl.uniform3fv(loc.camPos, camPos);
+        gl.uniform3f(loc.polCol, pol[0], pol[1], pol[2]);
+        gl.uniform3f(loc.faithCol, finObj.rgb[0], finObj.rgb[1], finObj.rgb[2]);
+        gl.uniform1f(loc.time, nowSec);
+
+        const HALL_SCALE = 46;
+        const FINIAL_SCALE = 13.5;
+
+        // 1. Studio Plinth Disc
+        instData[0] = 0; instData[1] = 0;
+        instData[2] = HALL_SCALE; instData[3] = HALL_SCALE;
+        instData[8] = 0; instData[10] = 0;
+        gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, instData);
+        gl.bindVertexArray(plinthMesh.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, plinthMesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
+
+        // 2. Active City Hall
+        const mesh = hallMeshes[activeIdx];
+        instData[0] = 0; instData[1] = 0;
+        instData[2] = HALL_SCALE; instData[3] = HALL_SCALE;
+        instData[8] = 0; instData[10] = 0;
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, instData);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
+
+        // 3. Rotating Rooftop Crown Sculpture (unless Off)
+        const fMesh = finialMap[finialKey];
+        if (fMesh) {
+          instData[0] = 0;
+          instData[1] = mesh.finialZ * HALL_SCALE;
+          instData[2] = FINIAL_SCALE;
+          instData[3] = FINIAL_SCALE;
+          instData[8] = mesh.topY * HALL_SCALE;
+          instData[10] = nowSec * 0.55;
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instData);
+          gl.bindVertexArray(fMesh.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, fMesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
+        }
+
+        gl.bindVertexArray(null);
+        requestAnimationFrame(frame);
+      }
+
+      renderControls();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
