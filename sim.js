@@ -12,6 +12,13 @@
   const TERRAIN_ROWS = 151;
   const YEAR_SECONDS = 7.5;
   const TRAIL_LEN = 5;
+  // Terrain pathing: comfortable grade over a 24-unit lookahead and precomputed candidate detour headings (radians)
+  const SLOPE_OK = 0.17;
+  const SLOPE_TURNS = [0.48, -0.48, 0.98, -0.98, 1.55, -1.55];
+  const SLOPE_COS = new Float64Array(SLOPE_TURNS.map((a) => Math.cos(a)));
+  const SLOPE_SIN = new Float64Array(SLOPE_TURNS.map((a) => Math.sin(a)));
+  const SLOPE_ABS = new Float64Array(SLOPE_TURNS.map((a) => Math.abs(a)));
+  const SLOPE_SIDE = new Int8Array(SLOPE_TURNS.map((a) => (a > 0 ? 1 : -1)));
 
   const RELIGIONS = [
     { id: 0, name: "Solari", color: "#e5b244", icon: "☀", iconKey: "solari" },
@@ -955,6 +962,8 @@
         moralCooldown: 0,
         _careChatCd: 0,
         _moralChatCd: 0,
+        _migChatCd: 0,
+        _lastCityId: -1,
         _clashCd: 0,
         _fightTimer: 0,
         _fightTargetId: null,
@@ -963,6 +972,18 @@
         _fightSparked: false,
         _fleeTimer: 0,
         _deathCause: null,
+        _birthHuddle: null,
+        _birthHuddlePartner: null,
+        _slopeSide: 0,
+        _slopeDx: 0,
+        _slopeDz: 0,
+        _slopeSteep: 0,
+        _wx: opts.x,
+        _wz: opts.z,
+        _walkPhase: id * 1.73,
+        _walkAmp: 0,
+        _lookSeed: -1,
+        _headYaw: 0,
         alliance: (opts.originCityId !== undefined && opts.originCityId >= 0 && opts.originCityId < 6)
           ? (opts.originCityId < 3 ? 0 : 1)
           : (opts.x < this.worldW * 0.5 ? 0 : 1),
@@ -3912,9 +3933,78 @@
           }
         }
 
+        // Terrain-aware pathing: avoid steep climbs/descents by contouring toward milder inclines (staggered 2-tick scan)
+        let steepDamp = 1;
+        if (!(p._fightTimer > 0) && !p._birthHuddle && !p._birthHuddlePartner && !(p._fleeTimer > 0)) {
+          const tvx = p.vx + ax * dt;
+          const tvz = p.vz + az * dt;
+          const tSpd2 = tvx * tvx + tvz * tvz;
+          if (tSpd2 > 9.0) {
+            const tSpd = Math.sqrt(tSpd2);
+            const hx = tvx / tSpd;
+            const hz = tvz / tSpd;
+            if (((i + this._tickCount) & 1) === 0) {
+              const h0 = this.getTerrainHeight(p.x, p.z);
+              const LOOK = 24;
+              const g0 = Math.abs(this.getTerrainHeight(p.x + hx * LOOK, p.z + hz * LOOK) - h0) / LOOK;
+              if (g0 > SLOPE_OK) {
+                let bestCost = g0;
+                let bestDx = hx;
+                let bestDz = hz;
+                let bestSide = 0;
+                const prevSide = p._slopeSide || 0;
+                for (let ci = 0; ci < SLOPE_TURNS.length; ci++) {
+                  const ca = SLOPE_COS[ci];
+                  const sa = SLOPE_SIN[ci];
+                  const cx2 = hx * ca - hz * sa;
+                  const cz2 = hx * sa + hz * ca;
+                  const gC = Math.abs(this.getTerrainHeight(p.x + cx2 * LOOK, p.z + cz2 * LOOK) - h0) / LOOK;
+                  const side = SLOPE_SIDE[ci];
+                  const cost = gC + 0.07 * SLOPE_ABS[ci] + (prevSide !== 0 && prevSide !== side ? 0.05 : 0);
+                  if (cost < bestCost) {
+                    bestCost = cost;
+                    bestDx = cx2;
+                    bestDz = cz2;
+                    bestSide = side;
+                    if (gC < SLOPE_OK * 0.65) break;
+                  }
+                }
+                if (bestSide !== 0) {
+                  p._slopeSide = bestSide;
+                  p._slopeDx = bestDx;
+                  p._slopeDz = bestDz;
+                  p._slopeSteep = clamp((g0 - SLOPE_OK) / 0.20, 0.25, 1.0);
+                } else {
+                  p._slopeDx = 0;
+                  p._slopeDz = 0;
+                  p._slopeSteep = 0;
+                }
+              } else {
+                p._slopeDx = 0;
+                p._slopeDz = 0;
+                p._slopeSteep = 0;
+                if (p._slopeSide && g0 < SLOPE_OK * 0.6) {
+                  p._slopeSide = 0;
+                }
+              }
+            }
+            if (p._slopeSteep > 0) {
+              const bf = Math.min(0.75, dt * 7.5 * p._slopeSteep);
+              let nx = hx * (1 - bf) + p._slopeDx * bf;
+              let nz = hz * (1 - bf) + p._slopeDz * bf;
+              const nl = Math.hypot(nx, nz) || 1;
+              nx /= nl;
+              nz /= nl;
+              ax += (nx * tSpd - tvx) / Math.max(dt, 1e-3);
+              az += (nz * tSpd - tvz) / Math.max(dt, 1e-3);
+              steepDamp = Math.max(0.5, 1 - p._slopeSteep * 0.45 * dt * 4);
+            }
+          }
+        }
+
         // Integrate velocity & XZ position on the base plate
-        p.vx = (p.vx + ax * dt) * damp;
-        p.vz = (p.vz + az * dt) * damp;
+        p.vx = (p.vx + ax * dt) * damp * steepDamp;
+        p.vz = (p.vz + az * dt) * damp * steepDamp;
         const maxSpeed = p.age < 3 ? 28 : p.age < 15 ? 45 : p.age <= 65 ? 42 : clamp(42 - (p.age - 65) * 0.65, 24, 42);
         const spd2 = p.vx * p.vx + p.vz * p.vz;
         if (spd2 > maxSpeed * maxSpeed) {
@@ -4267,7 +4357,7 @@
       }
 
       // Post-integration solid-body collision & elastic bounce resolution
-      this._resolveSolidCollisions(true, 5, true);
+      this._resolveSolidCollisions(true, 3, false);
 
       // Face-forward displacement EMA smoothing & zero-allocation ground trail ring buffer
       const invDt = 1 / dt;

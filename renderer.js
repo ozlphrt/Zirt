@@ -193,15 +193,20 @@
       skyCol += vec3(1.00, 0.94, 0.80) * sunDisc * 1.45;
 
       // Drifting backlit golden-hour clouds above horizon
-      if (withClouds && elev > 0.008) {
+      if (withClouds && elev > 0.006) {
         float cloudT = 1.0 / max(elev, 0.042);
-        vec2 cuv = ray.xz * cloudT * 0.42 + vec2(time * 0.007, time * 0.003);
+        vec2 cuv = ray.xz * cloudT * 0.36 + vec2(time * 0.007, time * 0.003);
         float cDensity = cloudFbm(cuv);
-        float cBand = smoothstep(0.01, 0.14, elev) * (1.0 - smoothstep(0.50, 0.94, elev));
-        float cloudMask = smoothstep(0.45, 0.78, cDensity) * cBand * 0.56;
-        vec3 cloudShadow = vec3(0.24, 0.26, 0.38);
-        vec3 cloudLit = vec3(1.00, 0.71, 0.40);
-        vec3 cloudCol = mix(cloudShadow, cloudLit, 0.25 + 0.75 * pow(sunCos, 1.8));
+        float cBand = smoothstep(0.006, 0.11, elev) * (1.0 - smoothstep(0.62, 0.97, elev));
+        float cloudMask = smoothstep(0.34, 0.64, cDensity) * cBand * 0.94;
+        float sunSide = pow(sunCos, 1.4);
+        vec3 cloudShadow = vec3(0.30, 0.33, 0.50);
+        vec3 cloudLit = vec3(1.00, 0.80, 0.54);
+        vec3 cloudCol = mix(cloudShadow, cloudLit, 0.30 + 0.70 * sunSide);
+        // Sun-lit silky rims on thinner cloud edges, deeper shaded cores on thick banks
+        float cEdge = smoothstep(0.34, 0.50, cDensity) * (1.0 - smoothstep(0.50, 0.74, cDensity));
+        cloudCol += vec3(1.00, 0.86, 0.62) * cEdge * (0.20 + 0.50 * sunSide);
+        cloudCol = mix(cloudCol, cloudShadow * 0.92, smoothstep(0.66, 0.92, cDensity) * 0.34);
         skyCol = mix(skyCol, cloudCol, cloudMask);
       }
 
@@ -378,11 +383,17 @@
         }
         vec3 rakingSun = normalize(vec3(0.68, 0.46, 0.52));
         vec3 backFill = normalize(vec3(-0.62, 0.38, -0.56));
-        float mh = microHeight(v_pos.xz);
-        float mhDx = microHeight(v_pos.xz + vec2(2.4, 0.0)) - mh;
-        float mhDz = microHeight(v_pos.xz + vec2(0.0, 2.4)) - mh;
-        float bumpStrength = smoothstep(2600.0, 180.0, camDist) * plazaFlat * 2.8;
-        vec3 nSurf = normalize(n + vec3(-mhDx * bumpStrength, 0.0, -mhDz * bumpStrength));
+        float bumpStrength = smoothstep(1800.0, 180.0, camDist) * plazaFlat * 2.8;
+        float mh = 0.5;
+        vec3 nSurf = n;
+        if (bumpStrength > 0.02) {
+          mh = microHeight(v_pos.xz);
+          float mhDx = microHeight(v_pos.xz + vec2(2.4, 0.0)) - mh;
+          float mhDz = microHeight(v_pos.xz + vec2(0.0, 2.4)) - mh;
+          nSurf = normalize(n + vec3(-mhDx * bumpStrength, 0.0, -mhDz * bumpStrength));
+        } else if (plazaFlat > 0.01 && camDist < 2600.0) {
+          mh = microHeight(v_pos.xz);
+        }
         float diffSurf = max(dot(nSurf, rakingSun), 0.0);
         float diffBack = max(dot(nSurf, backFill), 0.0);
         vec3 lightSurf = vec3(0.28, 0.32, 0.42) + vec3(1.18, 0.94, 0.72) * (1.02 * diffSurf) + vec3(0.22, 0.32, 0.48) * (0.34 * diffBack);
@@ -402,7 +413,7 @@
         baseSlate = mix(baseSlate, vec3(0.020, 0.030, 0.062), smoothstep(0.32, 0.0, hNorm) * 0.55);
         baseSlate *= (0.85 + 0.30 * mh * plazaFlat);
 
-        float gMicro = gridLine(v_pos.xz, 5.0) * insideMask;
+        float gMicro = (insideMask > 0.01 && camDist < 1400.0) ? gridLine(v_pos.xz, 5.0) * insideMask : 0.0;
         float gMid = gridLine(v_pos.xz, 20.0) * mix(0.22 * exp(-outDist / 180.0), 1.0, insideMask);
         float gMajor = gridLine(v_pos.xz, 80.0) * mix(exp(-outDist / 380.0), 1.0, insideMask);
         float gridEdgeFade = smoothstep(-180.0, 60.0, edgeDist);
@@ -475,12 +486,17 @@
     float sampleTerrainY(vec2 xz) {
       vec2 uv = clamp(xz / u_dims, vec2(0.0), vec2(1.0)) * (u_hGrid - vec2(1.0));
       ivec2 i0 = ivec2(floor(uv));
+      i0 = clamp(i0, ivec2(0), ivec2(u_hGrid) - 2);
       vec2 f = uv - vec2(i0);
       float h00 = fetchH(i0);
       float h10 = fetchH(i0 + ivec2(1, 0));
       float h01 = fetchH(i0 + ivec2(0, 1));
       float h11 = fetchH(i0 + ivec2(1, 1));
-      return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+      // Exact match of the rendered plate triangulation (a,c,b / b,c,d split along the b-c diagonal)
+      if (f.x + f.y <= 1.0) {
+        return h00 + f.x * (h10 - h00) + f.y * (h01 - h00);
+      }
+      return h11 + (1.0 - f.x) * (h01 - h11) + (1.0 - f.y) * (h10 - h11);
     }
   `;
 
@@ -502,7 +518,8 @@
 
     void main() {
       float gy = sampleTerrainY(a_pos.xz);
-      gl_Position = u_vp * vec4(a_pos.x, gy + a_pos.y, a_pos.z, 1.0);
+      float lift = a_kind >= 10.0 ? 1.05 : 0.35;
+      gl_Position = u_vp * vec4(a_pos.x, gy + a_pos.y + lift, a_pos.z, 1.0);
       v_local = a_local;
       v_color = a_color;
       v_alpha = a_alpha;
@@ -708,7 +725,7 @@
           float guardSh = (isLeft ? 0.88 : 0.68) * fAmp + 0.16 * recoil;
           float punchSh = (isLeft ? 1.62 : 1.68) * fAmp;
           float shTheta = mix(guardSh, punchSh, clamp(punch, 0.0, 1.0));
-          float wSh = smoothstep(shY + 0.03 * h, shY - 0.03 * h, pIso.y);
+          float wSh = smoothstep(shY + 0.05 * h, shY - 0.05 * h, pIso.y);
           rotYZ(pIso, nIso, shY, 0.0, shTheta * wSh);
 
           // Converge guard & punching fists smoothly toward opponent centerline (zero shoulder tear)
@@ -788,7 +805,7 @@
         rotYZ(pIso, nIso, elbY, 0.015 * r, elbBend * wElb);
 
         float armTheta = sin(armPhase) * 0.32 * amp;
-        float wSh = smoothstep(shY + 0.03 * h, shY - 0.03 * h, pIso.y);
+        float wSh = smoothstep(shY + 0.05 * h, shY - 0.05 * h, pIso.y);
         rotYZ(pIso, nIso, shY, 0.0, armTheta * wSh);
       } else if (limbId < 0.5 && matPart < 0.5 && pIso.y < 0.38 * h) {
         // Flowing female skirt hem stride sway synced to underlying legs
@@ -826,6 +843,170 @@
     }
   `;
 
+  // ---- Per-person body variety, age morphology, hair styles, idle breathing & social poses ----
+  // a_iLook = (seed, elder 0..1, child 0..1, flag: 0 = neutral prop, 1 = male, 2 = female)
+  // a_iPose = (headYaw rad, talk 0..1, armMode: 0 none / +-1 hold hands / 2 embrace, attentive listener 0..1)
+  const BODY_LOOK_GLSL = `
+    float lookHash(float s, float k) {
+      return fract(sin(s * 91.345 + k * 47.713) * 43758.5453);
+    }
+
+    float hairMask(float rawPart, vec3 m, vec4 look) {
+      if (look.w < 0.5) return 0.0;
+      float limbId = floor((rawPart + 0.5) / 10.0);
+      float matPart = rawPart - limbId * 10.0;
+      if (limbId > 0.5 || matPart < 1.5 || matPart > 2.5) return 0.0;
+      if (m.y > 0.78) return 1.0;
+      if (look.w > 1.5 && m.y > 0.54 && m.z < -0.10) return 1.0;
+      return 0.0;
+    }
+
+    void applyIdleSocialPose(inout vec3 pIso, inout vec3 nIso, float rawPart, float r, float h, vec2 walk, vec4 look, vec4 pose, float time) {
+      if (look.w < 0.5 || walk.y < -0.001) return;
+      float limbId = floor((rawPart + 0.5) / 10.0);
+      float seed = look.x;
+      float phase = seed * 37.0;
+      float stillW = 1.0 - smoothstep(0.04, 0.30, walk.y);
+
+      // Breathing & slow weight shift while standing
+      float breath = sin(time * 1.55 + phase);
+      float chestMask = smoothstep(0.36 * h, 0.58 * h, pIso.y) * (1.0 - smoothstep(0.72 * h, 0.84 * h, pIso.y));
+      if (limbId < 0.5) {
+        pIso.x *= 1.0 + 0.016 * breath * chestMask * stillW;
+        pIso.z *= 1.0 + 0.010 * breath * chestMask * stillW;
+      }
+      pIso.y += 0.004 * h * breath * smoothstep(0.50 * h, 0.75 * h, pIso.y) * stillW;
+      float sway = sin(time * 0.62 + phase * 1.7);
+      pIso.x += sway * 0.016 * h * smoothstep(0.20 * h, 0.80 * h, pIso.y) * stillW;
+
+      // Head turns toward conversation partner / companion, with listener & speaker nods
+      float headW = (limbId < 0.5) ? smoothstep(0.70 * h, 0.78 * h, pIso.y) : 0.0;
+      float yaw = pose.x * headW;
+      if (abs(yaw) > 0.0001) {
+        float cw = cos(yaw);
+        float sw = sin(yaw);
+        float tx = pIso.x;
+        float tz = pIso.z - 0.02 * r;
+        pIso.x = tx * cw + tz * sw;
+        pIso.z = -tx * sw + tz * cw + 0.02 * r;
+        float nx = nIso.x;
+        float nz = nIso.z;
+        nIso.x = nx * cw + nz * sw;
+        nIso.z = -nx * sw + nz * cw;
+      }
+      float nod = (pose.y * 0.5 * (0.5 + 0.5 * sin(time * 4.4 + phase)) + pose.w * (0.5 + 0.5 * sin(time * 2.1 + phase * 0.7))) * 0.07 * (0.4 + 0.6 * stillW);
+      if (nod > 0.0001 && headW > 0.0) {
+        rotYZ(pIso, nIso, 0.74 * h, 0.0, -nod * headW);
+      }
+
+      // Speaking gestures, hand-holding couples & parent embraces
+      if (limbId > 2.5 && limbId < 4.5) {
+        bool isLeft = limbId < 3.5;
+        float side = isLeft ? -1.0 : 1.0;
+        float shY = 0.625 * h;
+        float elbY = 0.495 * h;
+        float wElb = smoothstep(elbY + 0.025 * h, elbY - 0.025 * h, pIso.y);
+        float wSh = smoothstep(shY + 0.05 * h, shY - 0.05 * h, pIso.y);
+        float gW = clamp(pose.y, 0.0, 1.0) * stillW;
+        float gAmt = lookHash(seed, isLeft ? 8.0 : 9.0);
+        float gest = (0.5 + 0.5 * sin(time * 3.1 + phase + (isLeft ? 1.9 : 0.0))) * gW * (0.25 + 0.75 * gAmt);
+        float elbT = gest * 1.05;
+        float shT = gest * 0.62 + gW * 0.10;
+
+        float mode = pose.z;
+        float holdSide = (mode > 0.5 && mode < 1.5) ? 1.0 : ((mode < -0.5) ? -1.0 : 0.0);
+        float reach = smoothstep(0.64 * h, 0.38 * h, pIso.y);
+        bool holdThis = (holdSide > 0.5 && side > 0.5) || (holdSide < -0.5 && side < -0.5);
+        if (holdThis) {
+          elbT = max(elbT, 0.34);
+          shT = max(shT, 0.20);
+        }
+        if (mode > 1.5) {
+          elbT = max(elbT, 0.82);
+          shT = max(shT, 1.05);
+        }
+        rotYZ(pIso, nIso, elbY, 0.015 * r, elbT * wElb);
+        rotYZ(pIso, nIso, shY, 0.0, shT * wSh);
+        if (holdThis) {
+          pIso.x += side * 0.46 * r * reach;
+          pIso.z += 0.04 * h * reach;
+        }
+        if (mode > 1.5) {
+          pIso.x -= side * 0.30 * r * reach;
+        }
+      }
+    }
+
+    void applyBodyLook(inout vec3 pIso, float rawPart, float r, float h, vec4 look, vec3 m) {
+      if (look.w < 0.5) return;
+      float limbId = floor((rawPart + 0.5) / 10.0);
+      float seed = look.x;
+      float elder = look.y;
+      float child = look.z;
+      bool female = look.w > 1.5;
+
+      float build = (lookHash(seed, 1.0) - 0.5) * 0.46 * (1.0 - 0.6 * child);
+      float shoulder = (lookHash(seed, 2.0) - 0.5) * 0.34 * (1.0 - 0.7 * child);
+      float headS = (lookHash(seed, 3.0) - 0.5) * 0.16 + child * 0.40;
+      float legFrac = 0.41 + (lookHash(seed, 4.0) - 0.5) * 0.13 - child * 0.12 - elder * 0.015;
+      float belly = smoothstep(0.50, 1.0, lookHash(seed, 7.0)) * 0.34 * (1.0 - child) * (0.7 + 0.5 * elder);
+      float stoop = clamp(elder * (0.55 + 0.45 * lookHash(seed, 5.0)), 0.0, 1.0);
+      float hairRoll = lookHash(seed, 6.0);
+
+      // Hair styles: bald / crop / tall volume (men) and bun-stub / ponytail / volume (women)
+      if (hairMask(rawPart, m, look) > 0.5) {
+        bool ponytail = female && m.y < 0.80 && m.z < -0.10;
+        if (!female) {
+          float baldT = 0.12 + elder * 0.26;
+          if (hairRoll < baldT) {
+            pIso.x *= 0.70;
+            pIso.z *= 0.70;
+            pIso.y = 0.875 * h;
+          } else if (hairRoll > 0.84) {
+            pIso.x *= 1.06;
+            pIso.z *= 1.06;
+            pIso.y = 0.905 * h + (pIso.y - 0.905 * h) * 1.28;
+          }
+        } else {
+          if (ponytail && hairRoll < 0.30) {
+            pIso.y = 0.80 * h - (0.80 * h - pIso.y) * 0.18;
+            pIso.z *= 0.62;
+          } else if (!ponytail && hairRoll > 0.82) {
+            pIso.x *= 1.06;
+            pIso.z *= 1.06;
+            pIso.y = 0.89 * h + (pIso.y - 0.89 * h) * 1.14;
+          }
+        }
+      }
+
+      // Head size (children carry proportionally larger heads)
+      float headW = (limbId < 0.5) ? smoothstep(0.70, 0.78, m.y) : 0.0;
+      if (headW > 0.0) {
+        vec3 pivot = vec3(0.0, 0.74 * h, 0.02 * r);
+        float hs = 1.0 + headS * headW;
+        pIso = pivot + (pIso - pivot) * hs;
+      }
+
+      // Leg-to-torso proportion (total height preserved)
+      float t = pIso.y / h;
+      float tm = (t < 0.41) ? t * (legFrac / 0.41) : legFrac + (t - 0.41) * ((1.0 - legFrac) / 0.59);
+      pIso.y = tm * h;
+
+      // Build, belly & shoulder width (head excluded)
+      float shW = (limbId > 2.5) ? (0.35 + 0.65 * smoothstep(0.38 * h, 0.62 * h, pIso.y)) : smoothstep(0.42 * h, 0.62 * h, pIso.y) * (1.0 - smoothstep(0.70 * h, 0.78 * h, pIso.y));
+      float bellyW = (limbId < 0.5) ? smoothstep(0.20 * h, 0.34 * h, pIso.y) * (1.0 - smoothstep(0.44 * h, 0.58 * h, pIso.y)) : 0.0;
+      pIso.x *= (1.0 + build * (1.0 - headW)) * (1.0 + shoulder * shW) * (1.0 + belly * bellyW);
+      pIso.z *= (1.0 + build * 0.8 * (1.0 - headW)) * (1.0 + belly * 1.25 * bellyW);
+
+      // Elder stoop: forward-pitched spine, drooped head, slightly flexed stance
+      if (stoop > 0.001) {
+        float up = smoothstep(0.30 * h, 0.86 * h, pIso.y);
+        pIso.z += up * up * stoop * 0.12 * h + headW * stoop * 0.025 * h;
+        pIso.y *= 1.0 - stoop * 0.035;
+      }
+    }
+  `;
+
   // ---- Pass 4: Hardware-Instanced 3D Multi-Part Sculpted Figurines ----
   const FIG_VS = `#version 300 es
     layout(location = 0) in vec3 a_pos;
@@ -836,8 +1017,11 @@
     layout(location = 4) in vec4 a_iColor; // r, g, b, health
     layout(location = 5) in vec4 a_iMeta;  // yOffset, selectedOrSoulFlag, facing, infectedOrNegGhostAlpha
     layout(location = 6) in vec2 a_iWalk;  // walkPhase, walkAmp
+    layout(location = 7) in vec4 a_iLook;  // seed, elder, child, flag (0 prop / 1 male / 2 female)
+    layout(location = 8) in vec4 a_iPose;  // headYaw, talk, armMode, attentive
 
     uniform mat4 u_vp;
+    uniform float u_time;
 
     out vec3 v_worldPos;
     out vec3 v_nrm;
@@ -847,8 +1031,14 @@
     out float v_inf;
     out float v_partY;
     out float v_part;
+    flat out float v_look;
+    flat out float v_seed;
+    flat out float v_elder;
+    out float v_mY;
+    flat out float v_hair;
 
     ${WALK_ANIM_GLSL}
+    ${BODY_LOOK_GLSL}
 
     void main() {
       float r = a_iPos.z;
@@ -857,6 +1047,8 @@
       vec3 nIso = normalize(vec3(a_nrm.x / max(1.0, r), a_nrm.y / max(1.0, h), a_nrm.z / max(1.0, r)));
       float matPart = a_part;
       applyWalkPoseIso(pIso, nIso, a_part, a_iWalk, r, h, matPart);
+      applyIdleSocialPose(pIso, nIso, a_part, r, h, a_iWalk, a_iLook, a_iPose, u_time);
+      applyBodyLook(pIso, a_part, r, h, a_iLook, a_pos);
 
       // Rotate around vertical Y axis by citizen walking direction
       float ang = a_iMeta.z;
@@ -884,6 +1076,11 @@
       v_inf = a_iMeta.w;
       v_partY = pIso.y / max(1.0, h);
       v_part = matPart;
+      v_look = a_iLook.w;
+      v_seed = a_iLook.x;
+      v_elder = a_iLook.y;
+      v_mY = a_pos.y;
+      v_hair = hairMask(a_part, a_pos, a_iLook);
     }
   `;
 
@@ -900,8 +1097,59 @@
     in float v_inf;
     in float v_partY;
     in float v_part;
+    flat in float v_look;
+    flat in float v_seed;
+    flat in float v_elder;
+    in float v_mY;
+    flat in float v_hair;
 
     out vec4 fragColor;
+
+    const vec3 SKIN_TONES[6] = vec3[6](
+      vec3(0.96, 0.84, 0.74),
+      vec3(0.91, 0.74, 0.60),
+      vec3(0.80, 0.60, 0.44),
+      vec3(0.66, 0.46, 0.32),
+      vec3(0.50, 0.34, 0.24),
+      vec3(0.36, 0.24, 0.17)
+    );
+    const vec3 HAIR_TONES[7] = vec3[7](
+      vec3(0.06, 0.05, 0.05),
+      vec3(0.16, 0.10, 0.07),
+      vec3(0.30, 0.19, 0.11),
+      vec3(0.42, 0.19, 0.10),
+      vec3(0.62, 0.46, 0.24),
+      vec3(0.82, 0.70, 0.46),
+      vec3(0.20, 0.17, 0.15)
+    );
+    const vec3 TROUSER_TONES[6] = vec3[6](
+      vec3(0.09, 0.12, 0.22),
+      vec3(0.14, 0.15, 0.17),
+      vec3(0.45, 0.40, 0.28),
+      vec3(0.26, 0.18, 0.12),
+      vec3(0.20, 0.24, 0.14),
+      vec3(0.20, 0.28, 0.42)
+    );
+
+    float fsHash(float s, float k) {
+      return fract(sin(s * 91.345 + k * 47.713) * 43758.5453);
+    }
+
+    vec3 skinTone(float s) {
+      float k = fsHash(s, 11.0) * 5.999;
+      int i = int(floor(k));
+      int j = (i + 1 > 5) ? 5 : i + 1;
+      return mix(SKIN_TONES[i], SKIN_TONES[j], fract(k));
+    }
+
+    vec3 hairTone(float s, float elder) {
+      float k = fsHash(s, 12.0) * 5.999;
+      int i = int(floor(k));
+      int j = (i + 1 > 5) ? 5 : i + 1;
+      vec3 c = mix(HAIR_TONES[i], HAIR_TONES[j], fract(k));
+      float grey = smoothstep(0.25, 0.90, elder) * (0.55 + 0.45 * fsHash(s, 16.0));
+      return mix(c, vec3(0.72, 0.72, 0.74), grey);
+    }
 
     void main() {
       vec3 N = normalize(v_nrm);
@@ -909,7 +1157,26 @@
 
       // Multi-part material tinting: 0 = garment, 1 = skin/head/arms, 2 = trousers/shoes/hair
       vec3 baseCol = v_color;
-      if (v_part > 1.5) {
+      float matSkin = 0.0;
+      float matHair = 0.0;
+      if (v_look > 0.5) {
+        if (v_part > 1.5) {
+          if (v_hair > 0.5) {
+            baseCol = hairTone(v_seed, v_elder);
+            matHair = 1.0;
+          } else if (v_mY < 0.075) {
+            baseCol = mix(vec3(0.05, 0.04, 0.04), vec3(0.22, 0.14, 0.09), fsHash(v_seed, 14.0));
+          } else {
+            int ti = int(floor(fsHash(v_seed, 13.0) * 5.999));
+            baseCol = mix(TROUSER_TONES[ti], v_color * 0.45, 0.16);
+          }
+        } else if (v_part > 0.5) {
+          baseCol = mix(skinTone(v_seed), v_color, 0.12);
+          matSkin = 1.0;
+        } else {
+          baseCol = v_color * (0.93 + 0.14 * fsHash(v_seed, 15.0));
+        }
+      } else if (v_part > 1.5) {
         baseCol = mix(v_color * 0.42, vec3(0.13, 0.16, 0.23), 0.52);
       } else if (v_part > 0.5) {
         baseCol = mix(v_color, vec3(0.95, 0.89, 0.82), 0.52);
@@ -928,7 +1195,12 @@
       float ao = mix(0.66, 1.0, smoothstep(0.0, 0.25, v_partY));
       float vitality = 0.68 + 0.32 * v_health;
 
-      vec3 col = baseCol * vitality * ao * (vec3(0.34, 0.36, 0.44) + vec3(1.06, 0.88, 0.68) * (0.64 * diff1) + vec3(0.62, 0.76, 1.00) * (0.28 * diff2));
+      // Skin takes soft wrap lighting with a warm subsurface terminator; hair gets a tight sheen
+      float wrapL = clamp((dot(N, L1) + 0.45) / 1.45, 0.0, 1.0);
+      float diffK = mix(diff1, wrapL * wrapL, matSkin);
+      vec3 col = baseCol * vitality * ao * (vec3(0.34, 0.36, 0.44) + vec3(1.06, 0.88, 0.68) * (0.64 * diffK) + vec3(0.62, 0.76, 1.00) * (0.28 * diff2));
+      col += baseCol * vec3(0.55, 0.16, 0.08) * (1.0 - diffK) * smoothstep(0.0, 0.35, diff1 + 0.15) * 0.22 * matSkin;
+      col += vec3(1.0, 0.92, 0.80) * pow(max(dot(N, H), 0.0), 14.0) * 0.20 * matHair;
       col += vec3(1.0, 0.90, 0.72) * spec * 0.34;
       col += mix(baseCol, vec3(1.0, 0.88, 0.72), 0.36) * fresnel * 0.38;
 
@@ -975,10 +1247,12 @@
     layout(location = 3) in vec4 a_iPos;
     layout(location = 5) in vec4 a_iMeta;
     layout(location = 6) in vec2 a_iWalk;
+    layout(location = 7) in vec4 a_iLook;
 
     uniform mat4 u_vp;
     ${TERRAIN_SAMPLE_GLSL}
     ${WALK_ANIM_GLSL}
+    ${BODY_LOOK_GLSL}
 
     out vec2 v_xz;
     out float v_h;
@@ -990,6 +1264,7 @@
       vec3 dummyNrm = vec3(0.0, 1.0, 0.0);
       float dummyMat = 0.0;
       applyWalkPoseIso(pIso, dummyNrm, a_part, a_iWalk, r, h, dummyMat);
+      applyBodyLook(pIso, a_part, r, h, a_iLook, a_pos);
 
       float ang = a_iMeta.z;
       float ca = cos(ang);
@@ -999,8 +1274,9 @@
         pIso.y,
         -pIso.x * sa + pIso.z * ca
       );
-      float objGroundY = sampleTerrainY(a_iPos.xy);
-      float sy = max(0.0, (a_iMeta.x + rotPos.y) - objGroundY);
+      float sy = (a_iLook.w > 0.5)
+        ? max(0.0, rotPos.y)
+        : max(0.0, (a_iMeta.x + rotPos.y) - sampleTerrainY(a_iPos.xy));
       vec2 projXZ = vec2(
         a_iPos.x + rotPos.x - sy * 0.78,
         a_iPos.y + rotPos.z - sy * 0.60
@@ -1379,6 +1655,84 @@
       }
     }
 
+  }
+
+  // Smooth limb segment with hemispherical end caps (cap rings = 0 gives a flat end hidden inside a neighbouring part)
+  function addRoundCapsule(mb, x0, y0, z0, x1, y1, z1, r0, r1, seg, part, capStart, capEnd) {
+    const Y_SCALE = 3.45;
+    const Y0 = y0 * Y_SCALE;
+    const Y1 = y1 * Y_SCALE;
+    const ax = x1 - x0;
+    const ay = Y1 - Y0;
+    const az = z1 - z0;
+    const len = Math.hypot(ax, ay, az) || 1;
+    const dx = ax / len;
+    const dy = ay / len;
+    const dz = az / len;
+    const refX = Math.abs(dy) > 0.9 ? 1 : 0;
+    const refY = Math.abs(dy) > 0.9 ? 0 : 1;
+    let ux = refY * dz;
+    let uy = -refX * dz;
+    let uz = refX * dy - refY * dx;
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    ux /= uLen; uy /= uLen; uz /= uLen;
+    const vx = dy * uz - dz * uy;
+    const vy = dz * ux - dx * uz;
+    const vz = dx * uy - dy * ux;
+    const slope = (r0 - r1) / len;
+    const cs = capStart === undefined ? 2 : capStart;
+    const ce = capEnd === undefined ? 2 : capEnd;
+    const rings = [];
+    if (cs > 0) {
+      for (let i = 0; i <= cs; i++) {
+        const phi = (Math.PI / 2) * (1 - i / cs);
+        rings.push({ at: 0, off: -r0 * Math.sin(phi), rho: r0 * Math.cos(phi), nr: Math.cos(phi), na: i === cs ? slope : -Math.sin(phi) });
+      }
+    } else {
+      rings.push({ at: 0, off: 0, rho: 0, nr: 0, na: -1 });
+      rings.push({ at: 0, off: 0, rho: r0, nr: 0, na: -1 });
+      rings.push({ at: 0, off: 0, rho: r0, nr: 1, na: slope });
+    }
+    if (ce > 0) {
+      for (let i = 0; i <= ce; i++) {
+        const phi = (Math.PI / 2) * (i / ce);
+        rings.push({ at: 1, off: r1 * Math.sin(phi), rho: r1 * Math.cos(phi), nr: Math.cos(phi), na: i === 0 ? slope : Math.sin(phi) });
+      }
+    } else {
+      rings.push({ at: 1, off: 0, rho: r1, nr: 1, na: slope });
+      rings.push({ at: 1, off: 0, rho: r1, nr: 0, na: 1 });
+      rings.push({ at: 1, off: 0, rho: 0, nr: 0, na: 1 });
+    }
+    const base = mb.verts.length / 7;
+    const cols = seg + 1;
+    for (let ri = 0; ri < rings.length; ri++) {
+      const R = rings[ri];
+      const cx = (R.at ? x1 : x0) + dx * R.off;
+      const cy = (R.at ? Y1 : Y0) + dy * R.off;
+      const cz = (R.at ? z1 : z0) + dz * R.off;
+      for (let s = 0; s <= seg; s++) {
+        const th = (s / seg) * Math.PI * 2;
+        const ct = Math.cos(th);
+        const st = Math.sin(th);
+        const rx = ux * ct + vx * st;
+        const ry = uy * ct + vy * st;
+        const rz = uz * ct + vz * st;
+        const nx = rx * R.nr + dx * R.na;
+        const ny = (ry * R.nr + dy * R.na) * Y_SCALE;
+        const nz = rz * R.nr + dz * R.na;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        pushMeshVert(mb, cx + rx * R.rho, (cy + ry * R.rho) / Y_SCALE, cz + rz * R.rho, nx / nl, ny / nl, nz / nl, part);
+      }
+    }
+    for (let ri = 0; ri < rings.length - 1; ri++) {
+      for (let s = 0; s < seg; s++) {
+        const a = base + ri * cols + s;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        mb.indices.push(a, b, d, a, d, c);
+      }
+    }
   }
 
   function finalizeMesh(mb) {
@@ -2349,53 +2703,56 @@
     return finalizeMesh(mb);
   }
 
+  // Stable per-person appearance seed in [0, 1) derived from the citizen id
+  function lookSeedFor(id) {
+    return (Math.imul((id | 0) + 1, 2654435761) >>> 0) / 4294967296;
+  }
+
   function buildMaleFigurineGeometry() {
     const mb = createMeshBuilder();
-    // Articulated thigh + knee joint + shin + boots (10+ = Left leg, 20+ = Right leg)
-    addCapsule(mb, -0.285, 0.215, 0.0, -0.27, 0.41, 0.0, 0.155, 0.17, 5, 12.0);
-    addEllipsoid(mb, -0.285, 0.215, 0.0, 0.155, 0.045, 0.155, 5, 3, 12.0);
-    addCapsule(mb, -0.30, 0.04, 0.0, -0.285, 0.215, 0.0, 0.145, 0.155, 5, 12.0);
+    // Tapered thigh + knee + shin (smooth rounded joints) + boots (10+ = Left leg, 20+ = Right leg)
+    addRoundCapsule(mb, -0.285, 0.215, 0.0, -0.27, 0.41, 0.0, 0.138, 0.172, 6, 12.0, 1, 0);
+    addRoundCapsule(mb, -0.30, 0.04, 0.0, -0.285, 0.215, 0.0, 0.100, 0.138, 6, 12.0, 0, 1);
 
-    addCapsule(mb, 0.285, 0.215, 0.0, 0.27, 0.41, 0.0, 0.155, 0.17, 5, 22.0);
-    addEllipsoid(mb, 0.285, 0.215, 0.0, 0.155, 0.045, 0.155, 5, 3, 22.0);
-    addCapsule(mb, 0.30, 0.04, 0.0, 0.285, 0.215, 0.0, 0.145, 0.155, 5, 22.0);
+    addRoundCapsule(mb, 0.285, 0.215, 0.0, 0.27, 0.41, 0.0, 0.138, 0.172, 6, 22.0, 1, 0);
+    addRoundCapsule(mb, 0.30, 0.04, 0.0, 0.285, 0.215, 0.0, 0.100, 0.138, 6, 22.0, 0, 1);
 
     // Boots/shoes
-    addEllipsoid(mb, -0.30, 0.035, 0.08, 0.155, 0.035, 0.22, 5, 3, 12.0);
-    addEllipsoid(mb, 0.30, 0.035, 0.08, 0.155, 0.035, 0.22, 5, 3, 22.0);
-    // Belt / hip block
+    addEllipsoid(mb, -0.30, 0.035, 0.08, 0.140, 0.034, 0.215, 6, 4, 12.0);
+    addEllipsoid(mb, 0.30, 0.035, 0.08, 0.140, 0.034, 0.215, 6, 4, 22.0);
+    // Belt / hip block (slightly proud of the shirt line)
     addLathe(mb, [
-      [0.39, 0.00, 0.00],
-      [0.39, 0.44, 0.30],
-      [0.46, 0.46, 0.32],
-      [0.46, 0.00, 0.00]
-    ], 8, 0, 0, 2.0);
-    // Broad V-taper torso sloping naturally into rounded shoulders
+      [0.385, 0.00, 0.00],
+      [0.385, 0.445, 0.305],
+      [0.445, 0.465, 0.320],
+      [0.445, 0.00, 0.00]
+    ], 10, 0, 0, 2.0);
+    // Anatomical V-taper torso: waist -> ribcage -> chest -> trapezius slope -> neck base
     addLathe(mb, [
-      [0.45, 0.00, 0.00],
-      [0.45, 0.44, 0.30],
-      [0.56, 0.58, 0.35],
-      [0.64, 0.66, 0.34],
-      [0.69, 0.56, 0.30],
-      [0.73, 0.24, 0.22],
-      [0.73, 0.00, 0.00]
-    ], 9, 0, 0, 0.0);
-    // Smooth rounded deltoid shoulders + isotropic angled sleeves + hands (30+ = Left arm, 40+ = Right arm)
-    addEllipsoid(mb, -0.57, 0.635, 0.0, 0.18, 0.062, 0.185, 6, 4, 0.0);
-    addEllipsoid(mb, 0.57, 0.635, 0.0, 0.18, 0.062, 0.185, 6, 4, 0.0);
-    addCapsule(mb, -0.60, 0.625, 0.0, -0.68, 0.495, 0.015, 0.15, 0.125, 5, 30.0);
-    addCapsule(mb, 0.60, 0.625, 0.0, 0.68, 0.495, 0.015, 0.15, 0.125, 5, 40.0);
-    addEllipsoid(mb, -0.68, 0.495, 0.015, 0.125, 0.042, 0.125, 5, 3, 30.0);
-    addEllipsoid(mb, 0.68, 0.495, 0.015, 0.125, 0.042, 0.125, 5, 3, 40.0);
-    addCapsule(mb, -0.68, 0.495, 0.015, -0.67, 0.385, 0.055, 0.122, 0.102, 5, 30.0);
-    addCapsule(mb, 0.68, 0.495, 0.015, 0.67, 0.385, 0.055, 0.122, 0.102, 5, 40.0);
-    addEllipsoid(mb, -0.67, 0.365, 0.060, 0.10, 0.036, 0.105, 5, 3, 31.0);
-    addEllipsoid(mb, 0.67, 0.365, 0.060, 0.10, 0.036, 0.105, 5, 3, 41.0);
+      [0.440, 0.00, 0.00],
+      [0.440, 0.440, 0.300],
+      [0.485, 0.438, 0.300],
+      [0.530, 0.455, 0.312],
+      [0.580, 0.520, 0.336],
+      [0.625, 0.600, 0.350],
+      [0.662, 0.575, 0.322],
+      [0.688, 0.450, 0.275],
+      [0.708, 0.270, 0.225],
+      [0.725, 0.175, 0.176],
+      [0.725, 0.00, 0.00]
+    ], 10, 0, 0, 0.0);
+    // Seamless arms: round shoulder cap -> upper arm -> elbow -> forearm -> mitten hand (30+ = Left arm, 40+ = Right arm)
+    addRoundCapsule(mb, -0.600, 0.622, 0.0, -0.665, 0.495, 0.015, 0.158, 0.122, 7, 30.0, 2, 2);
+    addRoundCapsule(mb, 0.600, 0.622, 0.0, 0.665, 0.495, 0.015, 0.158, 0.122, 7, 40.0, 2, 2);
+    addRoundCapsule(mb, -0.665, 0.495, 0.015, -0.645, 0.390, 0.055, 0.122, 0.094, 6, 30.0, 0, 0);
+    addRoundCapsule(mb, 0.665, 0.495, 0.015, 0.645, 0.390, 0.055, 0.122, 0.094, 6, 40.0, 0, 0);
+    addEllipsoid(mb, -0.642, 0.355, 0.066, 0.084, 0.047, 0.092, 5, 3, 31.0);
+    addEllipsoid(mb, 0.642, 0.355, 0.066, 0.084, 0.047, 0.092, 5, 3, 41.0);
     // Neck & head
-    addCapsule(mb, 0.0, 0.71, 0.0, 0.0, 0.79, 0.0, 0.16, 0.15, 5, 1.0);
-    addEllipsoid(mb, 0.0, 0.875, 0.02, 0.28, 0.105, 0.28, 8, 5, 1.0);
-    // Short cropped hair cap
-    addEllipsoid(mb, 0.0, 0.925, -0.03, 0.29, 0.072, 0.29, 8, 4, 2.0);
+    addCapsule(mb, 0.0, 0.70, 0.0, 0.0, 0.80, 0.0, 0.165, 0.150, 6, 1.0);
+    addEllipsoid(mb, 0.0, 0.875, 0.02, 0.28, 0.105, 0.28, 9, 6, 1.0);
+    // Short cropped hair cap (clear of the scalp to avoid depth fighting)
+    addEllipsoid(mb, 0.0, 0.932, -0.03, 0.292, 0.076, 0.292, 9, 4, 2.0);
     return finalizeMesh(mb);
   }
 
@@ -2418,17 +2775,13 @@
       [0.70, 0.22, 0.20],
       [0.70, 0.00, 0.00]
     ], 9, 0, 0, 0.0);
-    // Smooth dress cap-sleeves bridging into seated shoulder joints, bent elbows & forearms (30+ = Left arm, 40+ = Right arm)
-    addEllipsoid(mb, -0.40, 0.635, 0.0, 0.14, 0.052, 0.145, 5, 3, 0.0);
-    addEllipsoid(mb, 0.40, 0.635, 0.0, 0.14, 0.052, 0.145, 5, 3, 0.0);
-    addEllipsoid(mb, -0.44, 0.615, 0.0, 0.105, 0.042, 0.108, 5, 3, 31.0);
-    addEllipsoid(mb, 0.44, 0.615, 0.0, 0.105, 0.042, 0.108, 5, 3, 41.0);
-    addCapsule(mb, -0.44, 0.618, 0.0, -0.54, 0.505, 0.015, 0.10, 0.088, 5, 31.0);
-    addCapsule(mb, 0.44, 0.618, 0.0, 0.54, 0.505, 0.015, 0.10, 0.088, 5, 41.0);
-    addEllipsoid(mb, -0.54, 0.505, 0.015, 0.088, 0.034, 0.088, 5, 3, 31.0);
-    addEllipsoid(mb, 0.54, 0.505, 0.015, 0.088, 0.034, 0.088, 5, 3, 41.0);
-    addCapsule(mb, -0.54, 0.505, 0.015, -0.52, 0.395, 0.055, 0.086, 0.072, 5, 31.0);
-    addCapsule(mb, 0.54, 0.505, 0.015, 0.52, 0.395, 0.055, 0.086, 0.072, 5, 41.0);
+    // Smooth short dress sleeves over seamless arms: shoulder -> elbow -> forearm -> hand (30+ = Left arm, 40+ = Right arm)
+    addRoundCapsule(mb, -0.442, 0.624, 0.0, -0.482, 0.570, 0.005, 0.118, 0.112, 6, 30.0, 2, 0);
+    addRoundCapsule(mb, 0.442, 0.624, 0.0, 0.482, 0.570, 0.005, 0.118, 0.112, 6, 40.0, 2, 0);
+    addRoundCapsule(mb, -0.44, 0.618, 0.0, -0.54, 0.505, 0.015, 0.10, 0.088, 6, 31.0, 2, 1);
+    addRoundCapsule(mb, 0.44, 0.618, 0.0, 0.54, 0.505, 0.015, 0.10, 0.088, 6, 41.0, 2, 1);
+    addRoundCapsule(mb, -0.54, 0.505, 0.015, -0.52, 0.395, 0.055, 0.088, 0.072, 6, 31.0, 0, 0);
+    addRoundCapsule(mb, 0.54, 0.505, 0.015, 0.52, 0.395, 0.055, 0.088, 0.072, 6, 41.0, 0, 0);
     addEllipsoid(mb, -0.52, 0.382, 0.060, 0.074, 0.032, 0.078, 5, 3, 31.0);
     addEllipsoid(mb, 0.52, 0.382, 0.060, 0.074, 0.032, 0.078, 5, 3, 41.0);
     // Slender neck & head
@@ -2437,6 +2790,39 @@
     // Sculpted hair bob + trailing ponytail
     addEllipsoid(mb, 0.0, 0.89, -0.05, 0.285, 0.102, 0.295, 8, 4, 2.0);
     addCapsule(mb, 0.0, 0.84, -0.26, 0.0, 0.64, -0.39, 0.145, 0.085, 5, 2.0);
+    return finalizeMesh(mb);
+  }
+
+  function buildShadowFigurineGeometry(isFemale) {
+    const mb = createMeshBuilder();
+    if (isFemale) {
+      addCapsule(mb, -0.17, 0.02, 0.0, -0.17, 0.22, 0.0, 0.095, 0.105, 4, 11.0);
+      addCapsule(mb, 0.17, 0.02, 0.0, 0.17, 0.22, 0.0, 0.095, 0.105, 4, 21.0);
+      addLathe(mb, [
+        [0.14, 0.00, 0.00],
+        [0.14, 0.66, 0.60],
+        [0.46, 0.27, 0.23],
+        [0.64, 0.44, 0.28],
+        [0.70, 0.18, 0.16],
+        [0.70, 0.00, 0.00]
+      ], 6, 0, 0, 0.0);
+      addCapsule(mb, -0.44, 0.62, 0.0, -0.52, 0.38, 0.05, 0.098, 0.072, 4, 30.0);
+      addCapsule(mb, 0.44, 0.62, 0.0, 0.52, 0.38, 0.05, 0.098, 0.072, 4, 40.0);
+      addEllipsoid(mb, 0.0, 0.86, 0.02, 0.26, 0.102, 0.26, 5, 3, 1.0);
+    } else {
+      addCapsule(mb, -0.29, 0.02, 0.0, -0.27, 0.41, 0.0, 0.105, 0.168, 4, 12.0);
+      addCapsule(mb, 0.29, 0.02, 0.0, 0.27, 0.41, 0.0, 0.105, 0.168, 4, 22.0);
+      addLathe(mb, [
+        [0.39, 0.00, 0.00],
+        [0.39, 0.45, 0.31],
+        [0.625, 0.60, 0.35],
+        [0.72, 0.18, 0.18],
+        [0.72, 0.00, 0.00]
+      ], 6, 0, 0, 0.0);
+      addCapsule(mb, -0.60, 0.62, 0.0, -0.645, 0.36, 0.06, 0.15, 0.09, 4, 30.0);
+      addCapsule(mb, 0.60, 0.62, 0.0, 0.645, 0.36, 0.06, 0.15, 0.09, 4, 40.0);
+      addEllipsoid(mb, 0.0, 0.88, 0.02, 0.28, 0.108, 0.28, 5, 3, 1.0);
+    }
     return finalizeMesh(mb);
   }
 
@@ -4050,7 +4436,7 @@
 
       // 4. Hardware-Instanced 3D Multi-Part Sculpted Figurines
       this.figProg = this._link(FIG_VS, FIG_FS);
-      this.figInstStride = 14; // x, z, r, h, cr, cg, cb, health, yOff, sel, facing, infPulse, walkPhase, walkAmp
+      this.figInstStride = 22; // x, z, r, h, cr, cg, cb, health, yOff, sel, facing, infPulse, walkPhase, walkAmp, look(seed, elder, child, flag), pose(headYaw, talk, armMode, attentive)
       this.maxFigInstancesF = 4500;
       this.maxFigInstancesM = 4500;
       this.figInstDataF = new Float32Array(this.maxFigInstancesF * this.figInstStride);
@@ -4058,20 +4444,26 @@
 
       const femGeo = buildFemaleFigurineGeometry();
       const maleGeo = buildMaleFigurineGeometry();
+      const femShadowGeo = buildShadowFigurineGeometry(true);
+      const maleShadowGeo = buildShadowFigurineGeometry(false);
       const heartGeo = buildHeartGeometry();
       this.figFemaleIndexCount = femGeo.indexCount;
       this.figMaleIndexCount = maleGeo.indexCount;
+      this.figFemaleShadowIndexCount = femShadowGeo.indexCount;
+      this.figMaleShadowIndexCount = maleShadowGeo.indexCount;
       this.heartIndexCount = heartGeo.indexCount;
 
       this.figInstVboF = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
       gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataF.byteLength, gl.DYNAMIC_DRAW);
       this.figFemaleVao = this._createFigVao(femGeo, this.figInstVboF);
+      this.figFemaleShadowVao = this._createFigVao(femShadowGeo, this.figInstVboF);
 
       this.figInstVboM = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
       gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataM.byteLength, gl.DYNAMIC_DRAW);
       this.figMaleVao = this._createFigVao(maleGeo, this.figInstVboM);
+      this.figMaleShadowVao = this._createFigVao(maleShadowGeo, this.figInstVboM);
 
       this.maxHeartInstances = 512;
       this.heartInstData = new Float32Array(this.maxHeartInstances * this.figInstStride);
@@ -4082,7 +4474,8 @@
 
       this.figLoc = {
         vp: gl.getUniformLocation(this.figProg, "u_vp"),
-        camPos: gl.getUniformLocation(this.figProg, "u_camPos")
+        camPos: gl.getUniformLocation(this.figProg, "u_camPos"),
+        time: gl.getUniformLocation(this.figProg, "u_time")
       };
 
       this.shadowProg = this._link(SHADOW_VS, SHADOW_FS);
@@ -4134,6 +4527,18 @@
       gl.enable(gl.BLEND);
     }
 
+    _writeGhostLook(buf, o, personId, snap, isFemale) {
+      const age = (snap && snap.age) || 0;
+      buf[o + 14] = lookSeedFor(personId || 0);
+      buf[o + 15] = clamp((age - 58) / 24, 0, 1);
+      buf[o + 16] = clamp((15 - age) / 13, 0, 1);
+      buf[o + 17] = isFemale ? 2 : 1;
+      buf[o + 18] = 0;
+      buf[o + 19] = 0;
+      buf[o + 20] = 0;
+      buf[o + 21] = 0;
+    }
+
     _createFigVao(geo, instVbo) {
       const gl = this.gl;
       const vao = gl.createVertexArray();
@@ -4157,23 +4562,36 @@
       gl.vertexAttribPointer(fPart, 1, gl.FLOAT, false, 28, 24);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+      const instStrideBytes = this.figInstStride * 4;
       const fIPos = gl.getAttribLocation(this.figProg, "a_iPos");
       const fICol = gl.getAttribLocation(this.figProg, "a_iColor");
       const fIMeta = gl.getAttribLocation(this.figProg, "a_iMeta");
       const fIWalk = gl.getAttribLocation(this.figProg, "a_iWalk");
+      const fILook = gl.getAttribLocation(this.figProg, "a_iLook");
+      const fIPose = gl.getAttribLocation(this.figProg, "a_iPose");
       gl.enableVertexAttribArray(fIPos);
-      gl.vertexAttribPointer(fIPos, 4, gl.FLOAT, false, 56, 0);
+      gl.vertexAttribPointer(fIPos, 4, gl.FLOAT, false, instStrideBytes, 0);
       gl.vertexAttribDivisor(fIPos, 1);
       gl.enableVertexAttribArray(fICol);
-      gl.vertexAttribPointer(fICol, 4, gl.FLOAT, false, 56, 16);
+      gl.vertexAttribPointer(fICol, 4, gl.FLOAT, false, instStrideBytes, 16);
       gl.vertexAttribDivisor(fICol, 1);
       gl.enableVertexAttribArray(fIMeta);
-      gl.vertexAttribPointer(fIMeta, 4, gl.FLOAT, false, 56, 32);
+      gl.vertexAttribPointer(fIMeta, 4, gl.FLOAT, false, instStrideBytes, 32);
       gl.vertexAttribDivisor(fIMeta, 1);
       if (fIWalk >= 0) {
         gl.enableVertexAttribArray(fIWalk);
-        gl.vertexAttribPointer(fIWalk, 2, gl.FLOAT, false, 56, 48);
+        gl.vertexAttribPointer(fIWalk, 2, gl.FLOAT, false, instStrideBytes, 48);
         gl.vertexAttribDivisor(fIWalk, 1);
+      }
+      if (fILook >= 0) {
+        gl.enableVertexAttribArray(fILook);
+        gl.vertexAttribPointer(fILook, 4, gl.FLOAT, false, instStrideBytes, 56);
+        gl.vertexAttribDivisor(fILook, 1);
+      }
+      if (fIPose >= 0) {
+        gl.enableVertexAttribArray(fIPose);
+        gl.vertexAttribPointer(fIPose, 4, gl.FLOAT, false, instStrideBytes, 72);
+        gl.vertexAttribDivisor(fIPose, 1);
       }
       return vao;
     }
@@ -4213,7 +4631,7 @@
       const rect = this.canvas.getBoundingClientRect();
       this.viewW = Math.max(200, Math.floor(rect.width || window.innerWidth));
       this.viewH = Math.max(200, Math.floor(rect.height || window.innerHeight));
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
       const w = Math.floor(this.viewW * this.dpr);
       const h = Math.floor(this.viewH * this.dpr);
@@ -4732,35 +5150,54 @@
       const lx = 1 + ratio;
       const px = -uz;
       const pz = ux;
-      const segs = halfLen > 45 ? Math.min(6, Math.ceil(halfLen / 35)) : 1;
+      // Subdivide nearby decals so they follow the bumpy terrain instead of clipping into ridges
+      const cam = this.camPos;
+      let detail = true;
+      if (cam) {
+        const cdx = cx - cam[0];
+        const cdz = cz - cam[2];
+        detail = cdx * cdx + cdz * cdz < 680 * 680;
+      }
+      let segs = halfLen > 45 ? Math.min(4, Math.ceil(halfLen / 45)) : 1;
+      let segsW = 1;
+      if (detail) {
+        segs = Math.max(segs, Math.min(4, Math.ceil((2 * spanL) / 20)));
+        segsW = rad > 11 ? 2 : 1;
+      }
       const d = this.groundData;
 
       for (let k = 0; k < segs; k++) {
-        if (idx >= this.maxGroundQuads) return idx;
         const t0 = -1 + (2 * k) / segs;
         const t1 = -1 + (2 * (k + 1)) / segs;
         const s0 = t0 * spanL;
         const s1 = t1 * spanL;
         const l0 = t0 * lx;
         const l1 = t1 * lx;
+        for (let w = 0; w < segsW; w++) {
+          if (idx >= this.maxGroundQuads) return idx;
+          const v0 = -1 + (2 * w) / segsW;
+          const v1 = -1 + (2 * (w + 1)) / segsW;
+          const w0 = v0 * rad;
+          const w1 = v1 * rad;
 
-        const x0 = cx + ux * s0 - px * rad;
-        const z0 = cz + uz * s0 - pz * rad;
-        const x1 = cx + ux * s1 - px * rad;
-        const z1 = cz + uz * s1 - pz * rad;
-        const x2 = cx + ux * s1 + px * rad;
-        const z2 = cz + uz * s1 + pz * rad;
-        const x3 = cx + ux * s0 + px * rad;
-        const z3 = cz + uz * s0 + pz * rad;
+          const x0 = cx + ux * s0 + px * w0;
+          const z0 = cz + uz * s0 + pz * w0;
+          const x1 = cx + ux * s1 + px * w0;
+          const z1 = cz + uz * s1 + pz * w0;
+          const x2 = cx + ux * s1 + px * w1;
+          const z2 = cz + uz * s1 + pz * w1;
+          const x3 = cx + ux * s0 + px * w1;
+          const z3 = cz + uz * s0 + pz * w1;
 
-        const o = idx * 60;
-        d[o] = x0; d[o + 1] = y; d[o + 2] = z0; d[o + 3] = l0; d[o + 4] = -1; d[o + 5] = r; d[o + 6] = g; d[o + 7] = b; d[o + 8] = alpha; d[o + 9] = kind;
-        d[o + 10] = x1; d[o + 11] = y; d[o + 12] = z1; d[o + 13] = l1; d[o + 14] = -1; d[o + 15] = r; d[o + 16] = g; d[o + 17] = b; d[o + 18] = alpha; d[o + 19] = kind;
-        d[o + 20] = x2; d[o + 21] = y; d[o + 22] = z2; d[o + 23] = l1; d[o + 24] = 1; d[o + 25] = r; d[o + 26] = g; d[o + 27] = b; d[o + 28] = alpha; d[o + 29] = kind;
-        d[o + 30] = x0; d[o + 31] = y; d[o + 32] = z0; d[o + 33] = l0; d[o + 34] = -1; d[o + 35] = r; d[o + 36] = g; d[o + 37] = b; d[o + 38] = alpha; d[o + 39] = kind;
-        d[o + 40] = x2; d[o + 41] = y; d[o + 42] = z2; d[o + 43] = l1; d[o + 44] = 1; d[o + 45] = r; d[o + 46] = g; d[o + 47] = b; d[o + 48] = alpha; d[o + 49] = kind;
-        d[o + 50] = x3; d[o + 51] = y; d[o + 52] = z3; d[o + 53] = l0; d[o + 54] = 1; d[o + 55] = r; d[o + 56] = g; d[o + 57] = b; d[o + 58] = alpha; d[o + 59] = kind;
-        idx++;
+          const o = idx * 60;
+          d[o] = x0; d[o + 1] = y; d[o + 2] = z0; d[o + 3] = l0; d[o + 4] = v0; d[o + 5] = r; d[o + 6] = g; d[o + 7] = b; d[o + 8] = alpha; d[o + 9] = kind;
+          d[o + 10] = x1; d[o + 11] = y; d[o + 12] = z1; d[o + 13] = l1; d[o + 14] = v0; d[o + 15] = r; d[o + 16] = g; d[o + 17] = b; d[o + 18] = alpha; d[o + 19] = kind;
+          d[o + 20] = x2; d[o + 21] = y; d[o + 22] = z2; d[o + 23] = l1; d[o + 24] = v1; d[o + 25] = r; d[o + 26] = g; d[o + 27] = b; d[o + 28] = alpha; d[o + 29] = kind;
+          d[o + 30] = x0; d[o + 31] = y; d[o + 32] = z0; d[o + 33] = l0; d[o + 34] = v0; d[o + 35] = r; d[o + 36] = g; d[o + 37] = b; d[o + 38] = alpha; d[o + 39] = kind;
+          d[o + 40] = x2; d[o + 41] = y; d[o + 42] = z2; d[o + 43] = l1; d[o + 44] = v1; d[o + 45] = r; d[o + 46] = g; d[o + 47] = b; d[o + 48] = alpha; d[o + 49] = kind;
+          d[o + 50] = x3; d[o + 51] = y; d[o + 52] = z3; d[o + 53] = l0; d[o + 54] = v1; d[o + 55] = r; d[o + 56] = g; d[o + 57] = b; d[o + 58] = alpha; d[o + 59] = kind;
+          idx++;
+        }
       }
       return idx;
     }
@@ -4785,7 +5222,7 @@
         this.groundData.subarray(startQuad * 6 * this.groundStride, (startQuad + quadCount) * 6 * this.groundStride)
       );
       gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(-2.0, -4.0);
+      gl.polygonOffset(-3.0, -6.0);
       gl.drawArrays(gl.TRIANGLES, startQuad * 6, quadCount * 6);
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
@@ -5220,7 +5657,7 @@
       gl.depthMask(false);
 
       const mobList = sim.mobs || [];
-      this._ensureGroundCap(sim.hotspots.length * 6 + n * 4 + (showBonds ? n * 12 : 0) + 512 + sim.fx.length * 30 + mobList.length * 4);
+      this._ensureGroundCap(sim.hotspots.length * 6 + n * 4 + (showBonds ? n * 6 : 0) + 512 + sim.fx.length * 30 + mobList.length * 4);
       let qCount = 0;
 
       for (let i = 0; i < sim.hotspots.length; i++) {
@@ -5837,6 +6274,31 @@
       const simAdvanced = this._prevSimYear !== undefined && Math.abs(sim.year - this._prevSimYear) > 1e-7;
       this._prevSimYear = sim.year;
 
+      // Social animation targets: speakers gesture & face listeners; listeners face speakers & nod
+      const talkMap = this._talkMap || (this._talkMap = new Map());
+      const hearMap = this._hearMap || (this._hearMap = new Map());
+      talkMap.clear();
+      hearMap.clear();
+      if (this._visibleChatIds && this._visibleChatIds.size > 0) {
+        const regTalk = (b) => {
+          if (!b || !this._visibleChatIds.has(b.personId)) return;
+          const speaking = Boolean(this.speakingChatKey && `${b.personId}:${b.text}` === this.speakingChatKey);
+          const strength = speaking ? 1.0 : 0.55;
+          const prev = talkMap.get(b.personId);
+          if (!prev || strength > prev.strength) {
+            talkMap.set(b.personId, { listenerId: b.listenerId || null, strength });
+          }
+          if (b.listenerId) hearMap.set(b.listenerId, b.personId);
+        };
+        const evChats = sim.chatBalloons || [];
+        for (let ci = 0; ci < evChats.length; ci++) regTalk(evChats[ci]);
+        const ambChats = this._ambientChats || [];
+        for (let ci = 0; ci < ambChats.length; ci++) regTalk(ambChats[ci]);
+      }
+
+      const hasTalk = talkMap.size > 0;
+      const hasHear = hearMap.size > 0;
+
       for (let i = 0; i < n; i++) {
         const p = people[i];
         const bt = birthMap.get(p.id);
@@ -5890,6 +6352,78 @@
         buf[o + 11] = pulse;
         buf[o + 12] = isFighting ? fightPhase : p._walkPhase;
         buf[o + 13] = isFighting ? -clamp(p._fightTimer / 0.35, 0.18, 1.0) : p._walkAmp;
+
+        // Per-person look (body variety, age morphology, appearance seed)
+        const lookSeed = (p._lookSeed !== undefined && p._lookSeed >= 0) ? p._lookSeed : (p._lookSeed = lookSeedFor(p.id));
+        const lookAge = p.age || 0;
+        buf[o + 14] = lookSeed;
+        buf[o + 15] = clamp((lookAge - 58) / 24, 0, 1);
+        buf[o + 16] = clamp((15 - lookAge) / 13, 0, 1);
+        buf[o + 17] = isFemale ? 2 : 1;
+
+        // Social pose: head-turn toward conversation partner / companion, gestures, hand-holding, embraces
+        let headTarget = 0;
+        let talkAmt = 0;
+        let attentive = 0;
+        let armMode = 0;
+        if (!isFighting) {
+          let focus = null;
+          if (hasTalk) {
+            const tk = talkMap.get(p.id);
+            if (tk) {
+              talkAmt = tk.strength;
+              focus = tk.listenerId ? sim.getPerson(tk.listenerId) : null;
+            }
+          }
+          if (!focus && talkAmt === 0 && hasHear) {
+            const sid = hearMap.get(p.id);
+            if (sid) {
+              attentive = 1;
+              focus = sim.getPerson(sid);
+            }
+          }
+          let mate = null;
+          let embrace = false;
+          if (p._birthHuddle && p._birthHuddle.father && p._birthHuddle.father.alive) {
+            mate = p._birthHuddle.father;
+            embrace = true;
+          } else if (p._birthHuddlePartner && p._birthHuddlePartner.alive) {
+            mate = p._birthHuddlePartner;
+            embrace = true;
+          } else if (p.partner && p.partner.alive && lookAge >= 16 && !(p._fleeTimer > 0)) {
+            mate = p.partner;
+          }
+          if (mate) {
+            const mdx = mate.x - p.x;
+            const mdz = mate.z - p.z;
+            const md2 = mdx * mdx + mdz * mdz;
+            if (md2 < 676) {
+              if (embrace) {
+                armMode = 2;
+              } else if (md2 < 400) {
+                const fa = p.facing || 0;
+                const localX = mdx * Math.cos(fa) - mdz * Math.sin(fa);
+                armMode = localX >= 0 ? 1 : -1;
+              }
+              if (!focus) focus = mate;
+            }
+          }
+          if (focus && focus.alive) {
+            const fdx = focus.x - p.x;
+            const fdz = focus.z - p.z;
+            if (fdx * fdx + fdz * fdz < 110 * 110) {
+              let dYaw = Math.atan2(fdx, fdz) - (p.facing || 0);
+              while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+              while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+              headTarget = clamp(dYaw, -1.05, 1.05);
+            }
+          }
+        }
+        p._headYaw = lerp(p._headYaw || 0, headTarget, 0.16);
+        buf[o + 18] = p._headYaw;
+        buf[o + 19] = talkAmt;
+        buf[o + 20] = armMode;
+        buf[o + 21] = attentive;
       }
 
       const HALL_SCALE = 46;
@@ -5923,12 +6457,12 @@
         gl.uniform2f(this.shadowLoc.hRange, sim.terrainMinY ?? -20, sim.terrainMaxY ?? 65);
 
         if (idxF > 0) {
-          gl.bindVertexArray(this.figFemaleVao);
-          gl.drawElementsInstanced(gl.TRIANGLES, this.figFemaleIndexCount, gl.UNSIGNED_SHORT, 0, idxF);
+          gl.bindVertexArray(this.figFemaleShadowVao);
+          gl.drawElementsInstanced(gl.TRIANGLES, this.figFemaleShadowIndexCount, gl.UNSIGNED_SHORT, 0, idxF);
         }
         if (idxM > 0) {
-          gl.bindVertexArray(this.figMaleVao);
-          gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleIndexCount, gl.UNSIGNED_SHORT, 0, idxM);
+          gl.bindVertexArray(this.figMaleShadowVao);
+          gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleShadowIndexCount, gl.UNSIGNED_SHORT, 0, idxM);
         }
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.hallInstVbo);
@@ -5968,6 +6502,7 @@
           gl.useProgram(this.figProg);
           gl.uniformMatrix4fv(this.figLoc.vp, false, this.vp);
           gl.uniform3fv(this.figLoc.camPos, this.camPos);
+          gl.uniform1f(this.figLoc.time, nowSec);
 
           if (idxF > 0) {
             gl.bindVertexArray(this.figFemaleVao);
@@ -6065,6 +6600,7 @@
               buf[o + 11] = -bodyAlpha;
               buf[o + 12] = 0;
               buf[o + 13] = 0;
+              this._writeGhostLook(buf, o, f.personId, snap, isFemale);
             }
           }
 
@@ -6093,6 +6629,7 @@
               buf[o + 11] = -soulAlpha;
               buf[o + 12] = 0;
               buf[o + 13] = 0;
+              this._writeGhostLook(buf, o, f.personId, snap, isFemale);
             }
           }
         } else if (f.type === "birth") {
@@ -6125,6 +6662,7 @@
         gl.useProgram(this.figProg);
         gl.uniformMatrix4fv(this.figLoc.vp, false, this.vp);
         gl.uniform3fv(this.figLoc.camPos, this.camPos);
+        gl.uniform1f(this.figLoc.time, nowSec);
 
         if (gIdxH > 0) {
           gl.disable(gl.BLEND);
@@ -7206,6 +7744,9 @@
 
   SocietyRenderer._buildMaleFigurineGeometry = buildMaleFigurineGeometry;
   SocietyRenderer._buildFemaleFigurineGeometry = buildFemaleFigurineGeometry;
+  SocietyRenderer._FIG_VS = FIG_VS;
+  SocietyRenderer._FIG_FS = FIG_FS;
+  SocietyRenderer._lookSeedFor = lookSeedFor;
   SocietyRenderer._buildCityHallGeometry = buildCityHallGeometry;
   SocietyRenderer._buildFaithFinialGeometry = buildFaithFinialGeometry;
   SocietyRenderer._HALL_VS = HALL_VS;
