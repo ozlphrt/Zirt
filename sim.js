@@ -8,8 +8,8 @@
   const CARRY_CAP = 3750;
   const CELL_SIZE = 44;
   const COLL_CELL = 22;
-  const TERRAIN_COLS = 193;
-  const TERRAIN_ROWS = 135;
+  const TERRAIN_COLS = 215;
+  const TERRAIN_ROWS = 151;
   const YEAR_SECONDS = 7.5;
   const TRAIL_LEN = 5;
 
@@ -337,34 +337,117 @@
       };
 
       const octaves = [
-        { scale: 1250, amp: 20, seed: baseSeed + 17 },
-        { scale: 580, amp: 12.5, seed: baseSeed + 53 },
-        { scale: 260, amp: 7.2, seed: baseSeed + 97 },
-        { scale: 125, amp: 4.2, seed: baseSeed + 193 },
-        { scale: 62, amp: 2.3, seed: baseSeed + 311 },
-        { scale: 34, amp: 1.15, seed: baseSeed + 467 }
+        { scale: 1100, amp: 22, seed: baseSeed + 17 },
+        { scale: 520, amp: 15, seed: baseSeed + 53 },
+        { scale: 230, amp: 10.5, seed: baseSeed + 97 },
+        { scale: 110, amp: 8.2, seed: baseSeed + 193 },
+        { scale: 56, amp: 5.8, seed: baseSeed + 311 },
+        { scale: 28, amp: 3.6, seed: baseSeed + 467 }
       ];
 
-      // Seed 26 irregular anisotropic small hills, foothills & valleys/gullies clear of temple plazas
+      // Build connecting hill shoulders/saddles (MST + extra loops) between cities
+      const nSpots = this.hotspots.length;
+      const connectedEdges = new Set();
+      const inTree = new Array(nSpots).fill(false);
+      if (nSpots > 0) inTree[0] = true;
+      for (let step = 1; step < nSpots; step++) {
+        let bestU = -1;
+        let bestV = -1;
+        let bestD = Infinity;
+        for (let u = 0; u < nSpots; u++) {
+          if (!inTree[u]) continue;
+          for (let v = 0; v < nSpots; v++) {
+            if (inTree[v]) continue;
+            const d = Math.hypot(this.hotspots[u].x - this.hotspots[v].x, this.hotspots[u].z - this.hotspots[v].z);
+            if (d < bestD) { bestD = d; bestU = u; bestV = v; }
+          }
+        }
+        if (bestV >= 0) {
+          inTree[bestV] = true;
+          connectedEdges.add(Math.min(bestU, bestV) + "-" + Math.max(bestU, bestV));
+        }
+      }
+      const extraPairs = [];
+      for (let u = 0; u < nSpots; u++) {
+        for (let v = u + 1; v < nSpots; v++) {
+          const key = u + "-" + v;
+          if (!connectedEdges.has(key)) {
+            extraPairs.push({
+              key,
+              d: Math.hypot(this.hotspots[u].x - this.hotspots[v].x, this.hotspots[u].z - this.hotspots[v].z)
+            });
+          }
+        }
+      }
+      extraPairs.sort((a, b) => a.d - b.d);
+      for (let e = 0; e < Math.min(3, extraPairs.length); e++) {
+        connectedEdges.add(extraPairs[e].key);
+      }
+      const shoulders = [];
+      connectedEdges.forEach((key) => {
+        const parts = key.split("-");
+        const A = this.hotspots[Number(parts[0])];
+        const B = this.hotspots[Number(parts[1])];
+        const dxS = B.x - A.x;
+        const dzS = B.z - A.z;
+        const len = Math.hypot(dxS, dzS) || 1;
+        const tx = dxS / len;
+        const tz = dzS / len;
+        const width = randRange(95, 165);
+        const bend = randRange(-0.22, 0.22) * len;
+        const pad = Math.abs(bend) + width * 2.8;
+        shoulders.push({
+          ax: A.x,
+          az: A.z,
+          tx,
+          tz,
+          nx: -tz,
+          nz: tx,
+          len,
+          bend,
+          width,
+          saddleH: randRange(24, 38),
+          seed: baseSeed + 1009 + shoulders.length * 61,
+          minX: Math.min(A.x, B.x) - pad,
+          maxX: Math.max(A.x, B.x) + pad,
+          minZ: Math.min(A.z, B.z) - pad,
+          maxZ: Math.max(A.z, B.z) + pad
+        });
+      });
+
+      // Seed 68 multi-tier irregular landforms (14 valleys/ravines, 18 foothills, 36 micro-hills/hollows)
       const features = [];
       let fAttempts = 0;
-      while (features.length < 26 && fAttempts < 260) {
+      while (features.length < 68 && fAttempts < 420) {
         fAttempts++;
-        const fx = randRange(180, W - 180);
-        const fz = randRange(160, D - 160);
+        const fx = randRange(90, W - 90);
+        const fz = randRange(90, D - 90);
         let clear = true;
         for (let h = 0; h < this.hotspots.length; h++) {
           const s = this.hotspots[h];
-          if (Math.hypot(fx - s.x, fz - s.z) < 155) {
+          if (Math.hypot(fx - s.x, fz - s.z) < 120) {
             clear = false;
             break;
           }
         }
         if (!clear) continue;
-        const isValley = features.length < 11;
+        const idxF = features.length;
         const rot = randRange(0, Math.PI);
-        const sigmaX = randRange(85, 235);
-        const sigmaZ = sigmaX * randRange(0.42, 0.85);
+        let sigmaX, sigmaZ, amp;
+        if (idxF < 14) {
+          sigmaX = randRange(110, 210);
+          sigmaZ = sigmaX * randRange(0.35, 0.70);
+          amp = -randRange(16, 32);
+        } else if (idxF < 32) {
+          sigmaX = randRange(85, 175);
+          sigmaZ = sigmaX * randRange(0.45, 0.80);
+          amp = randRange(14, 30);
+        } else {
+          sigmaX = randRange(34, 78);
+          sigmaZ = sigmaX * randRange(0.45, 0.90);
+          amp = (idxF % 2 === 0 ? 1 : -1) * randRange(9, 18);
+        }
+        const lobeAmp = randRange(0.14, 0.30);
         features.push({
           x: fx,
           z: fz,
@@ -373,15 +456,16 @@
           sigmaX,
           sigmaZ,
           lobeFreq: Math.random() < 0.5 ? 2 : 3,
-          lobeAmp: randRange(0.14, 0.30),
+          lobeAmp,
           lobePhase: randRange(0, Math.PI * 2),
-          amp: isValley ? -randRange(10, 24) : randRange(8, 22)
+          maxR: sigmaX * (1 + lobeAmp) * 2.8,
+          amp
         });
       }
 
       const hillShapes = [];
       for (let i = 0; i < this.hotspots.length; i++) {
-        this.hotspots[i].hillHeight = randRange(50, 66);
+        this.hotspots[i].hillHeight = randRange(58, 76);
         const rot = randRange(0, Math.PI);
         hillShapes.push({
           ca: Math.cos(rot),
@@ -406,8 +490,8 @@
           const x = (cx / (cols - 1)) * W;
           const edgeX = Math.min(x, W - x);
 
-          const warpX = x + (valueNoise(x, z, 460, baseSeed + 701) - 0.5) * 250;
-          const warpZ = z + (valueNoise(x, z, 460, baseSeed + 733) - 0.5) * 250;
+          const warpX = x + (valueNoise(x, z, 440, baseSeed + 701) - 0.5) * 260;
+          const warpZ = z + (valueNoise(x, z, 440, baseSeed + 733) - 0.5) * 260;
 
           let h = 0;
           for (let o = 0; o < octaves.length; o++) {
@@ -417,14 +501,17 @@
             h += (valueNoise(sx, sz, oct.scale, oct.seed) - 0.5) * 2 * oct.amp;
           }
 
-          const r1 = 1 - Math.abs(valueNoise(warpX, warpZ, 420, baseSeed + 607) * 2 - 1);
-          const r2 = 1 - Math.abs(valueNoise(warpX * 1.1, warpZ * 1.1, 175, baseSeed + 641) * 2 - 1);
-          h += (r1 * r1 - 0.35) * 8.5 + (r2 * r2 - 0.35) * 3.4;
+          const r1 = 1 - Math.abs(valueNoise(warpX, warpZ, 380, baseSeed + 607) * 2 - 1);
+          const r2 = 1 - Math.abs(valueNoise(warpX * 1.1, warpZ * 1.1, 155, baseSeed + 641) * 2 - 1);
+          const r3 = 1 - Math.abs(valueNoise(x, z, 72, baseSeed + 677) * 2 - 1);
+          h += (r1 * r1 - 0.35) * 14.0 + (r2 * r2 - 0.35) * 7.5 + (r3 * r3 - 0.35) * 5.4;
 
           for (let f = 0; f < features.length; f++) {
             const feat = features[f];
             const dxF = x - feat.x;
+            if (Math.abs(dxF) > feat.maxR) continue;
             const dzF = z - feat.z;
+            if (Math.abs(dzF) > feat.maxR) continue;
             const rxF = dxF * feat.ca + dzF * feat.sa;
             const rzF = -dxF * feat.sa + dzF * feat.ca;
             const angF = Math.atan2(rzF, rxF);
@@ -432,20 +519,31 @@
             const sxW = feat.sigmaX * warpF;
             const szW = feat.sigmaZ * warpF;
             const q = (rxF * rxF) / (2 * sxW * sxW) + (rzF * rzF) / (2 * szW * szW);
-            if (q < 9.0) {
+            if (q < 8.5) {
               h += feat.amp * Math.exp(-q);
             }
           }
 
-          let minCityD = Infinity;
-          for (let sIdx = 0; sIdx < this.hotspots.length; sIdx++) {
-            const s = this.hotspots[sIdx];
-            const d = Math.hypot(x - s.x, z - s.z);
-            if (d < minCityD) minCityD = d;
-          }
-          if (minCityD > 340 && minCityD < 900) {
-            const vT = Math.sin(((minCityD - 340) / 560) * Math.PI);
-            h -= 13.5 * vT * vT;
+          // Connecting hill shoulders & meandering saddles
+          for (let sIdx = 0; sIdx < shoulders.length; sIdx++) {
+            const sh = shoulders[sIdx];
+            if (x < sh.minX || x > sh.maxX || z < sh.minZ || z > sh.maxZ) continue;
+            const relX = x - sh.ax;
+            const relZ = z - sh.az;
+            const t = clamp((relX * sh.tx + relZ * sh.tz) / sh.len, 0, 1);
+            const wiggle = (valueNoise(x, z, 280, sh.seed + 7) - 0.5) * 90 * Math.sin(t * Math.PI);
+            const curveOff = 4 * t * (1 - t) * sh.bend + wiggle;
+            const sx = sh.ax + sh.tx * (t * sh.len) + sh.nx * curveOff;
+            const sz = sh.az + sh.tz * (t * sh.len) + sh.nz * curveOff;
+            const dRidge = Math.hypot(x - sx, z - sz);
+            const wDir = sh.width * (0.72 + 0.56 * valueNoise(x, z, 210, sh.seed));
+            if (dRidge < wDir * 2.6) {
+              const ridgeW = Math.exp(-(dRidge * dRidge) / (2 * wDir * wDir));
+              const endTaper = Math.pow(Math.max(0, Math.sin(t * Math.PI)), 0.55);
+              const targetH = sh.saddleH + (valueNoise(x, z, 115, sh.seed + 19) - 0.5) * 14;
+              const lifted = lerp(h, targetH, ridgeW * endTaper * 0.88);
+              if (lifted > h) h = lifted;
+            }
           }
 
           const edgeDist = Math.min(edgeX, edgeZ);
@@ -454,7 +552,7 @@
             h *= 0.30 + 0.70 * eb;
           }
 
-          if (h > 34) h = 34;
+          if (h > 46) h = 46;
 
           for (let sIdx = 0; sIdx < this.hotspots.length; sIdx++) {
             const s = this.hotspots[sIdx];
@@ -476,9 +574,10 @@
               if (r < rHillDir) {
                 const u = (r - rFlat) / (rHillDir - rFlat);
                 const w = quintic(1 - u);
-                const slopeRough = ((valueNoise(x, z, 82, baseSeed + 907) - 0.5) * 5.6 + (valueNoise(x, z, 38, baseSeed + 971) - 0.5) * 2.6) * Math.sin(u * Math.PI);
-                const hillCap = s.hillHeight - (u > 0.08 ? 0.4 : 0.0);
-                h = Math.min(hillCap, lerp(h, s.hillHeight, w) + slopeRough);
+                const bench = Math.sin(u * Math.PI * 2.4 + sh.p2) * 3.4 * Math.sin(u * Math.PI);
+                const slopeRough = ((valueNoise(x, z, 72, baseSeed + 907) - 0.5) * 9.5 + (valueNoise(x, z, 32, baseSeed + 971) - 0.5) * 4.8) * Math.sin(u * Math.PI);
+                const hillCap = s.hillHeight - (u > 0.08 ? 0.5 : 0.0);
+                h = Math.min(hillCap, lerp(h, s.hillHeight, w) + bench + slopeRough);
               }
             }
           }
@@ -2531,7 +2630,7 @@
                 const other = people[j];
                 const isHuddlePair = (p._birthHuddle && p._birthHuddle.father === other) || (other._birthHuddle && other._birthHuddle.father === p);
                 const isFightPair = p._fightTimer > 0 && other._fightTimer > 0 && (p._fightTargetId === other.id || other._fightTargetId === p.id);
-                const minDist = (pr + other.r) * (isHuddlePair ? 0.58 : isFightPair ? 1.38 : 1.14);
+                const minDist = (pr + other.r) * (isHuddlePair ? 0.58 : isFightPair ? 0.88 : 1.14);
                 const dx = other.x - p.x;
                 const dz = other.z - p.z;
                 const d2 = dx * dx + dz * dz;
@@ -3799,10 +3898,10 @@
                 this._emitFx("fight", (p.x + foe.x) * 0.5, 0, (p.z + foe.z) * 0.5, "#fb923c", 26, p.id, { vx: dx, vz: dz });
               }
               const strikePulse = Math.sin(p._fightPhase);
-              const idealDist = (p.r + foe.r) * 1.62 - strikePulse * 2.0;
+              const idealDist = (p.r + foe.r) * 1.04 - strikePulse * 1.8;
               ax *= 0.08;
               az *= 0.08;
-              const radialForce = clamp((d - idealDist) * 16.0, -140, 140);
+              const radialForce = clamp((d - idealDist) * 20.0, -160, 160);
               const circleSpeed = 18.0 * (p._fightCircleDir || 1);
               ax += ux * radialForce + (-uz) * circleSpeed;
               az += uz * radialForce + ux * circleSpeed;

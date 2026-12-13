@@ -346,7 +346,10 @@
     }
 
     float microHeight(vec2 xz) {
-      return terrainNoise(xz * 0.055) * 0.65 + terrainNoise(xz * 0.145 + vec2(17.3, 9.1)) * 0.35;
+      float n1 = terrainNoise(xz * 0.032);
+      float n2 = terrainNoise(xz * 0.088 + vec2(17.3, 9.1));
+      float r3 = 1.0 - abs(terrainNoise(xz * 0.210 + vec2(41.7, 23.4)) * 2.0 - 1.0);
+      return n1 * 0.48 + n2 * 0.32 + r3 * r3 * 0.20;
     }
 
     void main() {
@@ -373,17 +376,20 @@
           float sd = length(v_pos.xz - u_spots[i].xy);
           plazaFlat = min(plazaFlat, smoothstep(66.0, 86.0, sd));
         }
+        vec3 rakingSun = normalize(vec3(0.68, 0.46, 0.52));
+        vec3 backFill = normalize(vec3(-0.62, 0.38, -0.56));
         float mh = microHeight(v_pos.xz);
-        float mhDx = microHeight(v_pos.xz + vec2(3.5, 0.0)) - mh;
-        float mhDz = microHeight(v_pos.xz + vec2(0.0, 3.5)) - mh;
-        float bumpStrength = smoothstep(2200.0, 260.0, camDist) * plazaFlat * 0.34;
+        float mhDx = microHeight(v_pos.xz + vec2(2.4, 0.0)) - mh;
+        float mhDz = microHeight(v_pos.xz + vec2(0.0, 2.4)) - mh;
+        float bumpStrength = smoothstep(2600.0, 180.0, camDist) * plazaFlat * 2.8;
         vec3 nSurf = normalize(n + vec3(-mhDx * bumpStrength, 0.0, -mhDz * bumpStrength));
-        float diffSurf = max(dot(nSurf, lightDir), 0.0);
-        vec3 lightSurf = vec3(0.52, 0.56, 0.66) + vec3(1.06, 0.88, 0.68) * (0.64 * diffSurf);
+        float diffSurf = max(dot(nSurf, rakingSun), 0.0);
+        float diffBack = max(dot(nSurf, backFill), 0.0);
+        vec3 lightSurf = vec3(0.28, 0.32, 0.42) + vec3(1.18, 0.94, 0.72) * (1.02 * diffSurf) + vec3(0.22, 0.32, 0.48) * (0.34 * diffBack);
 
         vec2 center = u_dims * 0.5;
         float radial = length((v_pos.xz - center) / center);
-        float hNorm = clamp((v_pos.y + 24.0) / 86.0, 0.0, 1.0);
+        float hNorm = clamp((v_pos.y + 52.0) / 128.0, 0.0, 1.0);
         vec3 valleySlate = vec3(0.036, 0.052, 0.098);
         vec3 midSlate = vec3(0.062, 0.088, 0.148);
         vec3 hillSlate = vec3(0.096, 0.132, 0.204);
@@ -391,7 +397,10 @@
           ? mix(valleySlate, midSlate, hNorm * 2.0)
           : mix(midSlate, hillSlate, (hNorm - 0.5) * 2.0);
         vec3 baseSlate = mix(elevCol, vec3(0.030, 0.044, 0.086), clamp(radial * 0.55, 0.0, 0.45));
-        baseSlate *= (0.93 + 0.14 * mh * plazaFlat);
+        float slope = clamp(1.0 - nSurf.y, 0.0, 1.0);
+        baseSlate = mix(baseSlate, vec3(0.145, 0.175, 0.245), smoothstep(0.05, 0.30, slope) * 0.78);
+        baseSlate = mix(baseSlate, vec3(0.020, 0.030, 0.062), smoothstep(0.32, 0.0, hNorm) * 0.55);
+        baseSlate *= (0.85 + 0.30 * mh * plazaFlat);
 
         float gMicro = gridLine(v_pos.xz, 5.0) * insideMask;
         float gMid = gridLine(v_pos.xz, 20.0) * mix(0.22 * exp(-outDist / 180.0), 1.0, insideMask);
@@ -2509,8 +2518,8 @@
     const hasSim = simOrW && typeof simOrW === "object";
     const W = hasSim ? simOrW.worldW : simOrW;
     const D = hasSim ? simOrW.worldD : maybeD;
-    const cols = hasSim && simOrW.terrainCols ? simOrW.terrainCols : 193;
-    const rows = hasSim && simOrW.terrainRows ? simOrW.terrainRows : 135;
+    const cols = hasSim && simOrW.terrainCols ? simOrW.terrainCols : 215;
+    const rows = hasSim && simOrW.terrainRows ? simOrW.terrainRows : 151;
     const grid = hasSim && simOrW.terrainGrid ? simOrW.terrainGrid : null;
     const H = -68;
     const dx = W / (cols - 1);
@@ -2579,11 +2588,11 @@
       const edgeH = sampleGridH(wx, wz);
       if (outDist <= 0) return edgeH;
       const rolling =
-        Math.sin(wx * 0.0028 + wz * 0.0014) * 14 +
-        Math.cos(wz * 0.0034 - wx * 0.0019) * 12 +
-        Math.sin((wx + wz) * 0.0062) * 5 +
-        Math.sin(wx * 0.0085 - wz * 0.0052) * 5.5 +
-        Math.cos((wx - wz) * 0.0047) * 4.5 -
+        Math.sin(wx * 0.0028 + wz * 0.0014) * 20 +
+        Math.cos(wz * 0.0034 - wx * 0.0019) * 17 +
+        Math.sin((wx + wz) * 0.0062) * 9 +
+        Math.sin(wx * 0.0085 - wz * 0.0052) * 8.5 +
+        Math.cos((wx - wz) * 0.0047) * 7 -
         4;
       const tSmooth = Math.min(1, outDist / 480);
       const blend = tSmooth * tSmooth * (3 - 2 * tSmooth);

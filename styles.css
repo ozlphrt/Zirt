@@ -744,6 +744,36 @@ body {
   color: rgba(148, 163, 184, 0.78);
 }
 
+.dice-pill-btn {
+  color: #c4b5fd;
+  border-color: rgba(167, 139, 250, 0.36);
+  background: rgba(139, 92, 246, 0.14);
+}
+
+.dice-pill-btn:hover {
+  color: #ede9fe;
+  border-color: rgba(167, 139, 250, 0.65);
+  background: rgba(139, 92, 246, 0.26);
+}
+
+.dice-pill-btn .dice-icon {
+  transition: transform 0.2s ease;
+}
+
+.dice-pill-btn:active .dice-icon {
+  transform: scale(0.92);
+}
+
+@keyframes dice-spin {
+  0% { transform: rotate(0deg) scale(1); }
+  45% { transform: rotate(195deg) scale(1.14); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+.dice-pill-btn.rolling .dice-icon {
+  animation: dice-spin 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* Top-Left Ethos Brand Badge */
 .brand-badge {
   position: fixed;

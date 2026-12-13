@@ -52,6 +52,7 @@
   const shockDropdown = document.getElementById("shock-dropdown");
   const shockPillBtn = document.getElementById("shock-pill-btn");
   const shockPillLabel = document.getElementById("shock-pill-label");
+  const btnRandomize = document.getElementById("btn-randomize");
   const shockMenu = document.getElementById("shock-menu");
   const btnBoom = document.getElementById("shock-boom");
   const btnFamine = document.getElementById("shock-famine");
@@ -837,6 +838,64 @@
   btnBoom.addEventListener("click", () => triggerWorldShock("boom"));
   btnFamine.addEventListener("click", () => triggerWorldShock("famine"));
   btnPlague.addEventListener("click", () => triggerWorldShock("plague"));
+
+  function randomizeRulesAndShock() {
+    setShockMenuOpen(false);
+    setDramaMenuOpen(false);
+    if (btnRandomize) {
+      btnRandomize.classList.remove("rolling");
+      void btnRandomize.offsetWidth;
+      btnRandomize.classList.add("rolling");
+      clearTimeout(btnRandomize._rollTid);
+      btnRandomize._rollTid = setTimeout(() => {
+        btnRandomize.classList.remove("rolling");
+      }, 460);
+    }
+
+    const presetKeys = Object.keys(SCENARIO_META).filter((k) => k !== "pluralism" && k !== "custom");
+    const presetPool = presetKeys.filter((k) => k !== sim.activePreset);
+    const pickPool = presetPool.length ? presetPool : presetKeys;
+    const presetId = pickPool[(Math.random() * pickPool.length) | 0];
+    sim.applySocialPreset(presetId);
+    const scMeta = SCENARIO_META[presetId];
+    if (scMeta && scMeta.cat) setDramaTab(scMeta.cat);
+
+    const clampDial = (v) => Math.max(0.12, Math.min(0.96, v));
+    const curCli = sim.socialClimate || { tribalism: 0.5, wealthGap: 0.5, volatility: 0.5 };
+    sim.setSocialClimate({
+      tribalism: clampDial(curCli.tribalism + (Math.random() * 0.32 - 0.16)),
+      wealthGap: clampDial(curCli.wealthGap + (Math.random() * 0.32 - 0.16)),
+      volatility: clampDial(curCli.volatility + (Math.random() * 0.32 - 0.16))
+    });
+
+    const groupKeys = Object.keys(GROUP_CATALOG).filter((k) => k !== "others");
+    const ruleActions = ["segregate", "rival", "proselytize", "favor", "tax", "rally"];
+    const bonusCount = Math.random() < 0.5 ? 1 : 2;
+    for (let r = 0; r < bonusCount; r++) {
+      const gA = groupKeys[(Math.random() * groupKeys.length) | 0];
+      const act = ruleActions[(Math.random() * ruleActions.length) | 0];
+      let gB = null;
+      if (act === "segregate" || act === "rival" || act === "tax") {
+        const bPool = groupKeys.filter((k) => k !== gA);
+        gB = bPool[(Math.random() * bPool.length) | 0];
+      }
+      sim.addGroupRule(gA, act, gB);
+    }
+    sim.activePreset = presetId;
+
+    const shockTypes = ["boom", "famine", "plague"];
+    const curShock = sim.shock ? sim.shock.type : null;
+    const shockPool = shockTypes.filter((t) => t !== curShock);
+    const chosenShock = (shockPool.length ? shockPool : shockTypes)[(Math.random() * (shockPool.length || shockTypes.length)) | 0];
+    triggerWorldShock(chosenShock);
+
+    renderRulesUI();
+    updateSidebar(true);
+  }
+
+  if (btnRandomize) {
+    btnRandomize.addEventListener("click", randomizeRulesAndShock);
+  }
 
   const bottomDockEl = document.querySelector(".bottom-dock");
 
