@@ -1826,10 +1826,12 @@
               ax += (dx / d) * 30;
               az += (dz / d) * 30;
             }
-            if (d2 < 2500 && partner.health > 0.55 && (p.health < 0.75 || p.infected > 0)) {
+            if (d2 < 2500 && partner.health > 0.55 && (p.health < 0.62 || p.infected > 0)) {
               hasCaregiver = true;
-              if ((partner._careChatCd || 0) <= 0) {
-                partner._careChatCd = 18;
+              const needsCareChat = p.infected > 0 || p.health < 0.48;
+              const careChatRate = p.infected > 0 ? 0.22 : 0.018;
+              if (needsCareChat && (partner._careChatCd || 0) <= 0 && Math.random() < careChatRate * dt) {
+                partner._careChatCd = 95 + Math.random() * 45;
                 this._emitChat("caregiving", partner, this._eventChatLine("caregiving", { target: p.name.split(" ")[0] }), "#67e8f9", "♥", 3, 11.0, p.id);
               }
             }

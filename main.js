@@ -841,21 +841,88 @@
   let activeDemoSpeechTimer = null;
   let activeDemoSpeechEndedAt = 0;
   let activeDemoSpeechMinEndAt = 0;
+  let activeDemoAudioSource = null;
+  let activeDemoSpeechGen = 0;
+  let fallbackDemoAudioCtx = null;
+
+  const MALE_VOICE_RE = /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark|gordon|aaron|rishi|malcolm|lee|evan|nathan|jamie/i;
+  const FEMALE_VOICE_RE = /female|sonia|libby|aria|jenny|ava|emma|michelle|maisie|samantha|serena|martha|karen|moira|tessa|natasha|clara|neerja|molly|emily|nicky|fiona|allison|zoe|siri|stephanie|kate|google us english/i;
+  const LEGACY_OR_NOVELTY_VOICE_RE = /microsoft (david|zira|mark|hazel|george|susan)\b|eloquence|espeak|\b(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|fred|ralph|kathy|junior|agnes|bruce|princess|vicki|victoria|albert|whisper|zarvox|trinoids|boing|bad news|good news|bells|bubbles|cellos|deranged|hysterical|pipe organ|bahh|wobble|superstar|jester)\b/i;
+
+  function isMobileSpeechDevice(nav = (typeof navigator !== "undefined" ? navigator : null)) {
+    if (!nav) return false;
+    const ua = String(nav.userAgent || "");
+    const plat = String(nav.platform || "");
+    return /(iPhone|iPad|iPod|Android|Mobile|Silk)/i.test(ua) || (Number(nav.maxTouchPoints || 0) > 1 && /Mac/i.test(plat));
+  }
+
+  function isCompactOrLocalVoice(voice) {
+    if (!voice) return true;
+    const id = `${voice.name || ""} ${voice.voiceURI || ""}`;
+    if (/online.*natural|natural.*online|neural|premium|enhanced|siri|-network\b|google (uk|us) english/i.test(id)) {
+      return false;
+    }
+    return voice.localService !== false;
+  }
+
+  const DEMO_AUDIO_CLIPS = {
+    demo_01_welcome: "audio/demo/demo_01_welcome.mp3",
+    demo_02_lens_politics: "audio/demo/demo_02_lens_politics.mp3",
+    demo_03_lens_religion: "audio/demo/demo_03_lens_religion.mp3",
+    demo_04_lens_wealth: "audio/demo/demo_04_lens_wealth.mp3",
+    demo_05_lens_age: "audio/demo/demo_05_lens_age.mp3",
+    demo_06_lens_health: "audio/demo/demo_06_lens_health.mp3",
+    demo_07_ret_politics: "audio/demo/demo_07_ret_politics.mp3",
+    demo_08_ret_religion: "audio/demo/demo_08_ret_religion.mp3",
+    demo_09_ret_wealth: "audio/demo/demo_09_ret_wealth.mp3",
+    demo_10_ret_age: "audio/demo/demo_10_ret_age.mp3",
+    demo_11_ret_health: "audio/demo/demo_11_ret_health.mp3",
+    demo_12_stats_open: "audio/demo/demo_12_stats_open.mp3",
+    demo_13_matrix_intro: "audio/demo/demo_13_matrix_intro.mp3",
+    demo_14_matrix_row: "audio/demo/demo_14_matrix_row.mp3",
+    demo_15_matrix_col: "audio/demo/demo_15_matrix_col.mp3",
+    demo_16_matrix_clear: "audio/demo/demo_16_matrix_clear.mp3",
+    demo_17_chats: "audio/demo/demo_17_chats.mp3",
+    demo_18_rules_intro: "audio/demo/demo_18_rules_intro.mp3",
+    demo_19_rules_dials: "audio/demo/demo_19_rules_dials.mp3",
+    demo_20_rules_custom: "audio/demo/demo_20_rules_custom.mp3",
+    demo_21_drama_intro: "audio/demo/demo_21_drama_intro.mp3",
+    demo_22_drama_gilded: "audio/demo/demo_22_drama_gilded.mp3",
+    demo_23_drama_revival: "audio/demo/demo_23_drama_revival.mp3",
+    demo_24_drama_culture: "audio/demo/demo_24_drama_culture.mp3",
+    demo_25_drama_peace: "audio/demo/demo_25_drama_peace.mp3",
+    demo_26_citizen_follow: "audio/demo/demo_26_citizen_follow.mp3",
+    demo_27_tab_profile: "audio/demo/demo_27_tab_profile.mp3",
+    demo_28_tab_family: "audio/demo/demo_28_tab_family.mp3",
+    demo_29_tab_log: "audio/demo/demo_29_tab_log.mp3",
+    demo_30_director: "audio/demo/demo_30_director.mp3",
+    demo_31_shocks_intro: "audio/demo/demo_31_shocks_intro.mp3",
+    demo_32_plague: "audio/demo/demo_32_plague.mp3",
+    demo_33_outro: "audio/demo/demo_33_outro.mp3"
+  };
+
+  const demoAudioBufferCache = new Map();
+  const demoAudioFetchCache = new Map();
 
   function scoreDemoSpeechVoice(voice) {
     if (!voice || !voice.name) return 0;
     const n = voice.name;
+    const uri = voice.voiceURI || "";
+    if (LEGACY_OR_NOVELTY_VOICE_RE.test(n)) return 1;
     if (/google uk english female/i.test(n)) return 100;
+    if (/\(premium\)/i.test(n)) return 96;
     const isNeural = /online.*natural|natural.*online|neural/i.test(n);
     if (isNeural && /sonia|libby|aria|jenny|ava|emma|michelle|maisie/i.test(n)) return 95;
+    if (/\(enhanced\)/i.test(n)) return 92;
+    if (/\bsiri\b/i.test(n)) return 91;
     if (isNeural) return 90;
+    if (/-network\b/i.test(n) || /-network\b/i.test(uri)) return 88;
     if (/google us english/i.test(n)) return 85;
     if (/google uk english/i.test(n)) return 82;
     if (/google/i.test(n)) return 78;
-    if (/samantha|serena|martha|karen|moira|tessa/i.test(n)) return 72;
+    if (/samantha|serena|martha|karen|moira|tessa|ava|zoe|allison|nicky|fiona|daniel|arthur|oliver|aaron/i.test(n)) return 72;
     if (voice.localService === false) return 65;
-    if (!/microsoft (david|zira|mark|hazel|george|susan)\b/i.test(n)) return 20;
-    return 5;
+    return 20;
   }
 
   function getDemoSpeechVoice() {
@@ -889,10 +956,77 @@
     };
   }
 
+  function ensureDemoAudioCtx() {
+    if (typeof crowdAudio !== "undefined" && crowdAudio) {
+      crowdAudio.ensureStarted();
+      const shared = crowdAudio.getContext ? crowdAudio.getContext() : null;
+      if (shared) return shared;
+    }
+    if (!fallbackDemoAudioCtx && typeof window !== "undefined") {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) {
+        try {
+          fallbackDemoAudioCtx = new Ctx();
+        } catch (_) {}
+      }
+    }
+    if (fallbackDemoAudioCtx && fallbackDemoAudioCtx.state === "suspended") {
+      fallbackDemoAudioCtx.resume().catch(() => {});
+    }
+    return fallbackDemoAudioCtx;
+  }
+
+  function loadDemoAudioBuffer(clipId) {
+    if (!clipId || !DEMO_AUDIO_CLIPS[clipId]) return Promise.resolve(null);
+    if (demoAudioBufferCache.has(clipId)) {
+      return Promise.resolve(demoAudioBufferCache.get(clipId));
+    }
+    if (demoAudioFetchCache.has(clipId)) {
+      return demoAudioFetchCache.get(clipId);
+    }
+    if (typeof fetch !== "function") return Promise.resolve(null);
+    const url = DEMO_AUDIO_CLIPS[clipId];
+    const p = fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arrBuf) => {
+        const ctx = ensureDemoAudioCtx();
+        if (!ctx) return null;
+        return ctx.decodeAudioData(arrBuf.slice(0));
+      })
+      .then((decoded) => {
+        if (decoded) demoAudioBufferCache.set(clipId, decoded);
+        demoAudioFetchCache.delete(clipId);
+        return decoded || null;
+      })
+      .catch(() => {
+        demoAudioFetchCache.delete(clipId);
+        return null;
+      });
+    demoAudioFetchCache.set(clipId, p);
+    return p;
+  }
+
+  function prefetchDemoAudio(clipId) {
+    if (!clipId || !DEMO_AUDIO_CLIPS[clipId]) return;
+    loadDemoAudioBuffer(clipId).catch(() => {});
+  }
+
   function finishActiveDemoSpeech(markEnded = true) {
     if (activeDemoSpeechTimer !== null) {
       clearTimeout(activeDemoSpeechTimer);
       activeDemoSpeechTimer = null;
+    }
+    if (activeDemoAudioSource) {
+      const src = activeDemoAudioSource;
+      activeDemoAudioSource = null;
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch (_) {}
     }
     if (activeDemoUtterance) {
       activeDemoUtterance.onend = null;
@@ -909,6 +1043,7 @@
   }
 
   function stopDemoSpeech() {
+    activeDemoSpeechGen++;
     finishActiveDemoSpeech(false);
     activeDemoSpeechMinEndAt = 0;
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -917,10 +1052,53 @@
     } catch (_) {}
   }
 
-  function speakDemoText(text) {
+  function speakDemoWithWebSpeech(spoken, myGen, reusePromise = false) {
+    if (!spoken || typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      if (reusePromise && myGen === activeDemoSpeechGen) finishActiveDemoSpeech(false);
+      return;
+    }
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+      const voice = getDemoSpeechVoice();
+      const gentle = isMobileSpeechDevice() || isCompactOrLocalVoice(voice);
+      const utter = new SpeechSynthesisUtterance(spoken);
+      utter.lang = (voice && voice.lang) ? voice.lang : "en-GB";
+      utter.rate = gentle ? 0.97 : 0.96;
+      utter.pitch = gentle ? 1.02 : 1.07;
+      utter.volume = 0.98;
+      if (voice) utter.voice = voice;
+      activeDemoUtterance = utter;
+      if (!reusePromise || !activeDemoSpeechPromise) {
+        activeDemoSpeechPromise = new Promise((resolve) => {
+          activeDemoSpeechResolve = resolve;
+        });
+      }
+      utter.onend = () => {
+        if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+      };
+      utter.onerror = () => {
+        if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+      };
+      const minSpeechMs = Math.max(1500, Math.round(spoken.length * 52) + 500);
+      activeDemoSpeechMinEndAt = performance.now() + minSpeechMs;
+      const maxWaitMs = Math.min(14000, Math.max(3000, Math.round(spoken.length * 105) + 2500));
+      if (activeDemoSpeechTimer !== null) clearTimeout(activeDemoSpeechTimer);
+      activeDemoSpeechTimer = setTimeout(() => {
+        if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+      }, maxWaitMs);
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(false);
+    }
+  }
+
+  function speakDemoText(text, clipId = null) {
+    const myGen = ++activeDemoSpeechGen;
     finishActiveDemoSpeech(false);
     activeDemoSpeechMinEndAt = 0;
-    if (!text || typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    if (!text) return;
     const spoken = String(text)
       .replace(/Coalition\s*×\s*Faith/gi, "Coalition by Faith")
       .replace(/Click\s*×/gi, "Click clear")
@@ -929,34 +1107,60 @@
       .replace(/&/g, "and")
       .trim();
     if (!spoken) return;
-    try {
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-        window.speechSynthesis.cancel();
-      }
-      const voice = getDemoSpeechVoice();
-      const utter = new SpeechSynthesisUtterance(spoken);
-      utter.lang = (voice && voice.lang) ? voice.lang : "en-GB";
-      utter.rate = 0.96;
-      utter.pitch = 1.07;
-      utter.volume = 0.98;
-      if (voice) utter.voice = voice;
-      activeDemoUtterance = utter;
+
+    if (clipId && DEMO_AUDIO_CLIPS[clipId]) {
       activeDemoSpeechPromise = new Promise((resolve) => {
         activeDemoSpeechResolve = resolve;
       });
-      utter.onend = () => finishActiveDemoSpeech(true);
-      utter.onerror = () => finishActiveDemoSpeech(true);
-      const minSpeechMs = Math.max(1500, Math.round(spoken.length * 52) + 500);
-      activeDemoSpeechMinEndAt = performance.now() + minSpeechMs;
-      const maxWaitMs = Math.min(14000, Math.max(3000, Math.round(spoken.length * 105) + 2500));
-      activeDemoSpeechTimer = setTimeout(() => finishActiveDemoSpeech(true), maxWaitMs);
-      window.speechSynthesis.speak(utter);
-    } catch (_) {
-      finishActiveDemoSpeech(false);
+      activeDemoSpeechMinEndAt = performance.now() + Math.max(1500, Math.round(spoken.length * 52) + 450);
+      activeDemoSpeechTimer = setTimeout(() => {
+        if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+      }, 15000);
+
+      loadDemoAudioBuffer(clipId).then((buffer) => {
+        if (myGen !== activeDemoSpeechGen || !demoState.running) return;
+        const ctx = buffer ? ensureDemoAudioCtx() : null;
+        if (!buffer || !ctx) {
+          speakDemoWithWebSpeech(spoken, myGen, true);
+          return;
+        }
+        const playBuffer = () => {
+          if (myGen !== activeDemoSpeechGen || !demoState.running) return;
+          try {
+            const src = ctx.createBufferSource();
+            const gain = ctx.createGain();
+            gain.gain.value = 1.0;
+            src.buffer = buffer;
+            src.connect(gain);
+            gain.connect(ctx.destination);
+            activeDemoAudioSource = src;
+            const durMs = Math.max(800, Math.round(buffer.duration * 1000));
+            activeDemoSpeechMinEndAt = performance.now() + durMs;
+            if (activeDemoSpeechTimer !== null) clearTimeout(activeDemoSpeechTimer);
+            activeDemoSpeechTimer = setTimeout(() => {
+              if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+            }, durMs + 1500);
+            src.onended = () => {
+              if (myGen === activeDemoSpeechGen) finishActiveDemoSpeech(true);
+            };
+            src.start(0);
+          } catch (_) {
+            speakDemoWithWebSpeech(spoken, myGen, true);
+          }
+        };
+        if (ctx.state === "suspended") {
+          ctx.resume().then(playBuffer).catch(() => speakDemoWithWebSpeech(spoken, myGen, true));
+        } else {
+          playBuffer();
+        }
+      });
+      return;
     }
+
+    speakDemoWithWebSpeech(spoken, myGen, false);
   }
 
-  function setDemoCaption(text, speak = true) {
+  function setDemoCaption(text, speak = true, clipId = null) {
     if (!demoCaption || !demoCaptionText) return;
     if (!text) {
       demoCaption.classList.add("hidden");
@@ -966,7 +1170,7 @@
     demoCaptionText.textContent = text;
     demoCaption.classList.remove("hidden");
     if (speak && demoState.running) {
-      speakDemoText(text);
+      speakDemoText(text, clipId);
     }
   }
 
@@ -1274,7 +1478,7 @@
       }
     }
 
-    return { ensureStarted, update, sampleNearby: sampleNearbyCrowdAudio };
+    return { ensureStarted, update, sampleNearby: sampleNearbyCrowdAudio, getContext: () => ctx };
   }
 
   const crowdAudio = createCrowdAudioEngine();
@@ -1315,10 +1519,6 @@
     document.addEventListener("visibilitychange", () => syncCrowdAudioState(performance.now()));
   }
 
-  const MALE_VOICE_RE = /\bmale\b|ryan|guy|christopher|eric|andrew|brian|william|liam|connor|thomas|prabhat|mitchell|daniel|alex|oliver|arthur|tom|george|david|mark|gordon|aaron|rishi|malcolm|lee|fred|ralph/i;
-  const FEMALE_VOICE_RE = /female|sonia|libby|aria|jenny|ava|emma|michelle|maisie|samantha|serena|martha|karen|moira|tessa|natasha|clara|neerja|molly|emily|nicky|victoria|fiona|allison|zoe|google us english/i;
-  const LEGACY_OR_NOVELTY_VOICE_RE = /microsoft (david|zira|mark|hazel|george|susan)\b|whisper|zarvox|trinoids|boing|albert|bad news|bells|bubbles|cellos|deranged|good news|hysterical|pipe organ|bahh|wobble|superstar|jester|espeak/i;
-
   function getCitizenVoicePools(customVoices = null) {
     if (!customVoices && cachedCitizenVoicePools) return cachedCitizenVoicePools;
     const empty = { female: [], male: [], all: [] };
@@ -1332,7 +1532,10 @@
       const cleanPool = (naturalPool.length ? naturalPool : rawPool).slice().sort(
         (a, b) => scoreDemoSpeechVoice(b) - scoreDemoSpeechVoice(a)
       );
-      const isTier1 = (v) => /online.*natural|natural.*online|neural/i.test(v.name || "");
+      const isTier1 = (v) => {
+        const id = `${v.name || ""} ${v.voiceURI || ""}`;
+        return /online.*natural|natural.*online|neural|\(premium\)|\(enhanced\)|\bsiri\b|-network\b/i.test(id);
+      };
       const male = [];
       const female = [];
       for (let i = 0; i < cleanPool.length; i++) {
@@ -1434,7 +1637,7 @@
     return { mood, pitchDelta, rateDelta, volMult };
   }
 
-  function pickCitizenVoiceProfile(personId, sex, age, prevVoiceName = "", prevPitch = 1.0, prevRate = 1.0, prosody = null, customPools = null) {
+  function pickCitizenVoiceProfile(personId, sex, age, prevVoiceName = "", prevPitch = 1.0, prevRate = 1.0, prosody = null, customPools = null, forceMobile = null) {
     const pools = customPools || getCitizenVoicePools();
     const id = Math.abs(Math.trunc(personId || 0));
     const h1 = (((id * 2654435761) >>> 0) % 1000) / 1000;
@@ -1451,8 +1654,34 @@
       }
     }
     const isMaleVoice = Boolean(voice && MALE_VOICE_RE.test(voice.name || "") && !/female/i.test(voice.name || ""));
+    const gentleProsody = (typeof forceMobile === "boolean" ? forceMobile : isMobileSpeechDevice()) || isCompactOrLocalVoice(voice);
     let pitch = 1.0;
     let rate = 1.0;
+    if (gentleProsody) {
+      if (age < 15) {
+        pitch = 1.03 + h1 * 0.02;
+        rate = 1.01 + h2 * 0.04;
+      } else if (age >= 64) {
+        pitch = (sex === "M" ? 0.96 : 0.98) + h1 * 0.02;
+        rate = 0.93 + h2 * 0.04;
+      } else if (age < 32) {
+        pitch = (sex === "M" ? 0.98 : 1.01) + h1 * 0.02;
+        rate = 0.98 + h2 * 0.05;
+      } else {
+        pitch = (sex === "M" ? 0.97 : 1.00) + h1 * 0.02;
+        rate = 0.95 + h2 * 0.06;
+      }
+      if (prosody) {
+        pitch += (prosody.pitchDelta || 0) * 0.22;
+        rate += (prosody.rateDelta || 0) * 0.35;
+      }
+      return {
+        voice,
+        pitch: Math.max(0.95, Math.min(1.05, pitch)),
+        rate: Math.max(0.92, Math.min(1.06, rate))
+      };
+    }
+
     if (age < 15) {
       pitch = 1.14 + h1 * 0.14;
       rate = 1.03 + h2 * 0.12;
@@ -1831,6 +2060,9 @@
     }
     if (!demoPillBtn || !demoCursor) return;
 
+    ensureDemoAudioCtx();
+    prefetchDemoAudio("demo_01_welcome");
+    prefetchDemoAudio("demo_02_lens_politics");
     stopCitizenVoice();
     const runId = ++demoState.runId;
     demoState.running = true;
@@ -1847,7 +2079,7 @@
     if (!(await demoWait(220, runId))) return;
 
     // 1. Move to Lens pill and open it
-    setDemoCaption("Welcome! Let's start by exploring the different lenses.");
+    setDemoCaption("Welcome! Let's start by exploring the different lenses.", true, "demo_01_welcome");
     if (!(await moveCursorTo(lensPillBtn, 900, runId))) return;
     if (!(await demoWait(220, runId))) return;
     if (!(await pulseCursorClick(runId))) return;
@@ -1864,6 +2096,13 @@
       age: "You can also spot the generations by age.",
       health: "And check the overall health of the crowd."
     };
+    const lensClipIds = {
+      politics: "demo_02_lens_politics",
+      religion: "demo_03_lens_religion",
+      wealth: "demo_04_lens_wealth",
+      age: "demo_05_lens_age",
+      health: "demo_06_lens_health"
+    };
     const lensReturnCopy = {
       politics: "Let's head back to the political view.",
       religion: "Let's return to the faith view.",
@@ -1871,18 +2110,27 @@
       age: "Let's return to the age view.",
       health: "Let's return to the health view."
     };
+    const lensReturnClipIds = {
+      politics: "demo_07_ret_politics",
+      religion: "demo_08_ret_religion",
+      wealth: "demo_09_ret_wealth",
+      age: "demo_10_ret_age",
+      health: "demo_11_ret_health"
+    };
     const startIdx = Math.max(0, allLenses.indexOf(origLens));
     const cycleOrder = [];
     for (let step = 1; step <= allLenses.length; step++) {
       cycleOrder.push(allLenses[(startIdx + step) % allLenses.length]);
     }
+    prefetchDemoAudio("demo_12_stats_open");
 
     for (let i = 0; i < cycleOrder.length; i++) {
       const lensKey = cycleOrder[i];
       const isLast = i === cycleOrder.length - 1;
       const optBtn = document.querySelector(`#lens-group .lens-option[data-lens="${lensKey}"]`);
       if (optBtn) {
-        setDemoCaption(isLast ? (lensReturnCopy[lensKey] || "Let's head back where we started.") : (lensCopy[lensKey] || `Taking a look at ${lensKey}.`));
+        const clip = isLast ? lensReturnClipIds[lensKey] : lensClipIds[lensKey];
+        setDemoCaption(isLast ? (lensReturnCopy[lensKey] || "Let's head back where we started.") : (lensCopy[lensKey] || `Taking a look at ${lensKey}.`), true, clip || null);
         if (!(await moveCursorTo(optBtn, 680, runId))) return;
         if (!(await demoWait(180, runId))) return;
         if (!(await pulseCursorClick(runId))) return;
@@ -1901,7 +2149,9 @@
     if (!(await demoWait(450, runId))) return;
 
     // 4. Move to top-right HUD pill and open Society panel to show the matrix
-    setDemoCaption("Next, let's open the Society Stats panel.");
+    prefetchDemoAudio("demo_13_matrix_intro");
+    prefetchDemoAudio("demo_14_matrix_row");
+    setDemoCaption("Next, let's open the Society Stats panel.", true, "demo_12_stats_open");
     if (sidebar.classList.contains("hidden")) {
       if (!(await moveCursorTo(hudPill, 1050, runId))) return;
       if (!(await demoWait(220, runId))) return;
@@ -1916,14 +2166,16 @@
 
     // 5. Move over Coalition x Faith matrix and click row/column headers to plot specific series
     if (demoMatrixEl) {
-      setDemoCaption("Here's how political coalitions and faiths overlap.");
+      prefetchDemoAudio("demo_15_matrix_col");
+      prefetchDemoAudio("demo_16_matrix_clear");
+      setDemoCaption("Here's how political coalitions and faiths overlap.", true, "demo_13_matrix_intro");
       if (!(await moveCursorTo(demoMatrixEl, 760, runId))) return;
       demoMatrixEl.classList.add("demo-highlight");
       if (!(await demoWait(1650, runId))) return;
       if (!(await waitForDemoSpeech(runId))) return;
 
       if (matrixCache && matrixCache.rowHeads && matrixCache.colHeads) {
-        setDemoCaption("Tap any coalition row to track it on the graph.");
+        setDemoCaption("Tap any coalition row to track it on the graph.", true, "demo_14_matrix_row");
         if (matrixCache.rowHeads[1]) {
           if (!(await moveCursorTo(matrixCache.rowHeads[1], 640, runId))) return;
           if (!(await demoWait(180, runId))) return;
@@ -1940,7 +2192,7 @@
         }
         if (!(await waitForDemoSpeech(runId))) return;
 
-        setDemoCaption("You can layer faith groups right alongside them.");
+        setDemoCaption("You can layer faith groups right alongside them.", true, "demo_15_matrix_col");
         if (matrixCache.colHeads[0]) {
           if (!(await moveCursorTo(matrixCache.colHeads[0], 640, runId))) return;
           if (!(await demoWait(180, runId))) return;
@@ -1958,7 +2210,7 @@
         if (!(await waitForDemoSpeech(runId))) return;
 
         if (matrixCache.corner) {
-          setDemoCaption("And hit clear anytime to reset the chart.");
+          setDemoCaption("And hit clear anytime to reset the chart.", true, "demo_16_matrix_clear");
           if (!(await moveCursorTo(matrixCache.corner, 640, runId))) return;
           if (!(await demoWait(180, runId))) return;
           if (!(await pulseCursorClick(runId))) return;
@@ -1974,9 +2226,11 @@
     }
 
     // 5b. Switch to the Chats tab and showcase live conversation counts
+    prefetchDemoAudio("demo_17_chats");
+    prefetchDemoAudio("demo_18_rules_intro");
     const chatsTabBtn = document.querySelector('[data-studio-tab="chats"]');
     if (chatsTabBtn && tabPaneChats) {
-      setDemoCaption("Over in Chats, you can follow live conversations across every city.");
+      setDemoCaption("Over in Chats, you can follow live conversations across every city.", true, "demo_17_chats");
       if (!(await moveCursorTo(chatsTabBtn, 720, runId))) return;
       if (!(await demoWait(200, runId))) return;
       if (!(await pulseCursorClick(runId))) return;
@@ -1999,9 +2253,12 @@
     }
 
     // 5c. Switch to the Rules tab inside Society panel and explain Climate Dials + Group Rules
+    prefetchDemoAudio("demo_19_rules_dials");
+    prefetchDemoAudio("demo_20_rules_custom");
+    prefetchDemoAudio("demo_21_drama_intro");
     const rulesTabBtn = document.querySelector('[data-studio-tab="rules"]');
     if (rulesTabBtn && tabPaneRules) {
-      setDemoCaption("Under Rules, you can reshape how groups treat each other.");
+      setDemoCaption("Under Rules, you can reshape how groups treat each other.", true, "demo_18_rules_intro");
       if (!(await moveCursorTo(rulesTabBtn, 700, runId))) return;
       if (!(await demoWait(180, runId))) return;
       if (!(await pulseCursorClick(runId))) return;
@@ -2011,7 +2268,7 @@
       if (!(await demoWait(700, runId))) return;
       if (!(await waitForDemoSpeech(runId))) return;
 
-      setDemoCaption("Dial Tribalism, Wealth Gap, and Volatility up to drive enclaves, inequality, and sharp shifts.");
+      setDemoCaption("Dial Tribalism, Wealth Gap, and Volatility up to drive enclaves, inequality, and sharp shifts.", true, "demo_19_rules_dials");
       if (dialTribalismEl) {
         if (!(await moveCursorTo(dialTribalismEl, 760, runId))) return;
       }
@@ -2022,7 +2279,7 @@
         sidebar.scrollTo({ top: Math.min(340, sidebar.scrollHeight - sidebar.clientHeight), behavior: "smooth" });
         if (!(await demoWait(650, runId))) return;
       }
-      setDemoCaption("Or build custom group rules — like forcing rival parties to clash, taxing elites, or rallying a faith.");
+      setDemoCaption("Or build custom group rules — like forcing rival parties to clash, taxing elites, or rallying a faith.", true, "demo_20_rules_custom");
       if (btnAddRuleEl) {
         if (!(await moveCursorTo(btnAddRuleEl, 760, runId))) return;
       }
@@ -2035,7 +2292,9 @@
 
     // 5d. Open Drama pill menu right after Rules and walk through all 4 scenarios with what to expect
     if (dramaPillBtn && dramaMenu) {
-      setDemoCaption("Or jump straight into ready-made scenarios using the Drama menu down here.");
+      prefetchDemoAudio("demo_22_drama_gilded");
+      prefetchDemoAudio("demo_23_drama_revival");
+      setDemoCaption("Or jump straight into ready-made scenarios using the Drama menu down here.", true, "demo_21_drama_intro");
       dramaPillBtn.classList.add("demo-highlight");
       if (!(await moveCursorTo(dramaPillBtn, 920, runId))) return;
       if (!(await demoWait(200, runId))) return;
@@ -2049,31 +2308,37 @@
       const dramaTour = [
         {
           id: "gilded",
+          clip: "demo_22_drama_gilded",
           lens: "wealth",
           text: "Gilded Divide favors the rich. Elites fortify hilltop enclaves while lower-income citizens clash over widening inequality."
         },
         {
           id: "revival",
+          clip: "demo_23_drama_revival",
           lens: "religion",
           text: "Faith Revival sparks a Solari awakening. Devotion sweeps past normal limits, rallying believers and straining ties with Secular neighbors."
         },
         {
           id: "culture_war",
+          clip: "demo_24_drama_culture",
           lens: "politics",
           text: "Culture War pits Conservatives against Egalitarians. Neighborhoods segregate, mixed couples split more easily, and rivals clash in the squares."
         },
         {
           id: "pluralism",
+          clip: "demo_25_drama_peace",
           lens: "politics",
           text: "And Peace brings society back to calm, open mixing whenever you want a fresh baseline."
         }
       ];
+      prefetchDemoAudio("demo_24_drama_culture");
+      prefetchDemoAudio("demo_25_drama_peace");
 
       for (let i = 0; i < dramaTour.length; i++) {
         const sc = dramaTour[i];
         setDramaMenuOpen(true);
         const btn = dramaMenu.querySelector(`[data-social-preset="${sc.id}"]`);
-        setDemoCaption(sc.text);
+        setDemoCaption(sc.text, true, sc.clip);
         if (btn) {
           if (!(await moveCursorTo(btn, 680, runId))) return;
           if (!(await demoWait(180, runId))) return;
@@ -2092,6 +2357,8 @@
     }
 
     // 6. Close the top-right panel
+    prefetchDemoAudio("demo_26_citizen_follow");
+    prefetchDemoAudio("demo_27_tab_profile");
     if (sidebarToggle) {
       setDemoCaption("Tucking the panel away", false);
       if (!(await moveCursorTo(sidebarToggle, 740, runId))) return;
@@ -2104,7 +2371,10 @@
     // 7. Select a visible individual to open their compact Citizen ID card
     const chosen = pickDemoCitizen();
     if (chosen) {
-      setDemoCaption(`Want a closer look? Let's follow ${chosen.name}.`);
+      prefetchDemoAudio("demo_28_tab_family");
+      prefetchDemoAudio("demo_29_tab_log");
+      prefetchDemoAudio("demo_30_director");
+      setDemoCaption(`Want a closer look? Let's follow ${chosen.name}.`, true, "demo_26_citizen_follow");
       const targetCitizenPt = () => {
         const cy = (sim.getTerrainHeight ? sim.getTerrainHeight(chosen.x, chosen.z) : 0) + (chosen.height || 22) * 0.55;
         const pt = renderer.worldToScreen(chosen.x, cy, chosen.z);
@@ -2136,11 +2406,16 @@
         family: "You can browse their partner, parents, and children.",
         log: "And read through the key moments of their life."
       };
+      const tabClipIds = {
+        profile: "demo_27_tab_profile",
+        family: "demo_28_tab_family",
+        log: "demo_29_tab_log"
+      };
       for (let i = 0; i < demoTabs.length; i++) {
         const [tabKey, dwellMs] = demoTabs[i];
         const findTabBtn = () => inspectorBody.querySelector(`[data-cid-tab="${tabKey}"]`);
         if (findTabBtn()) {
-          setDemoCaption(tabCaptions[tabKey] || "Inspecting citizen details");
+          setDemoCaption(tabCaptions[tabKey] || "Inspecting citizen details", true, tabClipIds[tabKey] || null);
           if (!(await moveCursorTo(findTabBtn, 680, runId))) return;
           if (!(await demoWait(180, runId))) return;
           if (!(await pulseCursorClick(runId))) return;
@@ -2153,7 +2428,7 @@
         }
       }
 
-      setDemoCaption("Now let's pull back out to the Director camera.");
+      setDemoCaption("Now let's pull back out to the Director camera.", true, "demo_30_director");
       const findCloseBtn = () => inspectorBody.querySelector('[data-cid-action="close"]');
       if (findCloseBtn()) {
         if (!(await moveCursorTo(findCloseBtn, 660, runId))) return;
@@ -2172,8 +2447,11 @@
     }
 
     // 9. Open Shock pill menu and trigger a Plague shock
+    prefetchDemoAudio("demo_31_shocks_intro");
+    prefetchDemoAudio("demo_32_plague");
+    prefetchDemoAudio("demo_33_outro");
     if (shockPillBtn && btnPlague) {
-      setDemoCaption("Finally, you can test the society with world shocks.");
+      setDemoCaption("Finally, you can test the society with world shocks.", true, "demo_31_shocks_intro");
       shockPillBtn.classList.add("demo-highlight");
       if (!(await moveCursorTo(shockPillBtn, 950, runId))) return;
       if (!(await demoWait(220, runId))) return;
@@ -2184,7 +2462,7 @@
       if (!(await demoWait(650, runId))) return;
       if (!(await waitForDemoSpeech(runId))) return;
 
-      setDemoCaption("Let's unleash a plague and see how the cities cope!");
+      setDemoCaption("Let's unleash a plague and see how the cities cope!", true, "demo_32_plague");
       if (!(await moveCursorTo(btnPlague, 640, runId))) return;
       if (!(await demoWait(200, runId))) return;
       if (!(await pulseCursorClick(runId))) return;
@@ -2196,7 +2474,7 @@
 
     // 10. Closing commentary
     if (demoCursor) demoCursor.classList.add("hidden");
-    setDemoCaption("That wraps up the tour! Sit back, relax, and watch how the society unfolds — or jump in and steer it yourself. Good luck!");
+    setDemoCaption("That wraps up the tour! Sit back, relax, and watch how the society unfolds — or jump in and steer it yourself. Good luck!", true, "demo_33_outro");
     if (!(await demoWait(1200, runId))) return;
     if (!(await waitForDemoSpeech(runId, 650))) return;
 
