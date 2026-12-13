@@ -68,23 +68,24 @@
   const SCENARIO_META = {
     pluralism: { label: "Peace", short: "Peaceful", cat: "governance", desc: "Balanced mixing, open intermarriage, calm towns.", urgent: false },
     democracy: { label: "Democracy", short: "Democracy", cat: "governance", desc: "Periodic election waves rotate City Hall majorities.", urgent: false },
+    monarchy: { label: "Monarchy", short: "Monarchy", cat: "governance", desc: "Hereditary Crown crowns heirs, patronizes loyalty, collects royal tithes.", urgent: false },
+    theocracy: { label: "Theocracy", short: "Theocracy", cat: "governance", desc: "Sacred Synod rules by clerical decree and religious orthodoxy.", urgent: false },
     oligarchy: { label: "Oligarchy", short: "Oligarchy", cat: "governance", desc: "Wealthy enclaves lock power and steepen the wealth gap.", urgent: false },
-    dictatorship: { label: "Dictatorship", short: "Dictatorship", cat: "governance", desc: "Single-party regime extracts tribute and polices dissent.", urgent: true },
+    dictatorship: { label: "Dictatorship", short: "Dictatorship", cat: "governance", desc: "Iron Guard enforces state tribute while Liberty dissidents resist.", urgent: true },
     colonization: { label: "Colonization", short: "Colonization", cat: "governance", desc: "Central metropole siphons tribute from subject towns.", urgent: true },
     ai_governance: { label: "AI Governance", short: "AI Rule", cat: "governance", desc: "Algorithmic optimizer dampens clashes and equalizes care.", urgent: false },
     capitalism: { label: "Capitalism", short: "Capitalism", cat: "economy", desc: "High growth and compounding returns sharpen class mobility.", urgent: false },
     socialism: { label: "Socialism", short: "Socialism", cat: "economy", desc: "Progressive redistribution funds health and shared prosperity.", urgent: false },
     communism: { label: "Communism", short: "Communism", cat: "economy", desc: "Equalized communes enforce collective wealth sharing.", urgent: true },
-    gilded: { label: "Gilded Divide", short: "Gilded", cat: "economy", desc: "Extreme wealth inequality sparks entrenched elite enclaves.", urgent: false },
     techno_lords: { label: "Techno Lords", short: "Techno Lords", cat: "economy", desc: "Tech barons drain outer hills with mechanized enforcers.", urgent: true },
     altruism: { label: "Altruism", short: "Altruism", cat: "ideology", desc: "Neighbors gift credits freely and heal struggling strangers.", urgent: false },
     revival: { label: "Faith Revival", short: "Revival", cat: "ideology", desc: "Solari zeal surges past normal caps and rallies believers.", urgent: false },
+    secularism: { label: "Secularism", short: "Secular", cat: "ideology", desc: "Civic reason and freedom of conscience elevate social trust.", urgent: false },
     culture_war: { label: "Culture War", short: "Polarized", cat: "ideology", desc: "Rival ideological blocs segregate and clash in town squares.", urgent: false },
-    holy_war: { label: "Holy War", short: "Holy War", cat: "ideology", desc: "Sacred crusades march across hills with forced conversions.", urgent: true },
     bread_riot: { label: "Bread Riot", short: "Bread Riot", cat: "war", desc: "Low-wealth crowds storm uphill halls to seize hoarded gold.", urgent: true },
     city_war: { label: "City-State War", short: "City War", cat: "war", desc: "Rival hill alliances clash in streets to capture City Halls.", urgent: true },
+    holy_war: { label: "Holy War", short: "Holy War", cat: "war", desc: "Sacred crusades march across hills with forced conversions.", urgent: true },
     revolution: { label: "Revolution", short: "Revolution", cat: "war", desc: "Uprising brigades topple conservative and elite strongholds.", urgent: true },
-    martial_law: { label: "Martial Law", short: "Martial Law", cat: "war", desc: "Garrison patrols lock down squares against rebel ambushes.", urgent: true },
     mad_max: { label: "Mad Max", short: "Mad Max", cat: "war", desc: "Scorched wasteland scavengers raid around the lone Citadel.", urgent: true },
     full_chaos: { label: "Full Chaos", short: "Full Chaos", cat: "war", desc: "Every faction fights and loots across lawless streets.", urgent: true },
     custom: { label: "Custom", short: "Custom", cat: "governance", desc: "Custom social climate dials and faction interaction rules.", urgent: false }
@@ -135,6 +136,7 @@
   const rulesPresetBtns = document.querySelectorAll("[data-social-preset]");
   const rulesPresetMetaEl = document.getElementById("rules-preset-meta");
   const tensionMetaEl = document.getElementById("tension-meta");
+  const trustMetaEl = document.getElementById("trust-meta");
   const rulesCountMetaEl = document.getElementById("rules-count-meta");
   const dialTribalismEl = document.getElementById("dial-tribalism");
   const dialWealthGapEl = document.getElementById("dial-wealth-gap");
@@ -298,8 +300,8 @@
     keyLabel.textContent = "Key";
     lensLegend.appendChild(keyLabel);
 
-    if (lens === "politics" || lens === "religion") {
-      const items = lens === "politics" ? sim.coalitions : sim.religions;
+    if (lens === "politics" || lens === "religion" || lens === "morals") {
+      const items = lens === "politics" ? sim.coalitions : lens === "religion" ? sim.religions : (sim.morals || []);
       const list = document.createElement("div");
       list.className = "legend-grid";
       for (let i = 0; i < items.length; i++) {
@@ -763,6 +765,10 @@
       t.setAttribute("aria-selected", String(isAct));
     });
     rulesPresetBtns.forEach((btn) => {
+      if (btn.dataset.socialPreset === "pluralism") {
+        btn.classList.remove("tab-hidden");
+        return;
+      }
       const btnCat = btn.dataset.dramaCat || "governance";
       btn.classList.toggle("tab-hidden", btnCat !== validCat);
     });
@@ -1015,11 +1021,13 @@
     demo_04_lens_wealth: "audio/demo/demo_04_lens_wealth.mp3",
     demo_05_lens_age: "audio/demo/demo_05_lens_age.mp3",
     demo_06_lens_health: "audio/demo/demo_06_lens_health.mp3",
+    demo_06b_lens_morals: "audio/demo/demo_06b_lens_morals.mp3",
     demo_07_ret_politics: "audio/demo/demo_07_ret_politics.mp3",
     demo_08_ret_religion: "audio/demo/demo_08_ret_religion.mp3",
     demo_09_ret_wealth: "audio/demo/demo_09_ret_wealth.mp3",
     demo_10_ret_age: "audio/demo/demo_10_ret_age.mp3",
     demo_11_ret_health: "audio/demo/demo_11_ret_health.mp3",
+    demo_11b_ret_morals: "audio/demo/demo_11b_ret_morals.mp3",
     demo_12_stats_open: "audio/demo/demo_12_stats_open.mp3",
     demo_13_matrix_intro: "audio/demo/demo_13_matrix_intro.mp3",
     demo_14_matrix_row: "audio/demo/demo_14_matrix_row.mp3",
@@ -1030,10 +1038,11 @@
     demo_19_rules_dials: "audio/demo/demo_19_rules_dials.mp3",
     demo_20_rules_custom: "audio/demo/demo_20_rules_custom.mp3",
     demo_21_drama_intro: "audio/demo/demo_21_drama_intro.mp3",
-    demo_22_drama_gilded: "audio/demo/demo_22_drama_gilded.mp3",
-    demo_23_drama_revival: "audio/demo/demo_23_drama_revival.mp3",
-    demo_24_drama_culture: "audio/demo/demo_24_drama_culture.mp3",
-    demo_25_drama_peace: "audio/demo/demo_25_drama_peace.mp3",
+    demo_22_drama_monarchy: "audio/demo/demo_22_drama_monarchy.mp3",
+    demo_23_drama_techno: "audio/demo/demo_23_drama_techno.mp3",
+    demo_24_drama_theocracy: "audio/demo/demo_24_drama_theocracy.mp3",
+    demo_25_drama_war: "audio/demo/demo_25_drama_war.mp3",
+    demo_25b_drama_peace: "audio/demo/demo_25b_drama_peace.mp3",
     demo_26_citizen_follow: "audio/demo/demo_26_citizen_follow.mp3",
     demo_27_tab_profile: "audio/demo/demo_27_tab_profile.mp3",
     demo_28_tab_family: "audio/demo/demo_28_tab_family.mp3",
@@ -1103,7 +1112,7 @@
     if (!clipId || !DEMO_AUDIO_CLIPS[clipId]) return;
     if (demoAudioBlobUrlCache.has(clipId) || demoAudioFetchCache.has(clipId)) return;
     if (typeof fetch !== "function" || typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
-    const p = fetch(DEMO_AUDIO_CLIPS[clipId] + "?v=1.1.4")
+    const p = fetch(DEMO_AUDIO_CLIPS[clipId] + "?v=1.5.0")
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.arrayBuffer();
@@ -1248,7 +1257,7 @@
         };
         el.muted = false;
         el.volume = 1.0;
-        el.src = demoAudioBlobUrlCache.get(clipId) || (DEMO_AUDIO_CLIPS[clipId] + "?v=1.1.4");
+        el.src = demoAudioBlobUrlCache.get(clipId) || (DEMO_AUDIO_CLIPS[clipId] + "?v=1.5.0");
         try {
           el.load();
           const playPromise = el.play();
@@ -1767,7 +1776,7 @@
     let rateDelta = 0;
     let volMult = 1.0;
 
-    if (/birth|bond|coming_of_age|recovery|shock_boom|prosperity|gift|drama_altruism/.test(key)) {
+    if (/birth|bond|coming_of_age|recovery|shock_boom|prosperity|gift|coronation|drama_altruism|drama_monarchy/.test(key)) {
       mood = "joyful";
       pitchDelta = 0.09;
       rateDelta = 0.08;
@@ -1777,12 +1786,12 @@
       pitchDelta = 0.11;
       rateDelta = 0.13;
       volMult = 1.12;
-    } else if (/debate|pol_shift|coalition|election|drama_culture|drama_democracy|drama_dictatorship|drama_colonization|drama_communism/.test(key)) {
+    } else if (/debate|pol_shift|coalition|election|moral_dissent|moral_dilemma|drama_culture|drama_democracy|drama_dictatorship|drama_colonization|drama_communism/.test(key)) {
       mood = "emphatic";
       pitchDelta = (id % 2 === 0) ? 0.06 : -0.05;
       rateDelta = 0.09;
       volMult = 1.08;
-    } else if (/drama_revival/.test(key)) {
+    } else if (/decree|drama_revival|drama_theocracy/.test(key)) {
       mood = "fervent";
       pitchDelta = 0.07;
       rateDelta = 0.06;
@@ -1802,7 +1811,7 @@
       pitchDelta = -0.10;
       rateDelta = -0.11;
       volMult = 0.86;
-    } else if (/elder|elderhood|faith|faith_shift|secular|youth|migration|inheritance|drama_ai|drama_socialism/.test(key)) {
+    } else if (/elder|elderhood|faith|faith_shift|secular|youth|migration|inheritance|drama_ai|drama_socialism|drama_secularism/.test(key)) {
       mood = "reflective";
       pitchDelta = -0.03;
       rateDelta = -0.06;
@@ -2285,34 +2294,38 @@
     if (!(await waitForDemoSpeech(runId))) return;
 
     // 2. Cycle through every lens option, ending back on the original lens
-    const allLenses = ["politics", "religion", "wealth", "age", "health"];
+    const allLenses = ["politics", "religion", "wealth", "age", "health", "morals"];
     const lensCopy = {
       politics: "Here's the political landscape across the cities.",
       religion: "Now let's see how the faiths are distributed.",
       wealth: "This view highlights wealth and prosperity.",
       age: "You can also spot the generations by age.",
-      health: "And check the overall health of the crowd."
+      health: "And check the overall health of the crowd.",
+      morals: "Now let's view each citizen's moral compass—Compassion, Justice, Liberty, Order, Loyalty, and Sanctity."
     };
     const lensClipIds = {
       politics: "demo_02_lens_politics",
       religion: "demo_03_lens_religion",
       wealth: "demo_04_lens_wealth",
       age: "demo_05_lens_age",
-      health: "demo_06_lens_health"
+      health: "demo_06_lens_health",
+      morals: "demo_06b_lens_morals"
     };
     const lensReturnCopy = {
       politics: "Let's head back to the political view.",
       religion: "Let's return to the faith view.",
       wealth: "Let's head back to the wealth view.",
       age: "Let's return to the age view.",
-      health: "Let's return to the health view."
+      health: "Let's return to the health view.",
+      morals: "Let's return to the morals view."
     };
     const lensReturnClipIds = {
       politics: "demo_07_ret_politics",
       religion: "demo_08_ret_religion",
       wealth: "demo_09_ret_wealth",
       age: "demo_10_ret_age",
-      health: "demo_11_ret_health"
+      health: "demo_11_ret_health",
+      morals: "demo_11b_ret_morals"
     };
     const startIdx = Math.max(0, allLenses.indexOf(origLens));
     const cycleOrder = [];
@@ -2487,11 +2500,11 @@
       tabPaneRules.classList.remove("demo-highlight");
     }
 
-    // 5d. Open Drama pill menu right after Rules and walk through all 4 scenarios with what to expect
+    // 5d. Open Drama pill menu right after Rules and walk through the 4 scenario categories
     if (dramaPillBtn && dramaMenu) {
-      prefetchDemoAudio("demo_22_drama_gilded");
-      prefetchDemoAudio("demo_23_drama_revival");
-      setDemoCaption("Or jump straight into ready-made scenarios using the Drama menu down here.", true, "demo_21_drama_intro");
+      prefetchDemoAudio("demo_22_drama_monarchy");
+      prefetchDemoAudio("demo_23_drama_techno");
+      setDemoCaption("Or jump into twenty-one ready-made scenarios across Governance, Economy, Ideology, and War.", true, "demo_21_drama_intro");
       dramaPillBtn.classList.add("demo-highlight");
       if (!(await moveCursorTo(dramaPillBtn, 920, runId))) return;
       if (!(await demoWait(200, runId))) return;
@@ -2504,39 +2517,50 @@
 
       const dramaTour = [
         {
-          id: "gilded",
-          clip: "demo_22_drama_gilded",
+          id: "monarchy",
+          clip: "demo_22_drama_monarchy",
+          lens: "morals",
+          text: "Under Governance, Monarchy crowns a hereditary Sovereign at the Capital—loyalty rallies behind the throne while Liberty dissidents question inherited rule."
+        },
+        {
+          id: "techno_lords",
+          clip: "demo_23_drama_techno",
           lens: "wealth",
-          text: "Gilded Divide favors the rich. Elites fortify hilltop enclaves while lower-income citizens clash over widening inequality."
+          text: "In Economy, Techno Lords turns affluent hubs into tech metropoles draining tribute from outer hills with mechanized patrols."
         },
         {
-          id: "revival",
-          clip: "demo_23_drama_revival",
+          id: "theocracy",
+          clip: "demo_24_drama_theocracy",
           lens: "religion",
-          text: "Faith Revival sparks a Solari awakening. Devotion sweeps past normal limits, rallying believers and straining ties with Secular neighbors."
+          text: "Or try Theocracy, where clerical decrees unify city halls under sacred law and Sanctity anchors every neighborhood."
         },
         {
-          id: "culture_war",
-          clip: "demo_24_drama_culture",
+          id: "city_war",
+          clip: "demo_25_drama_war",
           lens: "politics",
-          text: "Culture War pits Conservatives against Egalitarians. Neighborhoods segregate, mixed couples split more easily, and rivals clash in the squares."
+          text: "In War and Chaos, City-State War launches rival warbands across the valley to clash in the streets and capture opposing halls."
         },
         {
           id: "pluralism",
-          clip: "demo_25_drama_peace",
+          clip: "demo_25b_drama_peace",
           lens: "politics",
-          text: "And Peace brings society back to calm, open mixing whenever you want a fresh baseline."
+          text: "And whenever society heats up, the Peace reset button right here restores calm, open mixing from any tab."
         }
       ];
-      prefetchDemoAudio("demo_24_drama_culture");
-      prefetchDemoAudio("demo_25_drama_peace");
+      prefetchDemoAudio("demo_24_drama_theocracy");
+      prefetchDemoAudio("demo_25_drama_war");
+      prefetchDemoAudio("demo_25b_drama_peace");
 
       for (let i = 0; i < dramaTour.length; i++) {
         const sc = dramaTour[i];
         setDramaMenuOpen(true);
-        const scCat = (SCENARIO_META[sc.id] && SCENARIO_META[sc.id].cat) || "governance";
-        setDramaTab(scCat);
-        const btn = dramaMenu.querySelector(`[data-social-preset="${sc.id}"]`);
+        if (sc.id !== "pluralism") {
+          const scCat = (SCENARIO_META[sc.id] && SCENARIO_META[sc.id].cat) || "governance";
+          setDramaTab(scCat);
+        }
+        const btn = sc.id === "pluralism"
+          ? document.getElementById("btn-drama-peace")
+          : dramaMenu.querySelector(`[data-social-preset="${sc.id}"]`);
         setDemoCaption(sc.text, true, sc.clip);
         if (btn) {
           if (!(await moveCursorTo(btn, 680, runId))) return;
@@ -2956,8 +2980,8 @@
       applyCameraPreset("director");
     } else if ((e.key === "v" || e.key === "V") && !e.target.matches("input, textarea, select")) {
       setChatVoicesEnabled(!ui.chatVoices);
-    } else if (e.key >= "1" && e.key <= "5") {
-      const lenses = ["politics", "religion", "wealth", "age", "health"];
+    } else if (e.key >= "1" && e.key <= "6") {
+      const lenses = ["politics", "religion", "wealth", "age", "health", "morals"];
       setLens(lenses[Number(e.key) - 1]);
     }
   });
@@ -3832,9 +3856,10 @@
     const subEl = document.createElement("div");
     subEl.className = "cid-sub";
     const sexLabel = p.sex === "F" ? "F" : "M";
-    subEl.textContent = p.alive
-      ? `${sexLabel} · ${Math.floor(p.age)}y · G${p.generation}`
-      : `${sexLabel} · ${Math.floor(p.age)}y · Yr ${Math.floor(p.deathYear || 0)} †`;
+    const crownBadge = p.isMonarch ? `<span class="cid-crown-pill">&#9819; Monarch</span>` : "";
+    subEl.innerHTML = p.alive
+      ? `${sexLabel} &middot; ${Math.floor(p.age)}y &middot; G${p.generation}${crownBadge}`
+      : `${sexLabel} &middot; ${Math.floor(p.age)}y &middot; Yr ${Math.floor(p.deathYear || 0)} &dagger;`;
     titleStack.append(nameEl, subEl);
     idGroup.append(avatar, titleStack);
 
@@ -3877,13 +3902,16 @@
     statusPill.textContent = pillSpec.text;
     liveRow.append(locWrap, statusPill);
 
-    // At-a-glance micro-strip (Politics · Faith · Wealth)
+    // At-a-glance micro-strip (Politics · Faith · Morals · Wealth)
+    const moralInfo = (sim.morals && sim.morals[p.moral | 0]) || { name: "Compassion", color: "#34d399" };
     const glance = document.createElement("div");
     glance.className = "cid-glance";
     glance.innerHTML = `
       <span class="cid-glance-item"><i class="cid-dot" style="background:${polInfo.color}"></i>${polInfo.short || polInfo.name}</span>
       <span class="cid-glance-sep">·</span>
       <span class="cid-glance-item">${faithIconHtml(relInfo, 10, relInfo.color)}${relInfo.name}</span>
+      <span class="cid-glance-sep">·</span>
+      <span class="cid-glance-item cid-moral-pill" style="color:${moralInfo.color}" data-tip="Moral Compass: ${moralInfo.name}">${moralInfo.name}</span>
       <span class="cid-glance-wealth">${wealthText}</span>
     `;
 
@@ -4712,6 +4740,9 @@
     { key: "capture", label: "Hall Capture", icon: "⚑", color: "#fde047" },
     { key: "flee", label: "Civilian Flight", icon: "!", color: "#fbbf24" },
     { key: "election", label: "Election Wave", icon: "⚑", color: "#38bdf8" },
+    { key: "coronation", label: "Royal Coronation", icon: "♛", color: "#f59e0b" },
+    { key: "decree", label: "Clerical Decree", icon: "✧", color: "#c084fc" },
+    { key: "moral_dissent", label: "Moral Dissent", icon: "⚖", color: "#38bdf8" },
     { key: "gift", label: "Mutual Aid Gift", icon: "✦", color: "#4ade80" },
     { key: "loss", label: "Bereavement / Loss", icon: "†", color: "#94a3b8" }
   ];
@@ -4724,6 +4755,7 @@
     { key: "debate", label: "Cross-Coalition Debate", icon: "▲", color: "#60a5fa" },
     { key: "coalition", label: "Shared-Coalition Banter", icon: "▲", color: "#818cf8" },
     { key: "interfaith", label: "Cross-Faith Curiosity", icon: "✧", color: "#c084fc" },
+    { key: "moral_dilemma", label: "Moral Debate", icon: "⚖", color: "#34d399" },
     { key: "elder", label: "Elder Reflections", icon: "•", color: "#cbd5e1" },
     { key: "struggle", label: "Low-Wealth Struggle", icon: "•", color: "#fbbf24" },
     { key: "affluent", label: "Affluent / Merchant", icon: "✦", color: "#34d399" },
@@ -4732,6 +4764,8 @@
     { key: "shock_famine", label: "Shock: Famine", icon: "•", color: "#fb923c" },
     { key: "shock_plague", label: "Shock: Plague", icon: "✚", color: "#f87171" },
     { key: "drama_democracy", label: "Drama: Democracy", icon: "⚑", color: "#38bdf8" },
+    { key: "drama_monarchy", label: "Drama: Monarchy", icon: "♛", color: "#f59e0b" },
+    { key: "drama_theocracy", label: "Drama: Theocracy", icon: "✧", color: "#c084fc" },
     { key: "drama_oligarchy", label: "Drama: Oligarchy", icon: "◈", color: "#fbbf24" },
     { key: "drama_dictatorship", label: "Drama: Dictatorship", icon: "★", color: "#a855f7" },
     { key: "drama_colonization", label: "Drama: Colonization", icon: "➤", color: "#eab308" },
@@ -4739,16 +4773,15 @@
     { key: "drama_capitalism", label: "Drama: Capitalism", icon: "◈", color: "#4ade80" },
     { key: "drama_socialism", label: "Drama: Socialism", icon: "✦", color: "#34d399" },
     { key: "drama_communism", label: "Drama: Communism", icon: "★", color: "#f43f5e" },
-    { key: "drama_gilded", label: "Drama: Class Divide", icon: "◈", color: "#fbbf24" },
     { key: "drama_techno", label: "Drama: Techno Lords", icon: "⚡", color: "#38bdf8" },
     { key: "drama_altruism", label: "Drama: Altruism", icon: "♥", color: "#6ee7b7" },
     { key: "drama_revival", label: "Drama: Faith Revival", icon: "✧", color: "#c084fc" },
+    { key: "drama_secularism", label: "Drama: Secularism", icon: "◎", color: "#38bdf8" },
     { key: "drama_culture", label: "Drama: Culture War", icon: "⚡", color: "#fb7185" },
     { key: "drama_crusade", label: "Drama: Holy War", icon: "✦", color: "#fbbf24" },
     { key: "drama_riot", label: "Drama: Bread Riot", icon: "🔥", color: "#f97316" },
     { key: "drama_war", label: "Drama: City-State War", icon: "⚔", color: "#38bdf8" },
     { key: "drama_revolution", label: "Drama: Revolution", icon: "⚑", color: "#f43f5e" },
-    { key: "drama_martial", label: "Drama: Martial Law", icon: "🛡", color: "#a855f7" },
     { key: "drama_madmax", label: "Drama: Mad Max", icon: "🔥", color: "#f97316" },
     { key: "drama_chaos", label: "Drama: Full Chaos", icon: "⚔", color: "#fb7185" }
   ];
@@ -5286,6 +5319,12 @@
     "pol:2": { label: "Centrist", short: "Ctr", color: "#ece9df", opposite: "others" },
     "pol:3": { label: "Conservative", short: "Con", color: "#3b82c4", opposite: "pol:0" },
     "pol:4": { label: "Traditionalist", short: "Trad", color: "#a35bb5", opposite: "pol:1" },
+    "moral:0": { label: "Compassion", short: "Care", color: "#34d399", opposite: "others" },
+    "moral:1": { label: "Justice", short: "Just", color: "#f59e0b", opposite: "wealth:rich" },
+    "moral:2": { label: "Liberty", short: "Libty", color: "#38bdf8", opposite: "pol:4" },
+    "moral:3": { label: "Order", short: "Order", color: "#818cf8", opposite: "moral:2" },
+    "moral:4": { label: "Loyalty", short: "Loyal", color: "#fb7185", opposite: "others" },
+    "moral:5": { label: "Sanctity", short: "Sanc", color: "#c084fc", opposite: "rel:4" },
     others: { label: "All Others", short: "Others", color: "#64748b", opposite: "others" }
   };
 
@@ -5310,7 +5349,8 @@
     const groups = [
       ["Wealth Tiers", ["wealth:rich", "wealth:mid", "wealth:poor"]],
       ["Faiths", ["rel:0", "rel:1", "rel:2", "rel:3", "rel:4"]],
-      ["Political Coalitions", ["pol:0", "pol:1", "pol:2", "pol:3", "pol:4"]]
+      ["Political Coalitions", ["pol:0", "pol:1", "pol:2", "pol:3", "pol:4"]],
+      ["Moral Foundations", ["moral:0", "moral:1", "moral:2", "moral:3", "moral:4", "moral:5"]]
     ];
     for (let g = 0; g < groups.length; g++) {
       const [gLabel, keys] = groups[g];
@@ -5405,6 +5445,7 @@
     if (dialWealthGapValEl) dialWealthGapValEl.textContent = `${wPct}%`;
     if (dialVolatilityValEl) dialVolatilityValEl.textContent = `${vPct}%`;
     if (tensionMetaEl) tensionMetaEl.textContent = `Tension ${Math.round((sim.tensionLevel || 0) * 100)}%`;
+    if (trustMetaEl) trustMetaEl.textContent = `Trust ${Math.round((sim.socialTrust !== undefined ? sim.socialTrust : 0.68) * 100)}%`;
 
     const preset = sim.activePreset || "custom";
     const meta = SCENARIO_META[preset] || SCENARIO_META.custom;

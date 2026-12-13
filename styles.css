@@ -529,14 +529,60 @@ body {
   color: #cffafe;
 }
 
-.drama-active-desc {
-  padding: 5px 8px 3px;
+.drama-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px 2px;
   border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.drama-active-desc {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 10.5px;
-  line-height: 1.35;
+  line-height: 1.32;
   color: rgba(203, 213, 225, 0.90);
   white-space: normal;
-  text-align: center;
+  text-align: left;
+}
+
+.pill-btn.drama-peace-btn {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-color: rgba(52, 211, 153, 0.34);
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.10);
+}
+
+.pill-btn.drama-peace-btn:hover {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.60);
+}
+
+.pill-btn.drama-peace-btn.active {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #ecfdf5;
+}
+
+.pill-btn.drama-opt.drama-opt-royal {
+  border-color: rgba(245, 158, 11, 0.30);
+  color: #fde68a;
+}
+
+.pill-btn.drama-opt.drama-opt-royal:hover {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.56);
+}
+
+.pill-btn.drama-opt.drama-opt-royal.active {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.72);
+  color: #fef3c7;
 }
 
 .rules-drama-tabs {
@@ -1843,6 +1889,7 @@ body {
 .swatch-wealth   { background: linear-gradient(90deg, #f8303e 0%, #fc801e 25%, #fad62a 50%, #2ce070 75%, #24e8e0 100%); }
 .swatch-age      { background: linear-gradient(90deg, #24e8e0 0%, #2ce070 25%, #fad62a 50%, #fc801e 75%, #f8303e 100%); }
 .swatch-health   { background: linear-gradient(90deg, #f8303e 0%, #fc801e 25%, #fad62a 50%, #2ce070 75%, #24e8e0 100%); }
+.swatch-morals   { background: linear-gradient(90deg, #34d399 0%, #f59e0b 25%, #38bdf8 50%, #818cf8 75%, #c084fc 100%); }
 
 .lens-menu {
   position: absolute;
@@ -2306,6 +2353,24 @@ body {
   font-weight: 600;
   color: #e6b974;
   flex-shrink: 0;
+}
+
+.cid-moral-pill {
+  font-weight: 600;
+}
+
+.cid-crown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+  font-size: 9px;
+  font-weight: 700;
 }
 
 .cid-dot {
@@ -3348,6 +3413,41 @@ body {
   background: rgba(244, 63, 94, 0.20);
   border-color: rgba(251, 113, 133, 0.66);
   color: #ffe4e6;
+}
+
+.preset-btn.preset-btn-royal {
+  border-color: rgba(245, 158, 11, 0.28);
+  color: #fde68a;
+}
+
+.preset-btn.preset-btn-royal.active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fef3c7;
+}
+
+.preset-btn.rules-peace-btn {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(16, 185, 129, 0.08);
+  color: #a7f3d0;
+}
+
+.preset-btn.rules-peace-btn.active {
+  background: rgba(52, 211, 153, 0.20);
+  border-color: rgba(52, 211, 153, 0.66);
+  color: #ecfdf5;
+}
+
+.sec-meta-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trust-meta {
+  color: #6ee7b7;
 }
 
 .climate-dial-list {

@@ -38,6 +38,42 @@
     { id: 4, name: "Traditionalist", color: "#a35bb5" }
   ];
 
+  const MORALS = [
+    { id: 0, name: "Compassion", color: "#34d399", icon: "♥" },
+    { id: 1, name: "Justice", color: "#f59e0b", icon: "⚖" },
+    { id: 2, name: "Liberty", color: "#38bdf8", icon: "✦" },
+    { id: 3, name: "Order", color: "#818cf8", icon: "◈" },
+    { id: 4, name: "Loyalty", color: "#fb7185", icon: "★" },
+    { id: 5, name: "Sanctity", color: "#c084fc", icon: "✧" }
+  ];
+
+  const ROUTINE_CHAT_KINDS = new Set([
+    "bond",
+    "birth",
+    "caregiving",
+    "coming_of_age",
+    "elderhood",
+    "migration",
+    "inherit",
+    "recovery",
+    "illness",
+    "divorce",
+    "secular"
+  ]);
+
+  const DRAMA_EVENT_KINDS = new Set([
+    "clash",
+    "battle",
+    "capture",
+    "flee",
+    "outbreak",
+    "election",
+    "gift",
+    "coronation",
+    "decree",
+    "moral_dissent"
+  ]);
+
   const FIRST_NAMES_F = [
     "Lyra", "Sora", "Nadia", "Elena", "Mina", "Aria", "Zara", "Kira",
     "Talia", "Iris", "Selene", "Nora", "Maya", "Vera", "Cora", "Leila",
@@ -104,6 +140,7 @@
       this.worldD = dims && dims.worldD ? Math.max(900, Math.round(dims.worldD)) : WORLD_D;
       this.religions = RELIGIONS;
       this.coalitions = COALITIONS;
+      this.morals = MORALS;
       this.cityFlags = CITY_FLAGS;
       this._localPol = new Float32Array(COALITIONS.length);
       this._localRel = new Int32Array(RELIGIONS.length);
@@ -155,9 +192,14 @@
         capture: 0,
         flee: 0,
         election: 0,
-        gift: 0
+        gift: 0,
+        coronation: 0,
+        decree: 0,
+        moral_dissent: 0
       };
       this.chatTotal = 0;
+      this._dramaEmitted = 0;
+      this._routineEmitted = 0;
       this.ambientChatCounts = {
         couple: 0,
         toddler: 0,
@@ -170,6 +212,7 @@
         struggle: 0,
         affluent: 0,
         civic: 0,
+        moral_dilemma: 0,
         shock_boom: 0,
         shock_famine: 0,
         shock_plague: 0,
@@ -182,6 +225,8 @@
         drama_revolution: 0,
         drama_martial: 0,
         drama_democracy: 0,
+        drama_monarchy: 0,
+        drama_theocracy: 0,
         drama_oligarchy: 0,
         drama_dictatorship: 0,
         drama_colonization: 0,
@@ -190,6 +235,7 @@
         drama_socialism: 0,
         drama_communism: 0,
         drama_altruism: 0,
+        drama_secularism: 0,
         drama_techno: 0,
         drama_madmax: 0,
         drama_chaos: 0
@@ -206,6 +252,7 @@
       this._ruleNextId = 1;
       this.activePreset = "pluralism";
       this.tensionLevel = 0;
+      this.socialTrust = 0.68;
       this._clashPulse = 0;
       this.mobs = [];
       this._mobSpawnCd = 0;
@@ -216,10 +263,16 @@
       this._electionTimer = 0;
       this._tributeTimer = 0;
       this._aiPulseTimer = 0;
+      this._coronationTimer = 0;
+      this._decreeTimer = 0;
       this.electionCycles = 0;
       this.altruismGifts = 0;
       this.tributePulses = 0;
       this.aiDirectives = 0;
+      this.coronations = 0;
+      this.clericalDecrees = 0;
+      this.stateFaith = 0;
+      this.monarchId = -1;
       this.capitalSpotId = 0;
       this.history = [];
       this._histAccum = 0;
@@ -499,6 +552,7 @@
             ? spot.faithBias
             : (Math.random() * RELIGIONS.length) | 0;
         const politics = this._pickInitialCoalition(wealth, age, religion, nearHotspot ? spot.polBias : -1);
+        const moral = this._pickInitialMoral(politics, religion, wealth);
         const surname = pick(LAST_NAMES);
 
         let originSpot = null;
@@ -522,6 +576,7 @@
           wealth,
           politics,
           religion,
+          moral,
           generation: 1,
           surname,
           parentIds: [],
@@ -545,6 +600,54 @@
         }
       }
       this._resolveSolidCollisions(false, 24, true);
+    }
+
+    _pickInitialMoral(politics, religion, wealth) {
+      if (Math.random() < 0.42) {
+        return (Math.random() * MORALS.length) | 0;
+      }
+      const w = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+      if (politics === 0) { w[1] += 1.2; w[0] += 0.9; }
+      else if (politics === 1) { w[2] += 1.3; w[0] += 0.6; }
+      else if (politics === 2) { w[0] += 0.7; w[1] += 0.6; w[3] += 0.6; }
+      else if (politics === 3) { w[3] += 1.2; w[4] += 0.9; }
+      else if (politics === 4) { w[5] += 1.2; w[3] += 1.0; w[4] += 0.7; }
+      if (religion === 4) { w[2] += 0.7; w[1] += 0.5; w[5] = Math.max(0.25, w[5] - 0.6); }
+      else { w[5] += 0.55; }
+      if (wealth < 14) w[1] += 0.5;
+      else if (wealth > 55) w[3] += 0.4;
+      let sum = 0;
+      for (let i = 0; i < w.length; i++) sum += w[i];
+      let r = Math.random() * sum;
+      for (let i = 0; i < w.length; i++) {
+        r -= w[i];
+        if (r <= 0) return i;
+      }
+      return (Math.random() * MORALS.length) | 0;
+    }
+
+    _pickChildMoral(mother, father) {
+      if (Math.random() < 0.75) {
+        return Math.random() < 0.5 ? (mother.moral | 0) : (father.moral | 0);
+      }
+      const p = this.activePreset;
+      const trust = this.socialTrust !== undefined ? this.socialTrust : 0.68;
+      if (p === "dictatorship" || p === "colonization" || p === "techno_lords") {
+        return Math.random() < 0.55 ? 2 : (Math.random() < 0.5 ? 1 : 3);
+      }
+      if (p === "mad_max" || p === "full_chaos" || trust < 0.35) {
+        return Math.random() < 0.55 ? 4 : 3;
+      }
+      if (p === "theocracy" || p === "revival" || p === "holy_war") {
+        return Math.random() < 0.60 ? 5 : 4;
+      }
+      if (p === "altruism" || p === "democracy" || p === "socialism" || trust > 0.72) {
+        return Math.random() < 0.55 ? 0 : 1;
+      }
+      if (p === "secularism") {
+        return Math.random() < 0.55 ? 2 : 1;
+      }
+      return (Math.random() * MORALS.length) | 0;
     }
 
     _pickInitialCoalition(wealth, age, religion, spotBias = -1) {
@@ -598,13 +701,17 @@
 
       let polStrength = clamp(opts.polStrength !== undefined ? opts.polStrength : randRange(0.28, 0.96), 0.15, 1.0);
       let faithStrength = clamp(opts.faithStrength !== undefined ? opts.faithStrength : randRange(0.28, 0.96), 0.15, 1.0);
+      let moralStrength = clamp(opts.moralStrength !== undefined ? opts.moralStrength : randRange(0.32, 0.96), 0.18, 1.0);
+      const moral = opts.moral !== undefined ? (opts.moral | 0) : ((Math.random() * MORALS.length) | 0);
       if (opts.age < 15) {
         polStrength = clamp(polStrength * 0.45, 0.16, 0.45);
         faithStrength = clamp(faithStrength * 0.45, 0.16, 0.45);
+        moralStrength = clamp(moralStrength * 0.50, 0.18, 0.52);
       } else if (opts.age < 26) {
         const youthRamp = 0.55 + ((opts.age - 15) / 11) * 0.45;
         polStrength = clamp(polStrength * youthRamp, 0.18, 0.92);
         faithStrength = clamp(faithStrength * youthRamp, 0.18, 0.92);
+        moralStrength = clamp(moralStrength * youthRamp, 0.22, 0.94);
       }
 
       const person = {
@@ -620,8 +727,11 @@
         wealth: opts.wealth,
         politics: opts.politics,
         religion: opts.religion,
+        moral,
         polStrength,
         faithStrength,
+        moralStrength,
+        isMonarch: false,
         generation: opts.generation,
         originCityId: opts.originCityId !== undefined ? opts.originCityId : -1,
         originName: opts.originName || "Frontier",
@@ -657,6 +767,9 @@
         bondCooldown: opts.bondCooldown || 0,
         religionCooldown: 0,
         politicsCooldown: 0,
+        moralCooldown: 0,
+        _careChatCd: 0,
+        _moralChatCd: 0,
         _clashCd: 0,
         _fightTimer: 0,
         _fightTargetId: null,
@@ -1036,13 +1149,63 @@
             "Share the surplus while times are good!",
             "Pass the kindness down the hill whenever you can."
           ], "gift");
+        case "coronation": {
+          const monarch = ctx.monarch || "the new sovereign";
+          const city = ctx.city || "the Capital";
+          return this._pickFreshChat([
+            `Long live ${monarch}! Bells ring across ${city}!`,
+            `A new royal crown rises over ${city} today!`,
+            `Hail to ${monarch}—may the realm stand steady!`,
+            `Gold banners unfurl for ${monarch} at ${city} Hall.`
+          ], "coronation");
+        }
+        case "decree": {
+          const faith = ctx.faith || "Solari";
+          const city = ctx.city || "the sanctuary";
+          return this._pickFreshChat([
+            `Sacred decree proclaimed by the ${faith} Synod at ${city}!`,
+            `Bells summon all faithful to uphold ${faith} law today.`,
+            `By order of the Clerics—honor the ${faith} covenant!`,
+            `New sanctum edict echoes across ${city} plaza.`
+          ], "decree");
+        }
+        case "moral_dissent": {
+          const moral = ctx.moral || "Liberty";
+          return this._pickFreshChat([
+            `${moral} comes before any decree or throne!`,
+            "Laws don't silence conscience—look at what's happening here.",
+            "We won't trade our dignity for fear or coin.",
+            "Stand by your principles, even when the crowd turns!"
+          ], "moral_dissent");
+        }
         default:
           return this._pickFreshChat(["Quiet day in town.", "Just taking an easy walk."], "default");
       }
     }
 
+    isDramaChatFocusActive() {
+      return (
+        this.activePreset !== "pluralism" ||
+        (this.groupRules && this.groupRules.length > 0) ||
+        Boolean(this.shock && this.shock.remaining > 0)
+      );
+    }
+
     _emitChat(kind, person, text, accent, icon = "•", priority = 3, duration = 12.0, listenerId = null) {
       if (!person || !person.alive || !this.chatBalloons) return;
+      const dramaActive = this.isDramaChatFocusActive();
+      const isDramaEv = DRAMA_EVENT_KINDS.has(kind);
+      if (dramaActive && !isDramaEv) {
+        if (Math.random() < 0.88) return;
+        if ((this._routineEmitted || 0) * 4 >= Math.max(1, this._dramaEmitted || 0)) {
+          return;
+        }
+      }
+      if (dramaActive) {
+        if (isDramaEv) this._dramaEmitted = (this._dramaEmitted || 0) + 1;
+        else this._routineEmitted = (this._routineEmitted || 0) + 1;
+      }
+      const effPriority = (dramaActive && isDramaEv) ? Math.max(priority || 3, 4) : priority;
       if (this.chatCounts) {
         if (Object.prototype.hasOwnProperty.call(this.chatCounts, kind)) {
           this.chatCounts[kind]++;
@@ -1065,7 +1228,7 @@
         text,
         accent: accent || "#93c5d8",
         icon,
-        priority,
+        priority: effPriority,
         age: 0,
         duration
       });
@@ -1082,6 +1245,13 @@
         this.ambientChatCounts[category] = 1;
       }
       this.ambientChatTotal = (this.ambientChatTotal || 0) + 1;
+      if (this.isDramaChatFocusActive()) {
+        if (/^(drama_|shock_|moral_)/.test(category)) {
+          this._dramaEmitted = (this._dramaEmitted || 0) + 1;
+        } else {
+          this._routineEmitted = (this._routineEmitted || 0) + 1;
+        }
+      }
     }
 
     getActiveDramaChatThemes() {
@@ -1094,6 +1264,8 @@
       if (this.activePreset === "revolution") return ["drama_revolution"];
       if (this.activePreset === "martial_law") return ["drama_martial"];
       if (this.activePreset === "democracy") return ["drama_democracy"];
+      if (this.activePreset === "monarchy") return ["drama_monarchy"];
+      if (this.activePreset === "theocracy") return ["drama_theocracy"];
       if (this.activePreset === "oligarchy") return ["drama_oligarchy"];
       if (this.activePreset === "dictatorship") return ["drama_dictatorship"];
       if (this.activePreset === "colonization") return ["drama_colonization"];
@@ -1102,6 +1274,7 @@
       if (this.activePreset === "socialism") return ["drama_socialism"];
       if (this.activePreset === "communism") return ["drama_communism"];
       if (this.activePreset === "altruism") return ["drama_altruism"];
+      if (this.activePreset === "secularism") return ["drama_secularism"];
       if (this.activePreset === "techno_lords") return ["drama_techno"];
       if (this.activePreset === "mad_max") return ["drama_madmax"];
       if (this.activePreset === "full_chaos") return ["drama_chaos"];
@@ -1122,31 +1295,36 @@
       if (climate.tribalism >= 0.68 || hasGroupPrefix("pol:")) {
         themes.push("drama_culture");
       }
+      if (hasGroupPrefix("moral:")) {
+        themes.push("moral_dilemma");
+      }
       return themes;
     }
 
     _sampleCityAmbientChats(dt) {
       if (!this.people || this.people.length === 0) return;
+      const focusOn = this.isDramaChatFocusActive();
+      const stepPeriod = focusOn ? 0.24 : 0.42;
+      const samplesPerTick = focusOn ? 4 : 3;
       this._ambientSampleAccum = (this._ambientSampleAccum || 0) + dt;
       let loops = 0;
-      while (this._ambientSampleAccum >= 0.42 && loops < 2) {
-        this._ambientSampleAccum -= 0.42;
+      while (this._ambientSampleAccum >= stepPeriod && loops < 3) {
+        this._ambientSampleAccum -= stepPeriod;
         loops++;
         const n = this.people.length;
         const shockCat = (this.shock && this.shock.remaining > 0) ? `shock_${this.shock.type}` : null;
         const dramaThemes = this.getActiveDramaChatThemes();
-        for (let s = 0; s < 3; s++) {
+        const hasDrama = dramaThemes.length > 0 || Boolean(shockCat);
+        for (let s = 0; s < samplesPerTick; s++) {
           const p = this.people[(Math.random() * n) | 0];
           if (!p || !p.alive || p.age < 16) continue;
-          const eligible = [];
-          if (shockCat) {
-            eligible.push(shockCat, shockCat);
-          }
-          for (let d = 0; d < dramaThemes.length; d++) {
-            eligible.push(dramaThemes[d], dramaThemes[d]);
-          }
+          const dramaEligible = [];
+          if (shockCat) dramaEligible.push(shockCat);
+          for (let d = 0; d < dramaThemes.length; d++) dramaEligible.push(dramaThemes[d]);
+
+          const everydayEligible = [];
           if (p.partner && p.partner.alive && Math.hypot(p.x - p.partner.x, p.z - p.partner.z) < 48) {
-            eligible.push("couple");
+            everydayEligible.push("couple");
           }
           if (p.age >= 18 && p.childrenIds && p.childrenIds.length > 0) {
             let hasToddler = false;
@@ -1158,8 +1336,8 @@
                 else hasYouth = true;
               }
             }
-            if (hasToddler) eligible.push("toddler");
-            if (hasYouth) eligible.push("youth");
+            if (hasToddler) everydayEligible.push("toddler");
+            if (hasYouth) everydayEligible.push("youth");
           }
           const cx = clamp((p.x / CELL_SIZE) | 0, 0, this.cols - 1);
           const cz = clamp((p.z / CELL_SIZE) | 0, 0, this.slices - 1);
@@ -1182,26 +1360,44 @@
           }
           if (other) {
             if (!p.partner && !other.partner && p.sex !== other.sex && p.age >= 18 && other.age >= 18) {
-              eligible.push("courting");
+              everydayEligible.push("courting");
             }
             if (other.politics !== p.politics) {
-              eligible.push("debate");
-              if (dramaThemes.includes("drama_culture")) eligible.push("debate");
+              everydayEligible.push("debate");
             } else {
-              eligible.push("coalition");
-              if (dramaThemes.includes("drama_culture")) eligible.push("coalition");
+              everydayEligible.push("coalition");
             }
             if (other.religion !== p.religion) {
-              eligible.push("interfaith");
-              if (dramaThemes.includes("drama_revival")) eligible.push("interfaith");
+              everydayEligible.push("interfaith");
+            }
+            if (other.moral !== p.moral && (Math.random() < 0.45 || hasDrama)) {
+              dramaEligible.push("moral_dilemma");
             }
           }
-          if (p.age >= 68) eligible.push("elder");
-          if (p.wealth < 15 || (dramaThemes.includes("drama_gilded") && p.wealth < 30)) eligible.push("struggle");
-          if (p.wealth > 180 || (dramaThemes.includes("drama_gilded") && p.wealth > 90)) eligible.push("affluent");
-          if (other || eligible.length === 0) eligible.push("civic");
-          if (eligible.length > 0) {
-            this.recordAmbientChat(pick(eligible));
+          if (p.age >= 68) everydayEligible.push("elder");
+          if (p.wealth < 15) everydayEligible.push("struggle");
+          if (p.wealth > 180) everydayEligible.push("affluent");
+          if (other || everydayEligible.length === 0) everydayEligible.push("civic");
+
+          if (hasDrama) {
+            const baseDramaPool = [];
+            if (shockCat) baseDramaPool.push(shockCat, shockCat);
+            for (let d = 0; d < dramaThemes.length; d++) baseDramaPool.push(dramaThemes[d], dramaThemes[d]);
+            if (other && other.moral !== p.moral && Math.random() < 0.25) baseDramaPool.push("moral_dilemma");
+            if (Math.random() < 0.84 && baseDramaPool.length > 0) {
+              this.recordAmbientChat(pick(baseDramaPool));
+            } else if (everydayEligible.length > 0 && (this._routineEmitted || 0) * 4 < Math.max(4, this._dramaEmitted || 0)) {
+              this.recordAmbientChat(pick(everydayEligible));
+            } else if (baseDramaPool.length > 0) {
+              this.recordAmbientChat(pick(baseDramaPool));
+            }
+          } else {
+            const calmPool = Math.random() < 0.16 && dramaEligible.includes("moral_dilemma")
+              ? ["moral_dilemma"]
+              : everydayEligible;
+            if (calmPool.length > 0) {
+              this.recordAmbientChat(pick(calmPool));
+            }
           }
         }
       }
@@ -1237,6 +1433,7 @@
       if (k === "wealth:rich") return { kind: 2, val: 2 };
       if (k === "wealth:mid") return { kind: 2, val: 1 };
       if (k === "wealth:poor") return { kind: 2, val: 0 };
+      if (k.startsWith("moral:")) return { kind: 4, val: parseInt(k.slice(6), 10) || 0 };
       return { kind: 3, val: 0 };
     }
 
@@ -1249,6 +1446,7 @@
         if (parsed.val === 0) return p.wealth < q25;
         return p.wealth >= q25 && p.wealth < q75;
       }
+      if (parsed.kind === 4) return p.moral === parsed.val;
       return false;
     }
 
@@ -1476,15 +1674,37 @@
           newPolBias = 0;
         }
       } else if (preset === "dictatorship") {
+        const isGuard = ((this._nextMobId || 1) % 3) !== 0;
         const cap = spots[this.capitalSpotId || 0] || spots[0];
-        const opp = spots.filter((s) => s.id !== cap.id && s.polBias !== 4);
-        originSpot = cap;
-        targetSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : spots[(cap.id + 1) % spots.length];
-        side = 0;
-        groupKey = "pol:4";
-        label = "Iron Guard";
-        color = "#a855f7";
-        newPolBias = 4;
+        if (isGuard) {
+          const opp = spots.filter((s) => s.id !== cap.id && s.polBias !== 4);
+          originSpot = cap;
+          targetSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : spots[(cap.id + 1) % spots.length];
+          side = 0;
+          groupKey = "pol:4";
+          label = "Iron Guard Patrol";
+          color = "#a855f7";
+          newPolBias = 4;
+        } else {
+          const oppSpots = spots.filter((s) => s.id !== cap.id);
+          originSpot = oppSpots.length ? oppSpots[(Math.random() * oppSpots.length) | 0] : spots[spots.length - 1];
+          targetSpot = cap;
+          side = 1;
+          groupKey = "moral:2";
+          label = "Liberty Underground";
+          color = "#38bdf8";
+          newPolBias = 1;
+        }
+      } else if (preset === "monarchy") {
+        const cap = spots[this.capitalSpotId || 0] || spots[0];
+        const opp = spots.filter((s) => s.id !== cap.id);
+        originSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : spots[spots.length - 1];
+        targetSpot = cap;
+        side = 1;
+        groupKey = "moral:2";
+        label = "Succession Rivals";
+        color = "#f59e0b";
+        newPolBias = 1;
       } else if (preset === "communism") {
         const commSpots = spots.filter((s) => s.polBias === 0);
         const opp = spots.filter((s) => s.polBias !== 0);
@@ -1709,10 +1929,67 @@
       }
     }
 
+    _crownMonarch(candidate = null) {
+      const spots = this.hotspots || [];
+      const cap = spots[this.capitalSpotId || 0] || spots[0];
+      for (let i = 0; i < this.people.length; i++) {
+        this.people[i].isMonarch = false;
+      }
+      let nextM = candidate && candidate.alive && candidate.age >= 18 ? candidate : null;
+      if (!nextM && cap) {
+        let bestScore = -1e9;
+        for (let i = 0; i < this.people.length; i++) {
+          const p = this.people[i];
+          if (!p || !p.alive || p.age < 22 || p.age > 68) continue;
+          const dist = Math.hypot(p.x - cap.x, p.z - cap.z);
+          const sc = (p.wealth * 0.4) + (p.moral === 3 || p.moral === 4 ? 18 : 0) - dist * 0.05;
+          if (sc > bestScore) {
+            bestScore = sc;
+            nextM = p;
+          }
+        }
+      }
+      if (!nextM && this.people.length > 0) {
+        nextM = this.people.find((p) => p && p.alive && p.age >= 18) || this.people[0];
+      }
+      if (!nextM) {
+        this.monarchId = -1;
+        return null;
+      }
+      nextM.isMonarch = true;
+      nextM.wealth = Math.max(nextM.wealth, 140);
+      this.monarchId = nextM.id;
+      this.coronations++;
+      const cName = cap ? cap.name : "Aurelia Basin";
+      const cx = cap ? cap.x : nextM.x;
+      const cz = cap ? cap.z : nextM.z;
+      this._emitFx("coronation", cx, 0, cz, "#f59e0b", 135, nextM.id);
+      this._pushLog(nextM, `Year ${Math.floor(this.year)}: Crowned Sovereign of ${cName}`, {
+        type: "politics",
+        badge: "Monarch",
+        text: `Crowned Sovereign at ${cName}`,
+        color: "#f59e0b"
+      });
+      this._recordAction("politics", cx, cz, `${nextM.name} crowned Sovereign`, nextM.id);
+      this._emitChat("coronation", nextM, this._eventChatLine("coronation", { monarch: nextM.name, city: cName }), "#f59e0b", "♛", 4, 12.5);
+      if ((this.socialTrust || 0.5) < 0.46 && (this.mobs || []).length < 2) {
+        this._spawnConflictMob(true);
+      }
+      return nextM;
+    }
+
     applySocialPreset(presetId) {
+      if (presetId === "martial_law") presetId = "dictatorship";
+      if (presetId === "gilded") presetId = "oligarchy";
       this.groupRules = [];
       this.mobs = [];
       this._mobSpawnCd = 0;
+      this._dramaEmitted = 0;
+      this._routineEmitted = 0;
+      for (let i = 0; i < this.people.length; i++) {
+        this.people[i].isMonarch = false;
+      }
+      this.monarchId = -1;
       const spots = this.hotspots || [];
       for (let i = 0; i < spots.length; i++) {
         spots[i].siegeProgress = 0;
@@ -1723,6 +2000,8 @@
       this._electionTimer = 0;
       this._tributeTimer = 0;
       this._aiPulseTimer = 0;
+      this._coronationTimer = 0;
+      this._decreeTimer = 0;
 
       if (presetId === "gilded") {
         this.socialClimate = { tribalism: 0.68, wealthGap: 0.90, volatility: 0.50 };
@@ -1794,6 +2073,36 @@
           this.people[i]._fightTimer = 0;
           this.people[i]._fleeTimer = 0;
         }
+      } else if (presetId === "monarchy") {
+        this.socialClimate = { tribalism: 0.56, wealthGap: 0.68, volatility: 0.38 };
+        this.capitalSpotId = 0;
+        if (spots[0]) spots[0].polBias = 4;
+        this._tributeTimer = 2.6;
+        this._coronationTimer = 24.0;
+        this.addGroupRule("moral:3", "favor");
+        this.addGroupRule("pol:4", "rally");
+        this.addGroupRule("wealth:rich", "favor");
+        this.addGroupRule("moral:2", "rival", "pol:4");
+        this._crownMonarch();
+      } else if (presetId === "theocracy") {
+        this.socialClimate = { tribalism: 0.78, wealthGap: 0.48, volatility: 0.58 };
+        this.stateFaith = 0;
+        if (spots[0]) spots[0].faithBias = 0;
+        this._decreeTimer = 2.2;
+        this.addGroupRule("rel:0", "proselytize");
+        this.addGroupRule("rel:0", "rally");
+        this.addGroupRule("rel:0", "favor");
+        this.addGroupRule("rel:0", "segregate", "rel:4");
+        this.addGroupRule("moral:5", "favor");
+      } else if (presetId === "secularism") {
+        this.socialClimate = { tribalism: 0.22, wealthGap: 0.34, volatility: 0.46 };
+        this.addGroupRule("rel:4", "proselytize");
+        this.addGroupRule("moral:2", "favor");
+        this.addGroupRule("moral:1", "favor");
+        for (let i = 0; i < this.people.length; i++) {
+          this.people[i]._fightTimer = 0;
+          this.people[i]._fleeTimer = 0;
+        }
       } else if (presetId === "oligarchy") {
         this.socialClimate = { tribalism: 0.78, wealthGap: 0.95, volatility: 0.45 };
         this.addGroupRule("wealth:rich", "favor");
@@ -1801,14 +2110,16 @@
         this.addGroupRule("wealth:rich", "rally");
         this.addGroupRule("wealth:poor", "rival", "wealth:rich");
       } else if (presetId === "dictatorship") {
-        this.socialClimate = { tribalism: 0.90, wealthGap: 0.74, volatility: 0.55 };
+        this.socialClimate = { tribalism: 0.92, wealthGap: 0.74, volatility: 0.68 };
         this.capitalSpotId = 0;
         if (spots[0]) spots[0].polBias = 4;
         this._tributeTimer = 1.5;
         this.addGroupRule("pol:4", "favor");
         this.addGroupRule("pol:4", "proselytize");
+        this.addGroupRule("pol:4", "rival", "moral:2");
         this.addGroupRule("pol:4", "rival", "pol:0");
         this.addGroupRule("pol:4", "segregate", "others");
+        this.addGroupRule("pol:4", "rally");
       } else if (presetId === "colonization") {
         this.socialClimate = { tribalism: 0.88, wealthGap: 0.86, volatility: 0.82 };
         const sortedR = spots.slice().sort((a, b) => b.baseRichness - a.baseRichness);
@@ -1928,15 +2239,16 @@
         }
       } else if (
         this.activePreset === "dictatorship" ||
+        this.activePreset === "monarchy" ||
         this.activePreset === "colonization" ||
         this.activePreset === "techno_lords"
       ) {
         this._tributeTimer -= dt;
         if (this._tributeTimer <= 0) {
-          this._tributeTimer = 3.2;
+          this._tributeTimer = this.activePreset === "monarchy" ? 4.4 : 3.2;
           let hubs = [];
           let subjects = [];
-          if (this.activePreset === "dictatorship") {
+          if (this.activePreset === "dictatorship" || this.activePreset === "monarchy") {
             const cap = spots[this.capitalSpotId || 0] || spots[0];
             hubs = [cap];
             subjects = spots.filter((s) => s.id !== cap.id);
@@ -1945,16 +2257,60 @@
             subjects = spots.filter((s) => !s.isMetropole);
           }
           if (hubs.length > 0 && subjects.length > 0) {
-            const tCol = this.activePreset === "dictatorship" ? "#a855f7" : this.activePreset === "techno_lords" ? "#22d3ee" : "#eab308";
+            const tCol = this.activePreset === "dictatorship"
+              ? "#a855f7"
+              : this.activePreset === "monarchy"
+                ? "#f59e0b"
+                : this.activePreset === "techno_lords"
+                  ? "#22d3ee"
+                  : "#eab308";
             for (let i = 0; i < subjects.length; i++) {
               const from = subjects[i];
               const to = hubs[i % hubs.length];
-              from.richness = Math.max(0.55, (from.richness || from.baseRichness) - 0.012);
-              to.richness = Math.min(2.2, (to.richness || to.baseRichness) + 0.015);
+              const drain = this.activePreset === "monarchy" ? 0.006 : 0.012;
+              from.richness = Math.max(0.55, (from.richness || from.baseRichness) - drain);
+              to.richness = Math.min(2.2, (to.richness || to.baseRichness) + drain * 1.25);
               this._emitFx("tribute", from.x, 0, from.z, tCol, 95, -1, { tx: to.x, tz: to.z });
               this.tributePulses++;
             }
           }
+        }
+        if (this.activePreset === "monarchy") {
+          this._coronationTimer -= dt;
+          const curM = this.monarchId >= 0 ? this.getPerson(this.monarchId) : null;
+          if (!curM || !curM.alive || this._coronationTimer <= 0) {
+            this._coronationTimer = 24.0;
+            this._crownMonarch();
+          }
+        }
+      } else if (this.activePreset === "theocracy") {
+        this._decreeTimer -= dt;
+        if (this._decreeTimer <= 0) {
+          this._decreeTimer = 11.5;
+          this.clericalDecrees++;
+          const sFaith = this.stateFaith || 0;
+          const faithObj = RELIGIONS[sFaith] || RELIGIONS[0];
+          for (let h = 0; h < spotCount; h++) {
+            const s = spots[h];
+            this._emitFx("decree", s.x, 0, s.z, "#c084fc", 130, -1);
+          }
+          let spoke = false;
+          for (let i = 0; i < this.people.length; i++) {
+            const p = this.people[i];
+            if (!p || !p.alive) continue;
+            if (p.religion !== sFaith && p.religionCooldown <= 0 && p.moral !== 2 && Math.random() < 0.035) {
+              p.religion = sFaith;
+              p.religionCooldown = 18;
+              p.conversions++;
+              p.faithStrength = clamp(randRange(0.65, 0.94), 0.2, 1.0);
+            }
+            if (!spoke && p.age >= 20 && p.religion === sFaith) {
+              spoke = true;
+              const sInfo = spots[this.capitalSpotId || 0] || spots[0];
+              this._emitChat("decree", p, this._eventChatLine("decree", { faith: faithObj.name, city: sInfo ? sInfo.name : "Sanctuary" }), "#c084fc", "✧", 4, 11.5);
+            }
+          }
+          this._recordAction("faith", spots[0].x, spots[0].z, `${faithObj.name} Clerical Decree #${this.clericalDecrees}`, -1);
         }
       } else if (this.activePreset === "ai_governance") {
         this._aiPulseTimer -= dt;
@@ -2379,6 +2735,16 @@
         0,
         1
       );
+      const pName = this.activePreset;
+      let targetTrust = 0.68 - tribal * 0.22 - Math.max(0, wGap - 0.45) * 0.28 - (this.conflictIntensity || 0) * 0.46;
+      if (pName === "altruism" || pName === "democracy" || pName === "socialism") targetTrust += 0.22;
+      else if (pName === "ai_governance" || pName === "secularism") targetTrust += 0.14;
+      else if (pName === "monarchy") targetTrust += 0.05;
+      else if (pName === "dictatorship" || pName === "colonization" || pName === "techno_lords") targetTrust -= 0.16;
+      else if (pName === "mad_max" || pName === "full_chaos") targetTrust -= 0.32;
+      targetTrust = clamp(targetTrust, 0.05, 0.98);
+      this.socialTrust = clamp((this.socialTrust !== undefined ? this.socialTrust : 0.68) + (targetTrust - (this.socialTrust !== undefined ? this.socialTrust : 0.68)) * Math.min(1, dt * 0.35), 0.05, 0.98);
+      const trustNow = this.socialTrust;
       const highConflict = this._isHighConflictPreset();
       const cityWarActive = this.activePreset === "city_war";
       const conflictActive = highConflict || volat >= 0.65;
@@ -2448,6 +2814,7 @@
         const prevAge = p.age;
         p.age += dYears;
         if (p._careChatCd > 0) p._careChatCd -= dt;
+        if (p._moralChatCd > 0) p._moralChatCd -= dt;
         if (p._migChatCd > 0) p._migChatCd -= dt;
         if (p._clashCd > 0) p._clashCd -= dt;
         if (p._fightTimer > 0) p._fightTimer = Math.max(0, p._fightTimer - dt);
@@ -2463,6 +2830,26 @@
         if (p.bondCooldown > 0) p.bondCooldown -= dYears;
         if (p.religionCooldown > 0) p.religionCooldown -= dYears;
         if (p.politicsCooldown > 0) p.politicsCooldown -= dYears;
+        if (p.moralCooldown > 0) p.moralCooldown -= dYears;
+        if (p.age >= 14 && p.age <= 34 && (p.moralCooldown || 0) <= 0 && Math.random() < 0.008 * dt) {
+          let shiftMoral = -1;
+          if (pName === "dictatorship" || pName === "colonization" || pName === "techno_lords") {
+            shiftMoral = Math.random() < 0.65 ? 2 : 1;
+          } else if (pName === "mad_max" || pName === "full_chaos" || trustNow < 0.34) {
+            shiftMoral = Math.random() < 0.58 ? 4 : 3;
+          } else if (pName === "theocracy" || pName === "revival") {
+            shiftMoral = 5;
+          } else if (pName === "altruism" || pName === "democracy" || trustNow > 0.78) {
+            shiftMoral = Math.random() < 0.58 ? 0 : 1;
+          } else if (pName === "secularism") {
+            shiftMoral = Math.random() < 0.55 ? 2 : 1;
+          }
+          if (shiftMoral >= 0 && shiftMoral !== p.moral) {
+            p.moral = shiftMoral;
+            p.moralCooldown = 20;
+            p.moralStrength = clamp(randRange(0.50, 0.90), 0.25, 1.0);
+          }
+        }
         if (p.immune > 0) p.immune -= dt;
         if (p.age >= 15 && p.age < 35) {
           if (p.polStrength < 0.72) p.polStrength = Math.min(0.72, p.polStrength + 0.018 * dYears);
@@ -2794,9 +3181,10 @@
                           sAz -= (dz / d) * outRepelBase * convScale;
                         }
 
-                        if (this.activePreset === "altruism") {
-                          if (p.wealth > other.wealth + 18 && other.wealth < q50 && Math.random() < 0.10 * dt * 3) {
-                            const giftAmt = Math.min((p.wealth - other.wealth) * 0.14, 9);
+                        if (this.activePreset === "altruism" || (p.moral === 0 && trustNow > 0.48)) {
+                          const shareProb = this.activePreset === "altruism" ? 0.10 : (0.025 * (0.6 + trustNow));
+                          if (p.wealth > other.wealth + 18 && other.wealth < q50 && Math.random() < shareProb * dt * 3) {
+                            const giftAmt = Math.min((p.wealth - other.wealth) * (this.activePreset === "altruism" ? 0.14 : 0.08), this.activePreset === "altruism" ? 9 : 4.5);
                             if (giftAmt > 0.5) {
                               p.wealth = Math.max(0, p.wealth - giftAmt);
                               other.wealth += giftAmt;
@@ -2804,13 +3192,23 @@
                               this._emitFx("gift", other.x, 0, other.z, "#34d399", 24, p.id);
                               if ((p._careChatCd || 0) <= 0) {
                                 p._careChatCd = 24;
-                                this._emitChat("gift", p, this._eventChatLine("gift", { target: other.name.split(" ")[0] }), "#34d399", "♥", 3, 11.0, other.id);
+                                this._emitChat("gift", p, this._eventChatLine("gift", { target: other.name.split(" ")[0] }), "#34d399", "♥", 4, 11.0, other.id);
                               }
                             }
                           }
                           if (p.health > 0.65 && (other.health < 0.62 || other.infected > 0)) {
-                            other.health = clamp(other.health + 0.08 * dt, 0, 0.96);
+                            other.health = clamp(other.health + (this.activePreset === "altruism" ? 0.08 : 0.04) * dt, 0, 0.96);
                           }
+                        }
+
+                        if (
+                          p.moral === 2 &&
+                          (p._moralChatCd || 0) <= 0 &&
+                          (pName === "dictatorship" || pName === "techno_lords" || pName === "colonization" || pName === "theocracy" || pName === "ai_governance") &&
+                          Math.random() < 0.008 * dt * 3
+                        ) {
+                          p._moralChatCd = 38;
+                          this._emitChat("moral_dissent", p, this._eventChatLine("moral_dissent", { moral: "Liberty" }), "#38bdf8", "✦", 4, 11.5, other.id);
                         }
 
                         if (other._fightTimer > 0 && (p.age < 17 || p.age >= 60 || p.health <= 0.34)) {
@@ -2850,7 +3248,9 @@
                             sAx -= (dx / d) * 34;
                             sAz -= (dz / d) * 34;
                           }
-                          const clashProb = (conflictActive ? (0.095 + volat * 0.14) : (0.045 + volat * 0.08)) * dt * 3;
+                          const compassionVeto = (p.moral === 0 || other.moral === 0) && this.activePreset !== "full_chaos" ? 0.25 : 1.0;
+                          const trustDamp = trustNow > 0.70 ? 0.72 : trustNow < 0.35 ? 1.25 : 1.0;
+                          const clashProb = (conflictActive ? (0.095 + volat * 0.14) : (0.045 + volat * 0.08)) * compassionVeto * trustDamp * dt * 3;
                           if (bothAdults && d2 < 1225 && (p._clashCd || 0) <= 0 && Math.random() < clashProb) {
                             p._clashCd = conflictActive ? 5.5 : 14;
                             other._clashCd = conflictActive ? 5.5 : 14;
@@ -3123,7 +3523,9 @@
             for (let rr = 0; rr < segRules.length && !coupleRuleClash; rr++) {
               if (this._pairMatchesRule(p, partner, segRules[rr], q25, q75)) coupleRuleClash = true;
             }
-            const clashMult = 1 + tribal * 3.5 + (coupleRuleClash ? 4.0 : 0);
+            const sanctityShield = (p.moral === 5 || partner.moral === 5) ? 0.5 : 1.0;
+            const trustCoupleMult = trustNow > 0.70 ? 0.70 : trustNow < 0.35 ? 1.35 : 1.0;
+            const clashMult = (1 + tribal * 3.5 + (coupleRuleClash ? 4.0 : 0)) * sanctityShield * trustCoupleMult;
             if ((polClash || faithClash || coupleRuleClash) && Math.random() < 0.025 * clashMult * dYears * 3) {
               let hasYoungChild = false;
               for (let k = 0; k < p.childrenIds.length; k++) {
@@ -3165,11 +3567,12 @@
         if ((shockType === "famine" || shockType === "plague") && p.religion !== 4) {
           p.faithStrength = clamp(p.faithStrength + 0.03 * dYears, 0.15, 0.98);
         } else if (
-          (shockType === "boom" || p.wealth > q75) &&
+          (shockType === "boom" || p.wealth > q75 || pName === "secularism") &&
+          pName !== "theocracy" &&
           relOpenness > 0 &&
           p.religion !== 4 &&
-          p.faithStrength < 0.45 &&
-          Math.random() < 0.018 * relOpenness * dYears
+          (p.faithStrength < 0.45 || pName === "secularism") &&
+          Math.random() < (pName === "secularism" ? 0.055 : 0.018) * (p.moral === 5 ? 0.45 : 1.0) * relOpenness * dYears
         ) {
           p.religion = 4;
           p.religionCooldown = 18;
@@ -3473,12 +3876,17 @@
         let regimeHealthAdj = 0;
         if (this.activePreset === "socialism" || this.activePreset === "altruism" || this.activePreset === "ai_governance") {
           regimeHealthAdj = 0.10;
+        } else if (this.activePreset === "secularism") {
+          regimeHealthAdj = 0.08;
+        } else if (this.activePreset === "monarchy" && curCityId === (this.capitalSpotId || 0)) {
+          regimeHealthAdj = 0.04;
         } else if (this.activePreset === "oligarchy" || this.activePreset === "techno_lords") {
           regimeHealthAdj = p.wealth > q75 ? 0.08 : p.wealth < q25 ? -0.05 : 0;
         } else if (this.activePreset === "mad_max" && curCityId !== 0) {
           regimeHealthAdj = -0.14;
         }
-        const targetHealth = clamp(0.78 + vit * 0.18 + wealthHealthAdj + envHealthAdj - ageHealthWear + shockHealthAdj + careHealthAdj + regimeHealthAdj, 0.24, 0.99);
+        const trustHealthAdj = (trustNow - 0.55) * 0.06;
+        const targetHealth = clamp(0.78 + vit * 0.18 + wealthHealthAdj + envHealthAdj - ageHealthWear + shockHealthAdj + careHealthAdj + regimeHealthAdj + trustHealthAdj, 0.24, 0.99);
 
         let healthDelta = (targetHealth - p.health) * 0.16 * dt;
         if (p.wealth < 1.5) healthDelta -= 0.025 * dt;
@@ -3576,8 +3984,10 @@
           wealth: 5 + mGift + fGift,
           politics: childPol,
           religion: childRel,
+          moral: this._pickChildMoral(mother, father),
           polStrength: clamp((mother.polStrength + father.polStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
           faithStrength: clamp((mother.faithStrength + father.faithStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
+          moralStrength: clamp(((mother.moralStrength || 0.6) + (father.moralStrength || 0.6)) * 0.5 + randRange(-0.16, 0.16), 0.22, 0.98),
           generation: Math.max(mother.generation, father.generation) + 1,
           surname: Math.random() < 0.5 ? father.surname : mother.surname,
           parentIds: [mother.id, father.id],
@@ -3800,6 +4210,16 @@
           p.partner = null;
           p.wealth = 0;
           p.trailCount = 0;
+          if (p.id === this.monarchId) {
+            p.isMonarch = false;
+            this.monarchId = -1;
+            if (this.activePreset === "monarchy") {
+              const heir = p.childrenIds
+                .map((cid) => this.archive.get(cid))
+                .find((c) => c && c.alive && c.age >= 18);
+              this._crownMonarch(heir || null);
+            }
+          }
         }
         this.people = this.people.filter((p) => !deadSet.has(p.id));
       }
@@ -4133,8 +4553,10 @@
           wealth: 5 + mGift + fGift,
           politics: childPol,
           religion: childRel,
+          moral: this._pickChildMoral(mother, father),
           polStrength: clamp((mother.polStrength + father.polStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
           faithStrength: clamp((mother.faithStrength + father.faithStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
+          moralStrength: clamp(((mother.moralStrength || 0.6) + (father.moralStrength || 0.6)) * 0.5 + randRange(-0.16, 0.16), 0.22, 0.98),
           generation: Math.max(mother.generation, father.generation) + 1,
           surname: Math.random() < 0.5 ? father.surname : mother.surname,
           parentIds: [mother.id, father.id],
@@ -4631,8 +5053,10 @@
       const n = this.people.length;
       const numPol = COALITIONS.length;
       const numRel = RELIGIONS.length;
+      const numMor = MORALS.length;
       const polCounts = new Array(numPol).fill(0);
       const relCounts = new Array(numRel).fill(0);
+      const moralCounts = new Array(numMor).fill(0);
       const polRelMatrix = new Array(numPol * numRel).fill(0);
       const wealths = new Array(n);
       let wealthSum = 0;
@@ -4645,8 +5069,19 @@
         ageSum += p.age;
         polCounts[p.politics]++;
         relCounts[p.religion]++;
+        moralCounts[p.moral | 0]++;
         polRelMatrix[p.politics * numRel + p.religion]++;
       }
+
+      let bestMorId = 0;
+      for (let m = 1; m < numMor; m++) {
+        if (moralCounts[m] > moralCounts[bestMorId]) bestMorId = m;
+      }
+      const leadingMoral = {
+        id: bestMorId,
+        name: MORALS[bestMorId].name,
+        pct: n > 0 ? Math.round((moralCounts[bestMorId] / n) * 100) : 0
+      };
 
       let bestPolId = 0;
       for (let c = 1; c < numPol; c++) {
@@ -4695,6 +5130,13 @@
         leadingBloc,
         shock: this.shock ? { ...this.shock } : null,
         tensionLevel: this.tensionLevel || 0,
+        socialTrust: this.socialTrust !== undefined ? this.socialTrust : 0.68,
+        moralCounts,
+        leadingMoral,
+        monarchId: this.monarchId !== undefined ? this.monarchId : -1,
+        coronations: this.coronations || 0,
+        clericalDecrees: this.clericalDecrees || 0,
+        stateFaith: this.stateFaith || 0,
         conflictIntensity: this.conflictIntensity || 0,
         warCasualties: this.warCasualties || 0,
         hallCaptures: this.hallCaptures || 0,
