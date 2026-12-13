@@ -1,0 +1,23 @@
+{
+  "name": "Ethos — Living Society Simulation",
+  "short_name": "Ethos",
+  "description": "A 3D living social experiment where 3,000+ citizens bond, debate, shift coalitions, and react to your rules and shocks.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#070b14",
+  "theme_color": "#0a1120",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/ethos-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
