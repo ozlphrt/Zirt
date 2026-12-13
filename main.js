@@ -51,6 +51,7 @@
   const btnResetCam = document.getElementById("btn-reset-cam");
   const shockDropdown = document.getElementById("shock-dropdown");
   const shockPillBtn = document.getElementById("shock-pill-btn");
+  const shockPillLabel = document.getElementById("shock-pill-label");
   const shockMenu = document.getElementById("shock-menu");
   const btnBoom = document.getElementById("shock-boom");
   const btnFamine = document.getElementById("shock-famine");
@@ -4896,15 +4897,26 @@
     hudPillText.textContent = `${stats.pop.toLocaleString()} · Yr ${Math.floor(stats.year)}`;
     chartPopMeta.innerHTML = `<span class="birth-stat">&uarr;${stats.births.toLocaleString()}</span> <span class="death-stat">&darr;${stats.deaths.toLocaleString()}</span>`;
 
+    if (shockStatus) {
+      shockStatus.style.display = "none";
+    }
     if (stats.shock) {
       const labels = { boom: "Boom", famine: "Famine", plague: "Plague" };
-      shockStatus.style.display = "";
-      shockStatus.textContent = `${labels[stats.shock.type]} ${Math.ceil(stats.shock.remaining)}s`;
+      const shockLabel = `${labels[stats.shock.type]} ${Math.ceil(stats.shock.remaining)}s`;
+      if (shockPillLabel) shockPillLabel.textContent = shockLabel;
+      if (shockPillBtn) {
+        shockPillBtn.classList.add("has-shock");
+        shockPillBtn.setAttribute("data-tip", `Active shock: ${shockLabel} · Tap to trigger another`);
+      }
       btnBoom.classList.toggle("active", stats.shock.type === "boom");
       btnFamine.classList.toggle("active", stats.shock.type === "famine");
       btnPlague.classList.toggle("active", stats.shock.type === "plague");
     } else {
-      shockStatus.style.display = "none";
+      if (shockPillLabel) shockPillLabel.textContent = "Shock";
+      if (shockPillBtn) {
+        shockPillBtn.classList.remove("has-shock");
+        shockPillBtn.setAttribute("data-tip", "Trigger a world shock");
+      }
       btnBoom.classList.remove("active");
       btnFamine.classList.remove("active");
       btnPlague.classList.remove("active");

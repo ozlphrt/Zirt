@@ -353,7 +353,7 @@
         let clear = true;
         for (let h = 0; h < this.hotspots.length; h++) {
           const s = this.hotspots[h];
-          if (Math.hypot(fx - s.x, fz - s.z) < s.radius * 0.92) {
+          if (Math.hypot(fx - s.x, fz - s.z) < s.radius * 1.05) {
             clear = false;
             break;
           }
@@ -369,7 +369,7 @@
       }
 
       for (let i = 0; i < this.hotspots.length; i++) {
-        this.hotspots[i].hillHeight = randRange(46, 62);
+        this.hotspots[i].hillHeight = randRange(48, 64);
       }
 
       let minY = Infinity;
@@ -409,6 +409,8 @@
             const eb = quintic(clamp(edgeDist / 110, 0, 1));
             h *= 0.30 + 0.70 * eb;
           }
+
+          if (h > 30) h = 30;
 
           for (let sIdx = 0; sIdx < this.hotspots.length; sIdx++) {
             const s = this.hotspots[sIdx];
@@ -467,18 +469,44 @@
         const t = faithBiases[i]; faithBiases[i] = faithBiases[j]; faithBiases[j] = t;
       }
 
-      const anchors = [
-        [this.worldW * 0.195, this.worldD * 0.27],
-        [this.worldW * 0.500, this.worldD * 0.27],
-        [this.worldW * 0.805, this.worldD * 0.27],
-        [this.worldW * 0.195, this.worldD * 0.73],
-        [this.worldW * 0.500, this.worldD * 0.73],
-        [this.worldW * 0.805, this.worldD * 0.73]
-      ];
+      const marginX = Math.min(520, this.worldW * 0.14);
+      const marginZ = Math.min(460, this.worldD * 0.16);
+      const baseMinSep = Math.min(this.worldW, this.worldD) * 0.33;
+      const placed = [];
       for (let i = 0; i < HOTSPOT_NAMES.length; i++) {
-        const anchor = anchors[i];
-        const x = clamp(anchor[0] + randRange(-65, 65), 480, this.worldW - 480);
-        const z = clamp(anchor[1] + randRange(-55, 55), 440, this.worldD - 440);
+        let chosen = null;
+        let minSep = baseMinSep;
+        for (let round = 0; round < 6 && !chosen; round++) {
+          const valid = [];
+          let best = null;
+          let bestD = -1;
+          for (let t = 0; t < 48; t++) {
+            const cx = randRange(marginX, this.worldW - marginX);
+            const cz = randRange(marginZ, this.worldD - marginZ);
+            let nearest = Infinity;
+            for (let k = 0; k < placed.length; k++) {
+              const d = Math.hypot(cx - placed[k][0], cz - placed[k][1]);
+              if (d < nearest) nearest = d;
+            }
+            if (nearest >= minSep) valid.push([cx, cz]);
+            if (nearest > bestD) {
+              bestD = nearest;
+              best = [cx, cz];
+            }
+          }
+          if (valid.length > 0) {
+            chosen = valid[(Math.random() * valid.length) | 0];
+          } else if (round === 5) {
+            chosen = best;
+          } else {
+            minSep *= 0.92;
+          }
+        }
+        placed.push(chosen);
+      }
+
+      for (let i = 0; i < HOTSPOT_NAMES.length; i++) {
+        const [x, z] = placed[i];
         spots.push({
           id: i,
           name: HOTSPOT_NAMES[i],

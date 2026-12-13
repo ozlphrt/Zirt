@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Ethos" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=1.5.5" />
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.5.5" />
-  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.5.5" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.5.5" />
-  <link rel="stylesheet" href="styles.css?v=1.5.5" />
+  <link rel="manifest" href="manifest.json?v=1.5.6" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.5.6" />
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.5.6" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.5.6" />
+  <link rel="stylesheet" href="styles.css?v=1.5.6" />
 </head>
 <body>
   <canvas id="sim-canvas"></canvas>
@@ -28,7 +28,7 @@
 
   <!-- Top-Left Ethos Brand Badge -->
   <div class="brand-badge" aria-label="Ethos">
-    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.5.5" alt="Ethos" width="36" height="36" />
+    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.5.6" alt="Ethos" width="64" height="64" />
   </div>
 
   <!-- Bottom-Left Color Lens Pull-Down Pill -->
@@ -134,7 +134,7 @@
         <button id="shock-plague" type="button" class="pill-btn shock-plague" role="menuitem">Plague</button>
       </div>
       <button id="shock-pill-btn" type="button" class="pill-btn shock-trigger-btn" aria-haspopup="true" aria-expanded="false" aria-controls="shock-menu" data-tip="Trigger a world shock">
-        <span>Shock</span>
+        <span id="shock-pill-label">Shock</span>
         <span class="shock-caret" aria-hidden="true">&#9652;</span>
       </button>
       <span id="shock-status" class="shock-badge" style="display:none;"></span>
@@ -470,8 +470,8 @@
   </div>
 
   <audio id="demo-audio" playsinline webkit-playsinline preload="auto" style="display:none"></audio>
-  <script src="sim.js?v=1.5.5"></script>
-  <script src="renderer.js?v=1.5.5"></script>
-  <script src="main.js?v=1.5.5"></script>
+  <script src="sim.js?v=1.5.6"></script>
+  <script src="renderer.js?v=1.5.6"></script>
+  <script src="main.js?v=1.5.6"></script>
 </body>
 </html>

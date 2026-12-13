@@ -275,13 +275,15 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  font-variant-numeric: tabular-nums;
   color: #f6c97a;
   border-color: rgba(212, 162, 89, 0.30);
   background: rgba(212, 162, 89, 0.08);
 }
 
 .shock-trigger-btn:hover,
-.shock-trigger-btn.open {
+.shock-trigger-btn.open,
+.shock-trigger-btn.has-shock {
   background: rgba(212, 162, 89, 0.20);
   border-color: rgba(212, 162, 89, 0.56);
   color: #fde68a;
@@ -752,7 +754,7 @@ body {
   align-items: center;
   gap: 0;
   padding: 4px;
-  border-radius: 12px;
+  border-radius: 17px;
   background: rgba(11, 16, 28, 0.72);
   border: 1px solid rgba(148, 163, 184, 0.22);
   backdrop-filter: blur(14px);
@@ -763,9 +765,9 @@ body {
 }
 
 .brand-badge-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
+  width: 64px;
+  height: 64px;
+  border-radius: 13px;
   display: block;
   flex-shrink: 0;
 }
@@ -3190,12 +3192,12 @@ body {
     top: 10px;
     left: 10px;
     padding: 3px;
-    border-radius: 10px;
+    border-radius: 14px;
   }
   .brand-badge-icon {
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
+    width: 50px;
+    height: 50px;
+    border-radius: 11px;
   }
   .brand-badge-name {
     font-size: 14px;

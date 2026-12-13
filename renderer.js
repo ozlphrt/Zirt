@@ -339,7 +339,7 @@
       float insideMask = smoothstep(28.0, 0.0, outDist);
       vec3 fogSkyCol = evalMoodSky(normalize(v_pos - u_camPos), 0.0, false, u_tension, u_wasteland, u_aiGlow);
       float edgeDist = min(min(v_pos.x, u_dims.x - v_pos.x), min(v_pos.z, u_dims.y - v_pos.z));
-      float innerMist = outDist < 1.0 ? smoothstep(130.0, 0.0, edgeDist) * 0.14 : 0.14;
+      float innerMist = smoothstep(130.0, 0.0, max(edgeDist, 0.0)) * 0.14;
       float edgeFog = smoothstep(0.0, 960.0, outDist);
       float distFog = smoothstep(1250.0, 4000.0, camDist) * 0.86;
       float fogAmt = clamp(1.0 - (1.0 - edgeFog) * (1.0 - distFog) * (1.0 - innerMist), 0.0, 1.0);
@@ -360,7 +360,7 @@
         float gMicro = gridLine(v_pos.xz, 5.0) * insideMask;
         float gMid = gridLine(v_pos.xz, 20.0) * mix(0.22 * exp(-outDist / 180.0), 1.0, insideMask);
         float gMajor = gridLine(v_pos.xz, 80.0) * mix(exp(-outDist / 380.0), 1.0, insideMask);
-        float gridEdgeFade = outDist < 1.0 ? smoothstep(0.0, 75.0, edgeDist) : exp(-outDist / 110.0);
+        float gridEdgeFade = smoothstep(-180.0, 60.0, edgeDist);
         float g = max(gMicro * 0.065, max(gMid * 0.105, gMajor * 0.175)) * gridEdgeFade;
 
         vec3 col = baseSlate * lightTerm
@@ -5449,35 +5449,8 @@
         gl.disable(gl.POLYGON_OFFSET_FILL);
       }
 
-      // ---- Pass 3: Visible Territory Boundaries, Perimeter Trim, Trails, & FX Streaks ----
+      // ---- Pass 3: Trails & FX Streaks ----
       let lVerts = 0;
-      const W = sim.worldW;
-      const D = sim.worldD;
-      const lineSegs = 32;
-      const pushTerrainLine = (x1, z1, x2, z2, yOff, r, g, b, a) => {
-        let px = x1;
-        let pz = z1;
-        let py = (sim.getTerrainHeight ? sim.getTerrainHeight(px, pz) : 0) + yOff;
-        for (let s = 1; s <= lineSegs; s++) {
-          const u = s / lineSegs;
-          const nx = x1 + (x2 - x1) * u;
-          const nz = z1 + (z2 - z1) * u;
-          const ny = (sim.getTerrainHeight ? sim.getTerrainHeight(nx, nz) : 0) + yOff;
-          lVerts = this._pushLine(lVerts, px, py, pz, nx, ny, nz, r, g, b, a);
-          px = nx; py = ny; pz = nz;
-        }
-      };
-      // Crisp glowing plate perimeter trim + 24px walkable boundary inset
-      pushTerrainLine(0, 0, W, 0, 0.70, 0.52, 0.76, 0.86, 0.65);
-      pushTerrainLine(W, 0, W, D, 0.70, 0.52, 0.76, 0.86, 0.65);
-      pushTerrainLine(W, D, 0, D, 0.70, 0.52, 0.76, 0.86, 0.65);
-      pushTerrainLine(0, D, 0, 0, 0.70, 0.52, 0.76, 0.86, 0.65);
-
-      const mPad = 24;
-      pushTerrainLine(mPad, mPad, W - mPad, mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
-      pushTerrainLine(W - mPad, mPad, W - mPad, D - mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
-      pushTerrainLine(W - mPad, D - mPad, mPad, D - mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
-      pushTerrainLine(mPad, D - mPad, mPad, mPad, 0.55, 0.43, 0.64, 0.72, 0.24);
 
       if (showTrails) {
         for (let i = 0; i < n; i++) {
