@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ethos · Landscape study</title>
+<style>
+  body{margin:0;background:#182c32;color:ivory;font:14px system-ui}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+  nav,header{position:fixed;display:flex;gap:5px;align-items:center;background:#0b2025df;border:1px solid #ffffff30;border-radius:16px;padding:7px;backdrop-filter:blur(12px)}
+  header{top:16px;left:16px;padding:10px 16px;gap:14px}
+  nav{bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;flex-wrap:wrap;justify-content:center}
+  button,a{color:inherit;font:600 13px system-ui;text-decoration:none}
+  button{border:0;background:transparent;padding:9px 12px;border-radius:10px;cursor:pointer}
+  button:hover,button[aria-pressed=true]{color:#183632;background:#d9eed6}
+  small{color:#c3d6d0}
+  @media(max-width:550px){small{display:none}}
+</style>
+<canvas id="scene" aria-label="Landscape preview"></canvas>
+<header><b>ETHOS</b><small>Drag to orbit · Scroll to zoom</small><a href="index.html">Open game ↗</a></header>
+<nav>
+  <button id="valley">Valley</button><button id="crossing">Next bridge</button>
+  <button id="woods">Grove</button><button id="rocks">Boulders</button>
+  <button id="town">Town</button><button id="people" aria-pressed="false">Citizens</button>
+  <button id="grid" aria-pressed="false">Grid</button><button id="renew">New map</button>
+</nav>
+<script src="sim.js?v=1.10.0"></script>
+<script src="renderer.js?v=1.10.0"></script>
+<script>
+  const sim=new SocietySim(), canvas=document.querySelector("canvas");
+  const renderer=new SocietyRenderer(canvas,sim);
+  const button=id=>document.getElementById(id);
+  let index=1, showPeople=false, showGrid=false, last=0;
+  function view(x,z,distance,pitch,yaw) {
+    Object.assign(renderer,{targetX:x,targetZ:z,targetY:sim.getTerrainHeight(x,z),distance,pitch,yaw});
+    renderer._syncCamGoals();
+    renderer._updateCamera(true);
+  }
+  function bridge(){
+    const b=sim.watershed.bridges[index++%sim.watershed.bridges.length];
+    view(b.x,b.z,315,0.41,b.vertical?0.57:2.14);
+  }
+  button("valley").onclick=()=>view(sim.worldW/2,sim.worldD/2,3450,1.08,0.12);
+  button("crossing").onclick=bridge;
+  function inspect(kind, minSize, distance) {
+    const items=renderer.landMeshes[kind].instances;
+    for (let i=0; i<items.length; i+=12) {
+      if(items[i+3] < minSize || sim.bankDistance(items[i],items[i+2])>200) continue;
+      view(items[i],items[i+2],distance,0.32,0.48);
+      renderer.targetY+=items[i+4];
+      break;
+    }
+  }
+  button("woods").onclick=()=>inspect("crown",11,129);
+  button("rocks").onclick=()=>inspect("stone",8,112);
+  button("town").onclick=()=>view(sim.hotspots[0].x,sim.hotspots[0].z,540,0.48,0.7);
+  button("grid").onclick=e=>e.currentTarget.setAttribute("aria-pressed",String(showGrid=!showGrid));
+  button("people").onclick=e=>e.currentTarget.setAttribute("aria-pressed",String(showPeople=!showPeople));
+  button("renew").onclick=()=>{sim.reset();index=1;bridge()};
+  let drag;
+  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]};
+  canvas.onlostpointercapture=()=>drag=null;
+  canvas.onpointermove=e=>{
+    if(!drag)return;
+    renderer.yaw-=(e.clientX-drag[0])*0.006;
+    renderer.pitch=Math.max(0.12,Math.min(1.48,renderer.pitch+(e.clientY-drag[1])*0.005));
+    drag=[e.clientX,e.clientY];
+  };
+  canvas.onwheel=e=>renderer.distance=Math.max(105,Math.min(5600,renderer.distance*Math.exp(e.deltaY*0.001)));
+  window.onresize=()=>renderer.resize();
+  bridge();
+  function frame(ms){
+    if(showPeople)sim.step(Math.min((ms-last)/1000,0.05));
+    last=ms;
+    renderer._updateCamera(true);
+    renderer.render({lens:"politics",showGrid,hideCitizens:!showPeople,nowSec:ms/1000});
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</html>

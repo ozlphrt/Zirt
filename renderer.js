@@ -306,6 +306,9 @@
     uniform vec2 u_dims;
     uniform vec3 u_camPos;
     uniform sampler2D u_heatmapTex;
+    uniform sampler2D u_landMap;
+    uniform float u_grid;
+    uniform float u_time;
     uniform float u_showHeatmap;
     uniform int u_spotCount;
     uniform vec4 u_spots[6]; // x, z, radius, pulseAlpha
@@ -370,7 +373,7 @@
       float edgeDist = min(min(v_pos.x, u_dims.x - v_pos.x), min(v_pos.z, u_dims.y - v_pos.z));
       float innerMist = smoothstep(130.0, 0.0, max(edgeDist, 0.0)) * 0.14;
       float edgeFog = smoothstep(0.0, 960.0, outDist);
-      float distFog = smoothstep(1250.0, 4000.0, camDist) * 0.86;
+      float distFog = smoothstep(1500.0, 5500.0, camDist) * 0.64;
       float fogAmt = clamp(1.0 - (1.0 - edgeFog) * (1.0 - distFog) * (1.0 - innerMist), 0.0, 1.0);
 
       // Top terrain surface vs extruded architectural skirt walls
@@ -383,7 +386,7 @@
         }
         vec3 rakingSun = normalize(vec3(0.68, 0.46, 0.52));
         vec3 backFill = normalize(vec3(-0.62, 0.38, -0.56));
-        float bumpStrength = smoothstep(1800.0, 180.0, camDist) * plazaFlat * 2.8;
+        float bumpStrength = (1.0-smoothstep(120.0, 800.0, camDist)) * plazaFlat * 0.32;
         float mh = 0.5;
         vec3 nSurf = n;
         if (bumpStrength > 0.02) {
@@ -398,29 +401,61 @@
         float diffBack = max(dot(nSurf, backFill), 0.0);
         vec3 lightSurf = vec3(0.28, 0.32, 0.42) + vec3(1.18, 0.94, 0.72) * (1.02 * diffSurf) + vec3(0.22, 0.32, 0.48) * (0.34 * diffBack);
 
-        vec2 center = u_dims * 0.5;
-        float radial = length((v_pos.xz - center) / center);
-        float hNorm = clamp((v_pos.y + 52.0) / 128.0, 0.0, 1.0);
-        vec3 valleySlate = vec3(0.036, 0.052, 0.098);
-        vec3 midSlate = vec3(0.062, 0.088, 0.148);
-        vec3 hillSlate = vec3(0.096, 0.132, 0.204);
-        vec3 elevCol = hNorm < 0.5
-          ? mix(valleySlate, midSlate, hNorm * 2.0)
-          : mix(midSlate, hillSlate, (hNorm - 0.5) * 2.0);
-        vec3 baseSlate = mix(elevCol, vec3(0.030, 0.044, 0.086), clamp(radial * 0.55, 0.0, 0.45));
-        float slope = clamp(1.0 - nSurf.y, 0.0, 1.0);
-        baseSlate = mix(baseSlate, vec3(0.145, 0.175, 0.245), smoothstep(0.05, 0.30, slope) * 0.78);
-        baseSlate = mix(baseSlate, vec3(0.020, 0.030, 0.062), smoothstep(0.32, 0.0, hNorm) * 0.55);
-        baseSlate *= (0.85 + 0.30 * mh * plazaFlat);
-
-        float gMicro = (insideMask > 0.01 && camDist < 1400.0) ? gridLine(v_pos.xz, 5.0) * insideMask : 0.0;
-        float gMid = gridLine(v_pos.xz, 20.0) * mix(0.22 * exp(-outDist / 180.0), 1.0, insideMask);
-        float gMajor = gridLine(v_pos.xz, 80.0) * mix(exp(-outDist / 380.0), 1.0, insideMask);
-        float gridEdgeFade = smoothstep(-180.0, 60.0, edgeDist);
-        float g = max(gMicro * 0.065, max(gMid * 0.105, gMajor * 0.175)) * gridEdgeFade;
-
-        vec3 col = baseSlate * lightSurf
-                 + vec3(0.52, 0.72, 0.82) * g;
+        vec4 land = texture(u_landMap,v_pos.xz/u_dims);
+        float bank = land.r*255.0-128.0;
+        float patchNoise = terrainNoise(v_pos.xz*0.0047 + 0.86*terrainNoise(v_pos.xz*0.011));
+        float grain = terrainNoise(v_pos.xz*0.046);
+        float meadow = smoothstep(0.18,0.89,patchNoise*0.84+grain*0.16+v_pos.y*0.001);
+        vec3 soil = mix(vec3(0.20,0.365,0.217),vec3(0.67,0.68,0.315),meadow);
+        soil = mix(vec3(0.22,0.445,0.25),soil,smoothstep(9.0,95.0,bank+grain*19.0));
+        float crag = smoothstep(0.012,0.083,1.0-n.y+0.022*(grain-0.5));
+        soil = mix(soil,vec3(0.45,0.437,0.394)+0.14*patchNoise,crag);
+        soil = mix(vec3(0.77,0.664,0.48),soil,smoothstep(4.0,18.0,bank+5.0*grain));
+        soil = mix(vec3(0.65,0.50,0.319)+0.12*grain,soil,smoothstep(0.06,0.94,land.b+0.26*(grain-0.5)));
+        soil = mix(vec3(0.58,0.479,0.36),soil,plazaFlat);
+        soil *= (0.82+0.23*mh+0.12*grain) * land.g;
+        if (camDist < 480.0) {
+          vec2 turf = v_pos.xz * mat2(0.87,-0.5,0.5,0.87);
+          float blades = terrainNoise(turf*vec2(1.85,0.58)+grain*4.0);
+          soil *= 1.0+(blades-0.5)*0.23*(1.0-smoothstep(95.0,480.0,camDist));
+        }
+        vec3 col = soil * (lightSurf*0.74+vec3(0.14,0.155,0.13));
+        float g = 0.0;
+        if (u_grid > 0.5) {
+          g = max(gridLine(v_pos.xz,20.0)*0.15,gridLine(v_pos.xz,80.0)*0.34)*insideMask;
+          col += vec3(0.75,0.90,0.95)*g;
+        }
+        if (bank < 3.0) {
+          // The fourth map channel holds the downstream angle. Two sliding
+          // samples fade through each other before bends can stretch a ripple.
+          float angle = (land.a-0.5)*6.2831853;
+          vec2 current = vec2(sin(angle),cos(angle));
+          float shore = bank + (grain-0.5)*2.7;
+          float depth = smoothstep(0.0,38.0,-shore + (patchNoise-0.5)*8.0);
+          float detail = 1.0-smoothstep(290.0,1150.0,camDist);
+          vec3 water = mix(vec3(0.265,0.468,0.409),vec3(0.092,0.303,0.359),depth);
+          float glancing = pow(1.0-clamp(normalize(u_camPos-v_pos).y,0.0,1.0),3.0);
+          water = mix(water,vec3(0.45,0.59,0.62),0.35*glancing);
+          water += (patchNoise-0.5)*0.07 + (grain-0.5)*0.023;
+          if (detail > 0.0) {
+            vec2 uv = v_pos.xz + vec2(5.0*grain,7.0*patchNoise);
+            vec2 drift = current * (10.0+12.0*depth);
+            float a = fract(u_time*0.32);
+            float b = fract(a+0.5);
+            vec2 uvA = uv - drift*(a-0.5);
+            vec2 uvB = uv - drift*(b-0.5) + vec2(43.8,15.7);
+            float blend = smoothstep(0.0,0.5,abs(a-0.5));
+            float broad = mix(terrainNoise(uvA*0.103),terrainNoise(uvB*0.103),blend);
+            vec2 scale = vec2(0.19,0.305);
+            float fine = mix(terrainNoise(uvA*scale),terrainNoise(uvB*scale),blend);
+            float ripple = (broad-0.5)*0.088 + (fine-0.5)*0.106;
+            water += vec3(0.72,0.94,1.0)*ripple*detail*(0.5+0.5*depth);
+          }
+          // Blend wet sediment into the shallows.
+          water = mix(water,vec3(0.33,0.365,0.262),0.56*smoothstep(-6.0,0.0,shore));
+          water *= land.g;
+          col = mix(water,col,smoothstep(-0.6,0.9,shore));
+        }
 
         // Terrain-wrapped Population Heatmap (gated cleanly to inner diorama bounds)
         if (u_showHeatmap > 0.5 && outDist < 28.0) {
@@ -545,7 +580,8 @@
         float fw = max(fwidth(d), 0.02);
         float pill = 1.0 - smoothstep(0.86 - fw, 0.86 + fw, d);
         float softGlow = exp(-pow(max(0.0, d - 0.84) / 0.14, 2.0)) * 0.10 * (1.0 - smoothstep(0.92, 1.0, d));
-        float a = (pill * 0.44 + softGlow) * v_alpha;
+        float rim = 1.0 - smoothstep(0.055, 0.095 + fw, abs(d - 0.79));
+        float a = (pill * 0.34 + rim * 0.64 + softGlow) * v_alpha;
         if (a < 0.004) discard;
         vec3 col = mix(v_color, vec3(1.0), pill * (1.0 - d * 0.65) * 0.14);
         fragColor = vec4(col, a);
@@ -706,7 +742,7 @@
           float ankleBend = -hipTheta * 0.35 - kneeBend * 0.32;
           float wAnkle = smoothstep(ankleY + 0.025 * h, ankleY - 0.015 * h, pIso.y);
           rotYZ(pIso, nIso, ankleY, 0.0, ankleBend * wAnkle);
-          float wKnee = smoothstep(kneeY + 0.025 * h, kneeY - 0.035 * h, pIso.y);
+          float wKnee = 1.0 - smoothstep(kneeY - 0.035 * h, kneeY + 0.025 * h, pIso.y);
           rotYZ(pIso, nIso, kneeY, 0.0, kneeBend * wKnee);
           float wHip = smoothstep(hipY + 0.03 * h, hipY - 0.03 * h, pIso.y);
           rotYZ(pIso, nIso, hipY, 0.0, hipTheta * wHip);
@@ -719,7 +755,7 @@
           float guardElb = (isLeft ? 1.62 : 1.72) * fAmp + 0.16 * recoil;
           float punchElb = (isLeft ? 0.12 : 0.10) * fAmp;
           float elbBend = mix(guardElb, punchElb, clamp(punch, 0.0, 1.0));
-          float wElb = smoothstep(elbY + 0.025 * h, elbY - 0.025 * h, pIso.y);
+          float wElb = 1.0 - smoothstep(elbY - 0.025 * h, elbY + 0.025 * h, pIso.y);
           rotYZ(pIso, nIso, elbY, 0.015 * r, elbBend * wElb);
 
           float guardSh = (isLeft ? 0.88 : 0.68) * fAmp + 0.16 * recoil;
@@ -732,7 +768,7 @@
           float reachT = clamp(pIso.z / (0.24 * h), 0.0, 1.0);
           pIso.x *= mix(1.0, isLeft ? 0.46 : 0.40, reachT * fAmp);
           pIso.z += (isLeft ? 0.07 : 0.10) * h * punch * reachT;
-        } else if (limbId < 0.5 && matPart < 0.5 && pIso.y < 0.38 * h) {
+        } else if (limbId < 0.5 && (matPart < 0.5 || matPart == 6.0) && pIso.y < 0.38 * h) {
           // Split-stance dress hem adjustment
           float hemW = 1.0 - pIso.y / (0.38 * h);
           float sideSign = (pIso.x < 0.0) ? 1.0 : -1.0;
@@ -790,7 +826,7 @@
         float wAnkle = smoothstep(ankleY + 0.025 * h, ankleY - 0.015 * h, pIso.y);
         rotYZ(pIso, nIso, ankleY, 0.0, ankleBend * wAnkle);
 
-        float wKnee = smoothstep(kneeY + 0.025 * h, kneeY - 0.035 * h, pIso.y);
+        float wKnee = 1.0 - smoothstep(kneeY - 0.035 * h, kneeY + 0.025 * h, pIso.y);
         rotYZ(pIso, nIso, kneeY, 0.0, kneeBend * wKnee);
 
         float wHip = smoothstep(hipY + 0.03 * h, hipY - 0.03 * h, pIso.y);
@@ -801,13 +837,13 @@
         float shY = 0.625 * h;
         float elbY = 0.495 * h;
         float elbBend = (0.14 + max(0.0, sin(armPhase)) * 0.30) * amp;
-        float wElb = smoothstep(elbY + 0.025 * h, elbY - 0.025 * h, pIso.y);
+        float wElb = 1.0 - smoothstep(elbY - 0.025 * h, elbY + 0.025 * h, pIso.y);
         rotYZ(pIso, nIso, elbY, 0.015 * r, elbBend * wElb);
 
         float armTheta = sin(armPhase) * 0.32 * amp;
         float wSh = smoothstep(shY + 0.05 * h, shY - 0.05 * h, pIso.y);
         rotYZ(pIso, nIso, shY, 0.0, armTheta * wSh);
-      } else if (limbId < 0.5 && matPart < 0.5 && pIso.y < 0.38 * h) {
+      } else if (limbId < 0.5 && (matPart < 0.5 || matPart == 6.0) && pIso.y < 0.38 * h) {
         // Flowing female skirt hem stride sway synced to underlying legs
         float hemW = 1.0 - pIso.y / (0.38 * h);
         float sideSign = (pIso.x < 0.0) ? 1.0 : -1.0;
@@ -851,8 +887,25 @@
       return fract(sin(s * 91.345 + k * 47.713) * 43758.5453);
     }
 
+    bool wearsDress(vec4 look) {
+      return look.w > 1.5;
+    }
+
+    // Both detail levels and shadows use the same outfit and leg silhouette.
+    bool applyOutfit(inout vec3 p, vec3 model, float part, vec4 look, float r, float h) {
+      bool dress = wearsDress(look);
+      if (part == 6.0 && !dress) p = vec3(0.0, 0.41*h, 0.0);
+      if (!dress || (part != 12.0 && part != 22.0)) return false;
+      float center = (part == 12.0 ? -0.19 : 0.19) * r;
+      float width = mix(0.56, 0.76, smoothstep(0.04, 0.16, model.y));
+      p.x = center + (p.x - center) * width;
+      p.z *= width;
+      return true;
+    }
+
     float hairMask(float rawPart, vec3 m, vec4 look) {
       if (look.w < 0.5) return 0.0;
+      if (rawPart == 5.0) return 1.0;
       float limbId = floor((rawPart + 0.5) / 10.0);
       float matPart = rawPart - limbId * 10.0;
       if (limbId > 0.5 || matPart < 1.5 || matPart > 2.5) return 0.0;
@@ -894,7 +947,7 @@
         nIso.x = nx * cw + nz * sw;
         nIso.z = -nx * sw + nz * cw;
       }
-      float nod = (pose.y * 0.5 * (0.5 + 0.5 * sin(time * 4.4 + phase)) + pose.w * (0.5 + 0.5 * sin(time * 2.1 + phase * 0.7))) * 0.07 * (0.4 + 0.6 * stillW);
+      float nod = (pose.y * 0.5 * (0.5 + 0.5 * sin(time * 4.4 + phase)) + max(0.0, pose.w) * (0.5 + 0.5 * sin(time * 2.1 + phase * 0.7))) * 0.07 * (0.4 + 0.6 * stillW);
       if (nod > 0.0001 && headW > 0.0) {
         rotYZ(pIso, nIso, 0.74 * h, 0.0, -nod * headW);
       }
@@ -905,7 +958,7 @@
         float side = isLeft ? -1.0 : 1.0;
         float shY = 0.625 * h;
         float elbY = 0.495 * h;
-        float wElb = smoothstep(elbY + 0.025 * h, elbY - 0.025 * h, pIso.y);
+        float wElb = 1.0 - smoothstep(elbY - 0.025 * h, elbY + 0.025 * h, pIso.y);
         float wSh = smoothstep(shY + 0.05 * h, shY - 0.05 * h, pIso.y);
         float gW = clamp(pose.y, 0.0, 1.0) * stillW;
         float gAmt = lookHash(seed, isLeft ? 8.0 : 9.0);
@@ -953,29 +1006,15 @@
       float stoop = clamp(elder * (0.55 + 0.45 * lookHash(seed, 5.0)), 0.0, 1.0);
       float hairRoll = lookHash(seed, 6.0);
 
-      // Hair styles: bald / crop / tall volume (men) and bun-stub / ponytail / volume (women)
+      // Keep the hairline anchored while varying the height and sweep.
       if (hairMask(rawPart, m, look) > 0.5) {
-        bool ponytail = female && m.y < 0.80 && m.z < -0.10;
+        float crown = smoothstep(0.92, 1.025, m.y);
         if (!female) {
-          float baldT = 0.12 + elder * 0.26;
-          if (hairRoll < baldT) {
-            pIso.x *= 0.70;
-            pIso.z *= 0.70;
-            pIso.y = 0.875 * h;
-          } else if (hairRoll > 0.84) {
-            pIso.x *= 1.06;
-            pIso.z *= 1.06;
-            pIso.y = 0.905 * h + (pIso.y - 0.905 * h) * 1.28;
-          }
-        } else {
-          if (ponytail && hairRoll < 0.30) {
-            pIso.y = 0.80 * h - (0.80 * h - pIso.y) * 0.18;
-            pIso.z *= 0.62;
-          } else if (!ponytail && hairRoll > 0.82) {
-            pIso.x *= 1.06;
-            pIso.z *= 1.06;
-            pIso.y = 0.89 * h + (pIso.y - 0.89 * h) * 1.14;
-          }
+          float sweep = hairRoll < 0.33 ? 0.0 : (hairRoll < 0.68 ? -1.0 : 1.0);
+          pIso.x += r * crown * sweep * 0.032;
+          pIso.y += h * crown * (0.006 * abs(sweep) + sweep * m.x * 0.027);
+        } else if (rawPart == 5.0) {
+          pIso.y -= h * 0.055 * (1.0-smoothstep(0.71,0.90,m.y)) * hairRoll;
         }
       }
 
@@ -997,6 +1036,15 @@
       float bellyW = (limbId < 0.5) ? smoothstep(0.20 * h, 0.34 * h, pIso.y) * (1.0 - smoothstep(0.44 * h, 0.58 * h, pIso.y)) : 0.0;
       pIso.x *= (1.0 + build * (1.0 - headW)) * (1.0 + shoulder * shW) * (1.0 + belly * bellyW);
       pIso.z *= (1.0 + build * 0.8 * (1.0 - headW)) * (1.0 + belly * 1.25 * bellyW);
+
+      // Keep the swing outside the flared skirt. Use rest height so the
+      // cuff and hand travel together even as the elbow bends.
+      if (limbId > 2.5 && limbId < 4.5 && wearsDress(look)) {
+        float side = limbId < 3.5 ? -1.0 : 1.0;
+        float reach = 1.0 - smoothstep(0.40, 0.64, m.y);
+        float clearance = 0.224 + 0.55 * belly - 0.17 * shoulder;
+        pIso.x += side * reach * clearance * r * (1.0 + build);
+      }
 
       // Elder stoop: forward-pitched spine, drooped head, slightly flexed stance
       if (stoop > 0.001) {
@@ -1030,11 +1078,11 @@
     out float v_sel;
     out float v_inf;
     out float v_partY;
-    out float v_part;
+    flat out float v_part;
     flat out float v_look;
     flat out float v_seed;
     flat out float v_elder;
-    out float v_mY;
+    out vec3 v_local;
     flat out float v_hair;
 
     ${WALK_ANIM_GLSL}
@@ -1046,7 +1094,14 @@
       vec3 pIso = vec3(a_pos.x * r, a_pos.y * h, a_pos.z * r);
       vec3 nIso = normalize(vec3(a_nrm.x / max(1.0, r), a_nrm.y / max(1.0, h), a_nrm.z / max(1.0, r)));
       float matPart = a_part;
+      bool bareLeg = applyOutfit(pIso, a_pos, a_part, a_iLook, r, h);
       applyWalkPoseIso(pIso, nIso, a_part, a_iWalk, r, h, matPart);
+      // Negative attention encodes injury during movement.
+      if (a_iPose.w < 0.0 && a_iWalk.y > 0.0) {
+        float limp = -a_iPose.w * max(0.0, sin(a_iWalk.x)) * min(1.0, a_iWalk.y);
+        pIso.y -= limp * h * 0.054 * smoothstep(0.04, 0.38, a_pos.y);
+      }
+      if (bareLeg) matPart = 1.0;
       applyIdleSocialPose(pIso, nIso, a_part, r, h, a_iWalk, a_iLook, a_iPose, u_time);
       applyBodyLook(pIso, a_part, r, h, a_iLook, a_pos);
 
@@ -1079,7 +1134,7 @@
       v_look = a_iLook.w;
       v_seed = a_iLook.x;
       v_elder = a_iLook.y;
-      v_mY = a_pos.y;
+      v_local = a_pos;
       v_hair = hairMask(a_part, a_pos, a_iLook);
     }
   `;
@@ -1096,11 +1151,11 @@
     in float v_sel;
     in float v_inf;
     in float v_partY;
-    in float v_part;
+    flat in float v_part;
     flat in float v_look;
     flat in float v_seed;
     flat in float v_elder;
-    in float v_mY;
+    in vec3 v_local;
     flat in float v_hair;
 
     out vec4 fragColor;
@@ -1143,7 +1198,13 @@
     }
 
     vec3 hairTone(float s, float elder) {
-      float k = fsHash(s, 12.0) * 5.999;
+      // Favor black and brown shades, retaining occasional blond hair.
+      float tone = fsHash(s, 11.0);
+      float blondChance = mix(0.20, 0.025, smoothstep(0.20, 0.70, tone));
+      float roll = 1.0 - fsHash(s, 12.0);
+      float k = roll < blondChance
+        ? 4.0 + roll / blondChance
+        : (roll - blondChance) / (1.0 - blondChance) * mix(3.25, 2.15, tone);
       int i = int(floor(k));
       int j = (i + 1 > 5) ? 5 : i + 1;
       vec3 c = mix(HAIR_TONES[i], HAIR_TONES[j], fract(k));
@@ -1155,30 +1216,64 @@
       vec3 N = normalize(v_nrm);
       vec3 V = normalize(u_camPos - v_worldPos);
 
-      // Multi-part material tinting: 0 = garment, 1 = skin/head/arms, 2 = trousers/shoes/hair
       vec3 baseCol = v_color;
       float matSkin = 0.0;
       float matHair = 0.0;
       if (v_look > 0.5) {
-        if (v_part > 1.5) {
+        vec3 cream = vec3(1.0,0.908,0.735);
+        vec3 ink = vec3(0.119,0.079,0.096);
+        if (v_part == 4.0) {
+          baseCol = mix(cream, v_color, 0.14);
+        } else if (v_part == 3.0) {
+          baseCol = mix(ink, vec3(0.49,0.26,0.14), fsHash(v_seed,14.0));
+        } else if (v_part == 2.0 || v_part == 5.0) {
           if (v_hair > 0.5) {
             baseCol = hairTone(v_seed, v_elder);
             matHair = 1.0;
-          } else if (v_mY < 0.075) {
-            baseCol = mix(vec3(0.05, 0.04, 0.04), vec3(0.22, 0.14, 0.09), fsHash(v_seed, 14.0));
           } else {
             int ti = int(floor(fsHash(v_seed, 13.0) * 5.999));
             baseCol = mix(TROUSER_TONES[ti], v_color * 0.45, 0.16);
           }
-        } else if (v_part > 0.5) {
-          baseCol = mix(skinTone(v_seed), v_color, 0.12);
+        } else if (v_part == 1.0 || v_part == 1.25) {
+          baseCol = mix(skinTone(v_seed), vec3(1.0,0.65,0.46), 0.17);
           matSkin = 1.0;
+          if (v_part == 1.25 && v_local.z > 0.15) {
+            vec2 p = vec2(abs(v_local.x), (v_local.y - 0.845)*3.6);
+            float aa = clamp(fwidth(p.y)*0.55,0.003,0.032);
+            vec2 eye = p - vec2(0.158 + 0.032*fsHash(v_seed,18.0),0.0);
+            float blush = length((p - vec2(0.255,-0.08))*vec2(1.0,1.65));
+            baseCol = mix(baseCol,vec3(0.96,0.33,0.25),0.38*(1.0-smoothstep(0.02,0.12,blush)));
+            float brow = length(vec2(eye.x*0.36,eye.y-0.087+eye.x*0.13))-0.022;
+            if (v_look > 1.5) {
+              brow = length(vec2(eye.x*0.19,eye.y-0.095+4.0*eye.x*eye.x))-0.013;
+            }
+            float pupil = length(eye*vec2(1.0,0.72))-0.036;
+            if (v_look > 1.5) {
+              float lash = length(vec2((eye.x-0.034)*0.46,eye.y-0.025-eye.x*0.34))-0.014;
+              pupil = min(pupil-0.006,lash);
+            }
+            float smile = length(vec2(max(p.x-0.076,0.0),p.y+0.176-3.2*p.x*p.x))-0.012;
+            float line = min(min(brow,pupil),smile);
+            if (fsHash(v_seed,19.0) < 0.21 + 0.31*v_elder) {
+              float rim = abs(length(eye)-0.116)-0.013;
+              float bridge = max(p.x-0.064,abs(p.y-0.012)-0.011);
+              line = min(line,min(rim,bridge));
+            }
+            baseCol = mix(ink,baseCol,smoothstep(-aa,aa,line));
+            baseCol = mix(baseCol,cream,1.0-smoothstep(0.006,0.012+aa,length(eye-vec2(0.009,0.019))));
+          }
         } else {
-          baseCol = v_color * (0.93 + 0.14 * fsHash(v_seed, 15.0));
+          // Knit hems and coat placket in model space.
+          float y = v_local.y;
+          if (y < 0.23 || (v_look < 1.5 && y > 0.395 && y < 0.423)) baseCol *= 0.78;
+          if (v_local.z > 0.26 && y > 0.42 && fsHash(v_seed,17.0) < 0.62) {
+            if (abs(v_local.x) < 0.029) baseCol *= 0.68;
+            if (length(vec2(v_local.x, (mod(y-0.452,0.063)-0.0315)*3.6)) < 0.028) baseCol = cream;
+          }
         }
-      } else if (v_part > 1.5) {
+      } else if (v_part == 2.0 || v_part == 3.0) {
         baseCol = mix(v_color * 0.42, vec3(0.13, 0.16, 0.23), 0.52);
-      } else if (v_part > 0.5) {
+      } else if (v_part > 0.5 && v_part < 1.5) {
         baseCol = mix(v_color, vec3(0.95, 0.89, 0.82), 0.52);
       }
 
@@ -1198,11 +1293,11 @@
       // Skin takes soft wrap lighting with a warm subsurface terminator; hair gets a tight sheen
       float wrapL = clamp((dot(N, L1) + 0.45) / 1.45, 0.0, 1.0);
       float diffK = mix(diff1, wrapL * wrapL, matSkin);
-      vec3 col = baseCol * vitality * ao * (vec3(0.34, 0.36, 0.44) + vec3(1.06, 0.88, 0.68) * (0.64 * diffK) + vec3(0.62, 0.76, 1.00) * (0.28 * diff2));
+      vec3 col = baseCol * vitality * ao * (vec3(0.46, 0.46, 0.50) + vec3(1.06, 0.88, 0.68) * (0.64 * diffK) + vec3(0.62, 0.76, 1.00) * (0.28 * diff2));
       col += baseCol * vec3(0.55, 0.16, 0.08) * (1.0 - diffK) * smoothstep(0.0, 0.35, diff1 + 0.15) * 0.22 * matSkin;
-      col += vec3(1.0, 0.92, 0.80) * pow(max(dot(N, H), 0.0), 14.0) * 0.20 * matHair;
-      col += vec3(1.0, 0.90, 0.72) * spec * 0.34;
-      col += mix(baseCol, vec3(1.0, 0.88, 0.72), 0.36) * fresnel * 0.38;
+      col += vec3(1.0, 0.92, 0.80) * pow(max(dot(N, H), 0.0), 14.0) * 0.074 * matHair;
+      col += vec3(1.0, 0.90, 0.72) * spec * 0.036;
+      col += mix(baseCol, vec3(1.0, 0.88, 0.72), 0.36) * fresnel * 0.18;
 
       if (v_inf > 0.01) {
         col = mix(col, vec3(0.85, 0.32, 0.28), clamp(v_inf * 0.65, 0.0, 0.75) * (0.4 + 0.6 * fresnel));
@@ -1263,6 +1358,7 @@
       vec3 pIso = vec3(a_pos.x * r, a_pos.y * h, a_pos.z * r);
       vec3 dummyNrm = vec3(0.0, 1.0, 0.0);
       float dummyMat = 0.0;
+      applyOutfit(pIso, a_pos, a_part, a_iLook, r, h);
       applyWalkPoseIso(pIso, dummyNrm, a_part, a_iWalk, r, h, dummyMat);
       applyBodyLook(pIso, a_part, r, h, a_iLook, a_pos);
 
@@ -1307,6 +1403,8 @@
 
   // ---- Pass 4c: 3D Civic City Halls & Rooftop Sacred Finials ----
   const HALL_VS = `#version 300 es
+    uniform float u_time;
+    out vec2 v_flagUV;
     layout(location = 0) in vec3 a_pos;
     layout(location = 1) in vec3 a_nrm;
     layout(location = 2) in float a_part;
@@ -1337,6 +1435,22 @@
         -a_nrm.x * sa + a_nrm.z * ca
       ));
 
+      v_flagUV = vec2(0.0);
+      if (a_part >= 10.0) {
+        // Keep the hoist pinned. Let the fly curl, sag and lift with each gust.
+        v_flagUV = a_nrm.xy;
+        float u = v_flagUV.x, v = v_flagUV.y;
+        float gust = sin(1.17*u_time + a_part*1.42);
+        float direction = -0.18 + 0.16*gust + 0.08*sin(0.65*u_time);
+        vec2 wind = vec2(cos(direction),sin(direction));
+        vec2 crosswind = vec2(-wind.y,wind.x);
+        float phase = u*8.8 - 4.2*u_time + a_part*2.13 + 0.8*v;
+        float wave = (0.068 + 0.017*gust)*sin(phase) + 0.019*sin(phase*1.9-v*1.5);
+        vec2 anchor = vec2(a_pos.z*sa,a_pos.z*ca);
+        rotPos.xz = anchor + wind*(a_pos.x - u*0.035*wave) + crosswind*u*wave;
+        rotPos.y += u*(-0.063*u + 0.022*gust + 0.022*sin(phase+v));
+        rotNrm = vec3(crosswind.x,0.0,crosswind.y);
+      }
       float r = a_iPos.z;
       float h = a_iPos.w;
       vec3 worldPos = vec3(a_iPos.x + rotPos.x * r, a_iMeta.x + rotPos.y * h, a_iPos.y + rotPos.z * r);
@@ -1351,9 +1465,11 @@
 
   const HALL_FS = `#version 300 es
     precision highp float;
+    in vec2 v_flagUV;
 
     uniform vec3 u_camPos;
     uniform vec3 u_polCol;
+    uniform vec3 u_flagField, u_flagStripe, u_flagMark;
     uniform vec3 u_faithCol;
     uniform float u_time;
 
@@ -1384,6 +1500,40 @@
       float ao = mix(0.68, 1.0, smoothstep(0.0, 0.35, v_partY));
       float hallHaze = smoothstep(2800.0, 8600.0, length(u_camPos - v_worldPos)) * 0.30;
       vec3 hazeCol = vec3(0.24, 0.25, 0.34);
+
+      if (v_part > 9.5) {
+        // Use the same city palette as the plaza, on both faces.
+        vec2 uv = v_flagUV;
+        vec2 d = (uv-0.5)*vec2(1.65,1.0);
+        float radius = length(d);
+        float band, mark;
+        if (v_part < 10.5) {
+          band = step(0.5,uv.y);
+          mark = radius-0.215;
+        } else if (v_part < 11.5) {
+          band = step(abs(d.y),0.21);
+          mark = abs(d.x)+abs(d.y)-0.30;
+        } else if (v_part < 12.5) {
+          band = step(uv.x+abs(d.y),0.52);
+          mark = length(d+vec2(0.49,0.0))-0.134;
+        } else if (v_part < 13.5) {
+          band = step(min(abs(d.x),abs(d.y)),0.14);
+          mark = radius-0.13;
+        } else if (v_part < 14.5) {
+          band = step(0.45,uv.x);
+          mark = max(length(d+vec2(0.06,0.0))-0.28,0.233-length(d-vec2(0.075,0.058)));
+        } else {
+          band = step(abs(abs(d.y)-0.22),0.088);
+          mark = abs(radius-0.215)-0.043;
+        }
+        vec3 fabric = mix(u_flagField,u_flagStripe,band);
+        float aa = max(0.004,0.5*fwidth(mark));
+        fabric = mix(fabric,u_flagMark,1.0-smoothstep(-aa,aa,mark));
+        vec3 clothN = normalize(cross(dFdx(v_worldPos),dFdy(v_worldPos)));
+        float shade = 0.69 + 0.32*abs(dot(clothN,L1)) + 0.12*dot(clothN,L2);
+        fragColor = vec4(mix(fabric*shade,hazeCol,hallHaze),1.0);
+        return;
+      }
 
       vec3 polMuted = muteSat(u_polCol, 0.42);
       vec3 faithMuted = muteSat(u_faithCol, 0.44);
@@ -2611,8 +2761,21 @@
       ], 12, 0, lz, 1.0);
     }
 
+    // Pack a small cloth grid into the existing draw. Material 10..15 uses
+    // the normal slot for UVs and derives its normal after wind deformation.
+    const mastTop = topY + 0.70;
+    addPrism(mb,0,topY-0.10,mastTop,finialZ,0.018,0.011,8,0,5.0);
+    addPrism(mb,0,mastTop-0.025,mastTop,finialZ,0.028,0.038,8,0,5.0);
+    const cols = 20, rows = 6;
+    for (let j=0;j<=rows;j++) {
+      for (let i=0;i<=cols;i++) {
+        const u = i/cols, v = j/rows;
+        const k = pushMeshVert(mb,u*0.76,mastTop-0.53+v*0.46,finialZ,u,v,1,10+styleIdx);
+        if (i && j) mb.indices.push(k-cols-2,k-cols-1,k,k-cols-2,k,k-1);
+      }
+    }
     const res = finalizeMesh(mb);
-    res.topY = topY;
+    res.topY = mastTop;
     res.finialZ = finialZ;
     return res;
   }
@@ -2708,121 +2871,158 @@
     return (Math.imul((id | 0) + 1, 2654435761) >>> 0) / 4294967296;
   }
 
-  function buildMaleFigurineGeometry() {
+  // Part tens select the animation joint. Units select the surface in FIG_FS.
+  // A continuous scalp surface. The first ring turns inward under the hairline.
+  function addFittedHair(mb, female) {
+    const count = 48;
+    const base = mb.verts.length / 7;
+    function point(a, row) {
+      const x = Math.sin(a), z = Math.cos(a);
+      const front = Math.max(0,z);
+      const part = Math.exp(-75*(x-0.42)**2)*front;
+      const temple = Math.exp(-90*(z-0.27)**2);
+      const line = 0.872 + 0.055*z - 0.036*temple
+        + 0.013*part + front*(female ? 0.031 : 0.014)*Math.sin(3*a);
+      const radius = 0.442 - Math.max(0,line-0.90)*0.77 - 0.031*Math.max(0,-z);
+      const rings = [[line+0.006,radius-0.077],[line,radius-0.01],
+        [line+0.009,radius],[0.949+0.19*(line-0.94),0.432],
+        [0.974,0.389],[1.002,0.298],[1.018,0.166],[1.023,0]];
+      const [y,r] = rings[row];
+      const wave = female ? 0 : 0.009 * front * Math.cos(15*a - row*0.72);
+      const groove = row >= 3 && row < 7 ? part*0.032 + wave : 0;
+      return [x*r,y-groove*0.32,z*(r-groove)*0.98];
+    }
+    for (let j=0;j<=7;j++) {
+      for (let i=0;i<count;i++) {
+        const angle = i*2*Math.PI/count;
+        const p = point(angle,j);
+        const diff = (a,b) => a.map((v,k)=>v-b[k]);
+        const u = diff(point(angle+0.06,j),point(angle-0.06,j));
+        const v = diff(point(angle,Math.min(7,j+1)),point(angle,Math.max(0,j-1)));
+        const n = j===7 ? [0,1,0] : [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+        const len = Math.hypot(...n) || 1;
+        pushMeshVert(mb,...p,...n.map(c=>c/len),5);
+        if (j===7) continue;
+        const a=base+j*count+i, b=base+j*count+(i+1)%count;
+        mb.indices.push(a,b,a+count);
+        if (j<6) mb.indices.push(b,b+count,a+count);
+      }
+    }
+  }
+
+  function buildCitizen(female) {
     const mb = createMeshBuilder();
-    // Tapered thigh + knee + shin (smooth rounded joints) + boots (10+ = Left leg, 20+ = Right leg)
-    addRoundCapsule(mb, -0.285, 0.215, 0.0, -0.27, 0.41, 0.0, 0.138, 0.172, 6, 12.0, 1, 0);
-    addRoundCapsule(mb, -0.30, 0.04, 0.0, -0.285, 0.215, 0.0, 0.100, 0.138, 6, 12.0, 0, 1);
-
-    addRoundCapsule(mb, 0.285, 0.215, 0.0, 0.27, 0.41, 0.0, 0.138, 0.172, 6, 22.0, 1, 0);
-    addRoundCapsule(mb, 0.30, 0.04, 0.0, 0.285, 0.215, 0.0, 0.100, 0.138, 6, 22.0, 0, 1);
-
-    // Boots/shoes
-    addEllipsoid(mb, -0.30, 0.035, 0.08, 0.140, 0.034, 0.215, 6, 4, 12.0);
-    addEllipsoid(mb, 0.30, 0.035, 0.08, 0.140, 0.034, 0.215, 6, 4, 22.0);
-    // Belt / hip block (slightly proud of the shirt line)
-    addLathe(mb, [
-      [0.385, 0.00, 0.00],
-      [0.385, 0.445, 0.305],
-      [0.445, 0.465, 0.320],
-      [0.445, 0.00, 0.00]
-    ], 10, 0, 0, 2.0);
-    // Anatomical V-taper torso: waist -> ribcage -> chest -> trapezius slope -> neck base
-    addLathe(mb, [
-      [0.440, 0.00, 0.00],
-      [0.440, 0.440, 0.300],
-      [0.485, 0.438, 0.300],
-      [0.530, 0.455, 0.312],
-      [0.580, 0.520, 0.336],
-      [0.625, 0.600, 0.350],
-      [0.662, 0.575, 0.322],
-      [0.688, 0.450, 0.275],
-      [0.708, 0.270, 0.225],
-      [0.725, 0.175, 0.176],
-      [0.725, 0.00, 0.00]
-    ], 10, 0, 0, 0.0);
-    // Seamless arms: round shoulder cap -> upper arm -> elbow -> forearm -> mitten hand (30+ = Left arm, 40+ = Right arm)
-    addRoundCapsule(mb, -0.600, 0.622, 0.0, -0.665, 0.495, 0.015, 0.158, 0.122, 7, 30.0, 2, 2);
-    addRoundCapsule(mb, 0.600, 0.622, 0.0, 0.665, 0.495, 0.015, 0.158, 0.122, 7, 40.0, 2, 2);
-    addRoundCapsule(mb, -0.665, 0.495, 0.015, -0.645, 0.390, 0.055, 0.122, 0.094, 6, 30.0, 0, 0);
-    addRoundCapsule(mb, 0.665, 0.495, 0.015, 0.645, 0.390, 0.055, 0.122, 0.094, 6, 40.0, 0, 0);
-    addEllipsoid(mb, -0.642, 0.355, 0.066, 0.084, 0.047, 0.092, 5, 3, 31.0);
-    addEllipsoid(mb, 0.642, 0.355, 0.066, 0.084, 0.047, 0.092, 5, 3, 41.0);
-    // Neck & head
-    addCapsule(mb, 0.0, 0.70, 0.0, 0.0, 0.80, 0.0, 0.165, 0.150, 6, 1.0);
-    addEllipsoid(mb, 0.0, 0.875, 0.02, 0.28, 0.105, 0.28, 9, 6, 1.0);
-    // Short cropped hair cap (clear of the scalp to avoid depth fighting)
-    addEllipsoid(mb, 0.0, 0.932, -0.03, 0.292, 0.076, 0.292, 9, 4, 2.0);
+    const oval = (...args) => addEllipsoid(mb, ...args);
+    const profile = (rings, part, n = 12) => addLathe(mb, rings, n, 0, 0, part);
+    const shoulder = female ? 0.408 : 0.51;
+    for (const side of [-1, 1]) {
+      const leg = side < 0 ? 10 : 20;
+      const arm = leg + 20;
+      const x = side * (female ? 0.19 : 0.226);
+      // Offset each cross section along the limb, retaining a continuous bend.
+      function limb(rings, part) {
+        const start = mb.verts.length;
+        addLathe(mb,rings,8,0,0,part);
+        rings.forEach(([, , ,cx,cz], row) => {
+          for (let i=0;i<=8;i++) {
+            const k=start+7*(row*9+i);
+            mb.verts[k]+=cx;
+            mb.verts[k+2]+=cz;
+          }
+        });
+      }
+      limb([
+        [0.04,0,0,x,0],[0.04,0.125,0.14,x,0],[0.09,0.119,0.136,x,-0.01],
+        [0.149,0.152,0.168,x,-0.014],[0.192,0.133,0.138,x,0.027],
+        [0.215,0.146,0.157,x,0.048],[0.237,0.145,0.159,x,0.028],
+        [0.335,0.187,0.214,x,0],[0.42,0.192,0.23,x,0],[0.42,0,0,x,0]
+      ],leg+2);
+      oval(x,0.041,0.073,0.167,0.041,0.246,8,4,leg + 3);
+      oval(x,0.019,0.073,0.171,0.018,0.25,8,3,leg + 4);
+      const sx = side * shoulder;
+      const upper = female ? 0.142 : 0.175;
+      const elbow = sx*1.22;
+      const wrist = sx*1.15;
+      limb([
+        [0.39,0,0,wrist,0.149],[0.395,0.093,0.1,wrist,0.149],
+        [0.455,0.12,0.13,sx*1.21,0.042],[0.48,0.105,0.114,elbow,0.003],
+        [0.495,0.116,0.127,elbow,-0.022],[0.517,0.115,0.119,sx*1.19,-0.016],
+        [0.59,upper,upper,sx*1.05,0],[0.625,upper,upper,sx,0],
+        [0.653,upper*0.78,upper*0.78,sx*0.96,0],[0.67,0,0,sx*0.9,0]
+      ],arm);
+      oval(wrist,0.40,0.143,0.114,0.019,0.125,8,4,arm+4);
+      oval(wrist,0.363,0.184,0.097,0.047,0.115,8,4,arm+1);
+      oval(side*0.411,0.842,0.018,0.078,0.037,0.082,7,4,1);
+    }
+    profile([[0.36,0,0],[0.38,0.403,0.27],[0.435,0.425,0.3],[0.435,0,0]],2);
+    if (female) {
+      profile([[0.204,0,0],[0.204,0.64,0.51],[0.235,0.63,0.50],
+        [0.36,0.51,0.39],[0.44,0.42,0.32],[0.47,0.342,0.27],[0.47,0,0]],6,16);
+      profile([[0.39,0,0],[0.39,0.452,0.34],[0.48,0.336,0.265],
+        [0.515,0.342,0.277],[0.596,0.438,0.365],[0.643,0.422,0.326],
+        [0.682,0.306,0.231],[0.701,0,0]],0);
+      profile([[0.463,0,0],[0.463,0.375,0.30],[0.492,0.356,0.286],[0.492,0,0]],4);
+    } else profile([[0.396,0,0],[0.396,0.456,0.333],[0.42,0.467,0.347],
+      [0.51,0.459,0.32],[0.603,shoulder,0.37],
+      [0.65,shoulder,0.327],[0.686,0.34,0.257],[0.699,0.18,0.18],[0.7,0,0]],0);
+    oval(0,0.717,0,0.182,0.08,0.185,10,4,1);
+    profile([[0.661,0,0],[0.68,0.322,0.304],[0.704,0.297,0.269],
+      [0.715,0.216,0.214],[0.704,0,0]],4);
+    // Broad cheek planes, tucked chin and rounded forehead.
+    profile([[0.733,0,0],[0.744,female ? 0.163 : 0.207,0.239],[0.774,female ? 0.291 : 0.335,0.342],
+      [0.824,0.409,0.402],[0.896,0.418,0.404],[0.953,0.36,0.349],
+      [0.993,0.208,0.21],[1.003,0,0]],1.25,16);
+    oval(0,0.822,0.397,0.048,0.014,0.045,7,4,1);
+    addFittedHair(mb, female);
+    if (female) {
+      oval(0,0.833,-0.278,0.435,0.109,0.194,12,6,5);
+      for (const side of [-1,1]) {
+        oval(side*0.393,0.85,0.066,0.072,0.107,0.154,9,6,5);
+        oval(side*0.401,0.793,0.209,0.037,0.014,0.037,8,4,4);
+      }
+      oval(0,0.993,-0.278,0.154,0.024,0.142,10,4,4);
+      oval(0,1.016,-0.303,0.174,0.052,0.161,10,6,5);
+    }
     return finalizeMesh(mb);
   }
 
-  function buildFemaleFigurineGeometry() {
+  function buildMaleFigurineGeometry() { return buildCitizen(false); }
+  function buildFemaleFigurineGeometry() { return buildCitizen(true); }
+
+  // Retain a readable stride and skirt silhouette at map scale.
+  function buildDistantCitizen() {
     const mb = createMeshBuilder();
-    // Slender lower legs & shoes (10+ = Left leg, 20+ = Right leg)
-    addCapsule(mb, -0.17, 0.03, 0.0, -0.17, 0.19, 0.0, 0.095, 0.105, 5, 11.0);
-    addCapsule(mb, 0.17, 0.03, 0.0, 0.17, 0.19, 0.0, 0.095, 0.105, 5, 21.0);
-    addEllipsoid(mb, -0.17, 0.028, 0.06, 0.105, 0.028, 0.17, 5, 3, 12.0);
-    addEllipsoid(mb, 0.17, 0.028, 0.06, 0.105, 0.028, 0.17, 5, 3, 22.0);
-    // Flared A-line dress & cinched hourglass bodice
-    addLathe(mb, [
-      [0.14, 0.00, 0.00],
-      [0.14, 0.66, 0.60],
-      [0.26, 0.54, 0.48],
-      [0.38, 0.41, 0.35],
-      [0.46, 0.27, 0.23],
-      [0.57, 0.41, 0.32],
-      [0.66, 0.44, 0.27],
-      [0.70, 0.22, 0.20],
-      [0.70, 0.00, 0.00]
-    ], 9, 0, 0, 0.0);
-    // Smooth short dress sleeves over seamless arms: shoulder -> elbow -> forearm -> hand (30+ = Left arm, 40+ = Right arm)
-    addRoundCapsule(mb, -0.442, 0.624, 0.0, -0.482, 0.570, 0.005, 0.118, 0.112, 6, 30.0, 2, 0);
-    addRoundCapsule(mb, 0.442, 0.624, 0.0, 0.482, 0.570, 0.005, 0.118, 0.112, 6, 40.0, 2, 0);
-    addRoundCapsule(mb, -0.44, 0.618, 0.0, -0.54, 0.505, 0.015, 0.10, 0.088, 6, 31.0, 2, 1);
-    addRoundCapsule(mb, 0.44, 0.618, 0.0, 0.54, 0.505, 0.015, 0.10, 0.088, 6, 41.0, 2, 1);
-    addRoundCapsule(mb, -0.54, 0.505, 0.015, -0.52, 0.395, 0.055, 0.088, 0.072, 6, 31.0, 0, 0);
-    addRoundCapsule(mb, 0.54, 0.505, 0.015, 0.52, 0.395, 0.055, 0.088, 0.072, 6, 41.0, 0, 0);
-    addEllipsoid(mb, -0.52, 0.382, 0.060, 0.074, 0.032, 0.078, 5, 3, 31.0);
-    addEllipsoid(mb, 0.52, 0.382, 0.060, 0.074, 0.032, 0.078, 5, 3, 41.0);
-    // Slender neck & head
-    addCapsule(mb, 0.0, 0.69, 0.0, 0.0, 0.78, 0.0, 0.12, 0.11, 5, 1.0);
-    addEllipsoid(mb, 0.0, 0.86, 0.02, 0.25, 0.098, 0.25, 8, 5, 1.0);
-    // Sculpted hair bob + trailing ponytail
-    addEllipsoid(mb, 0.0, 0.89, -0.05, 0.285, 0.102, 0.295, 8, 4, 2.0);
-    addCapsule(mb, 0.0, 0.84, -0.26, 0.0, 0.64, -0.39, 0.145, 0.085, 5, 2.0);
+    for (const side of [-1, 1]) {
+      addLathe(mb, [[0,0,0],[0.04,0.16,0.18],[0.42,0.20,0.22]],
+        3,side*0.19,0,side < 0 ? 12 : 22);
+    }
+    addLathe(mb, [[0.205,0.65,0.52],[0.43,0.45,0.35]],4,0,0,6);
+    addLathe(mb, [[0.36,0,0],[0.37,0.56,0.41],[0.65,0.64,0.42],
+      [0.725,0.28,0.25],[0.725,0,0]],4,0,0,0);
+    addEllipsoid(mb,0,0.864,0,0.43,0.15,0.43,4,2,1);
     return finalizeMesh(mb);
   }
 
   function buildShadowFigurineGeometry(isFemale) {
     const mb = createMeshBuilder();
-    if (isFemale) {
-      addCapsule(mb, -0.17, 0.02, 0.0, -0.17, 0.22, 0.0, 0.095, 0.105, 4, 11.0);
-      addCapsule(mb, 0.17, 0.02, 0.0, 0.17, 0.22, 0.0, 0.095, 0.105, 4, 21.0);
-      addLathe(mb, [
-        [0.14, 0.00, 0.00],
-        [0.14, 0.66, 0.60],
-        [0.46, 0.27, 0.23],
-        [0.64, 0.44, 0.28],
-        [0.70, 0.18, 0.16],
-        [0.70, 0.00, 0.00]
-      ], 6, 0, 0, 0.0);
-      addCapsule(mb, -0.44, 0.62, 0.0, -0.52, 0.38, 0.05, 0.098, 0.072, 4, 30.0);
-      addCapsule(mb, 0.44, 0.62, 0.0, 0.52, 0.38, 0.05, 0.098, 0.072, 4, 40.0);
-      addEllipsoid(mb, 0.0, 0.86, 0.02, 0.26, 0.102, 0.26, 5, 3, 1.0);
-    } else {
-      addCapsule(mb, -0.29, 0.02, 0.0, -0.27, 0.41, 0.0, 0.105, 0.168, 4, 12.0);
-      addCapsule(mb, 0.29, 0.02, 0.0, 0.27, 0.41, 0.0, 0.105, 0.168, 4, 22.0);
-      addLathe(mb, [
-        [0.39, 0.00, 0.00],
-        [0.39, 0.45, 0.31],
-        [0.625, 0.60, 0.35],
-        [0.72, 0.18, 0.18],
-        [0.72, 0.00, 0.00]
-      ], 6, 0, 0, 0.0);
-      addCapsule(mb, -0.60, 0.62, 0.0, -0.645, 0.36, 0.06, 0.15, 0.09, 4, 30.0);
-      addCapsule(mb, 0.60, 0.62, 0.0, 0.645, 0.36, 0.06, 0.15, 0.09, 4, 40.0);
-      addEllipsoid(mb, 0.0, 0.88, 0.02, 0.28, 0.108, 0.28, 5, 3, 1.0);
+    const shoulder = isFemale ? 0.408 : 0.51;
+    for (const side of [-1, 1]) {
+      const x = side * (isFemale ? 0.19 : 0.226);
+      addCapsule(mb, x,0.02,0, x,0.41,0, 0.14,0.185,4, side < 0 ? 12 : 22);
+      const sx = side * shoulder;
+      addCapsule(mb, sx,0.62,0, sx*1.16,0.36,0.08, 0.17,0.10,4, side < 0 ? 30 : 40);
     }
+    addLathe(mb, [
+      [0.38,0,0], [0.38,0.45,0.31], [0.625,shoulder,0.35],
+      [0.72,0.18,0.18], [0.72,0,0]
+    ], 6,0,0,0);
+    if (isFemale) {
+      addLathe(mb, [[0.204,0,0],[0.204,0.64,0.51],[0.47,0.35,0.27],[0.47,0,0]],8,0,0,6);
+      addEllipsoid(mb,0,1.016,-0.303,0.174,0.052,0.161,6,4,5);
+      addEllipsoid(mb,0,0.82,-0.19,0.51,0.15,0.36,7,4,5);
+    }
+    addEllipsoid(mb, 0,0.865,0, 0.425,0.137,0.42, 7,4,1);
+    addEllipsoid(mb, 0,0.946,-0.066, 0.46,0.092,0.46, 7,3,2);
     return finalizeMesh(mb);
   }
 
@@ -3041,6 +3241,266 @@
     };
   }
 
+  // Static scenery batches are rebuilt only when the simulation regenerates terrain.
+  const LANDSCAPE_VS = `#version 300 es
+    layout(location=0) in vec3 vertex;
+    layout(location=1) in vec3 normal;
+    layout(location=2) in vec3 origin;
+    layout(location=3) in vec3 size;
+    layout(location=4) in vec3 pigment;
+    layout(location=5) in vec3 rotation;
+    uniform mat4 vp;
+    uniform vec3 eye;
+    out vec3 color;
+    out vec3 detailPos;
+    flat out float material;
+    void main(){
+      float dist = length(origin-eye);
+      float scale = 1.0;
+      if (rotation.z > 0.0) scale = 1.0-smoothstep(rotation.z*0.68,rotation.z,dist);
+      mat2 yaw = mat2(cos(rotation.x),sin(rotation.x),-sin(rotation.x),cos(rotation.x));
+      vec3 p = vertex*size*scale;
+      p.y += p.x*rotation.y;
+      p.xz = yaw*p.xz;
+      vec3 n = normal / size;
+      n.x -= n.y*rotation.y;
+      n.xz = yaw*n.xz;
+      float light = max(0.0,dot(normalize(n),normalize(vec3(0.68,0.63,0.47))));
+      vec3 lit = pigment*(vec3(0.49,0.55,0.65)+vec3(0.80,0.68,0.49)*light);
+      color = mix(lit,vec3(0.33,0.41,0.40),smoothstep(1000.0,5100.0,dist)*0.48);
+      detailPos = origin+p;
+      material = pigment.g > pigment.r*1.14 ? 1.0 : (abs(pigment.r-pigment.g)<0.04 ? 2.0 : 0.0);
+      if (material>0.5) color *= 0.85+0.18*smoothstep(-0.75,0.75,vertex.y);
+      gl_Position = vp*vec4(origin+p,1.0);
+    }`;
+  const LANDSCAPE_FS = `#version 300 es
+    precision highp float;
+    in vec3 color;
+    in vec3 detailPos;
+    flat in float material;
+    uniform bool treeCanopy;
+    out vec4 outColor;
+    float randomCell(vec2 a) {
+      vec3 q=fract(a.xyx*vec3(0.1031,0.1030,0.0973));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
+    float mottling(vec2 p) {
+      vec2 i=floor(p), f=fract(p);
+      f=f*f*(3.0-2.0*f);
+      return mix(mix(randomCell(i),randomCell(i+vec2(1,0)),f.x),
+        mix(randomCell(i+vec2(0,1)),randomCell(i+1.0),f.x),f.y);
+    }
+    void main(){
+      vec3 col=color;
+      vec2 p=detailPos.xz+detailPos.y*vec2(0.47,0.81);
+      float visible=1.0-smoothstep(0.6,2.9,length(fwidth(detailPos)));
+      if(visible>0.0 && material>0.5) {
+        float patchiness=mottling(p*0.57);
+        float fleck=mottling(p*2.1);
+        if(material<1.5) {
+          float leaves=mottling(detailPos.xy*1.75-detailPos.z*vec2(0.75,0.32));
+          col *= 1.0+visible*((patchiness-0.5)*0.27+(fleck-0.5)*0.18+(leaves-0.5)*0.31);
+          col += visible*vec3(0.065,0.072,0.038)*smoothstep(0.57,0.87,0.6*leaves+0.4*fleck);
+        } else {
+          float seam=abs(sin(detailPos.y*1.68+p.x*0.45+patchiness*2.5));
+          col *= 1.0+visible*((fleck-0.5)*0.31+(patchiness-0.5)*0.17-0.11*(1.0-smoothstep(0.01,0.20,seam)));
+          col=mix(col,col*vec3(0.69,0.86,0.42),visible*smoothstep(0.65,0.92,patchiness));
+        }
+      }
+      if (treeCanopy) {
+        float value=dot(col,vec3(0.2126,0.7152,0.0722));
+        col=mix(vec3(value),col,0.65);
+      }
+      outColor=vec4(col,1.0);
+    }`;
+
+  function landscapeShapes() {
+    function solid(sides, rings, rough) {
+      const vertices = [];
+      const point = (j,i) => {
+        const a = i*2*Math.PI/sides + (j%2)*rough*0.42 + (sides===4 ? Math.PI/4 : 0);
+        const radius = rings[j][1]*(1+rough*0.13*Math.sin(a*3+j*1.6));
+        return [Math.cos(a)*radius,rings[j][0],Math.sin(a)*radius];
+      };
+      function tri(a,b,c) {
+        const [x,y,z] = b.map((v,i)=>v-a[i]);
+        const [u,v,w] = c.map((n,i)=>n-a[i]);
+        const normal = [y*w-z*v,z*u-x*w,x*v-y*u];
+        const len = Math.hypot(...normal);
+        if (len<0.0001) return;
+        for (const p of [a,b,c]) vertices.push(...p,...normal.map(q=>q/len));
+      }
+      for(let j=0;j<rings.length-1;j++) for(let i=0;i<sides;i++) {
+        const a=point(j,i), b=point(j+1,i), c=point(j,i+1), d=point(j+1,i+1);
+        tri(a,b,c); tri(c,b,d);
+      }
+      return new Float32Array(vertices);
+    }
+    // Close views use continuous normals across irregular rings. Sample the
+    // surface on both sides of a vertex so there is no seam at the meridian.
+    function detail(kind, medium=false) {
+      const vertices = [];
+      const unit = a => {
+        const len = Math.hypot(...a) || 1;
+        return a.map(v=>v/len);
+      };
+      const diff = (a,b) => a.map((v,i)=>v-b[i]);
+      function surface(rows,cols,point) {
+        const grid=[];
+        for(let i=0;i<=rows;i++) {
+          const ring=[];
+          for(let j=0;j<cols;j++) {
+            const t=i/rows, a=j*2*Math.PI/cols;
+            const p=point(t,a);
+            const u=diff(point(t+0.012,a),point(t-0.012,a));
+            const v=diff(point(t,a+0.075),point(t,a-0.075));
+            const normal=i===0?[0,-1,0]:i===rows?[0,1,0]:
+              unit([u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]);
+            ring.push([...p,...normal]);
+          }
+          grid.push(ring);
+        }
+        for(let i=0;i<rows;i++) for(let j=0;j<cols;j++) {
+          const k=(j+1)%cols;
+          const a=grid[i][j],b=grid[i+1][j],c=grid[i][k],d=grid[i+1][k];
+          if(i>0) vertices.push(...a,...b,...c);
+          if(i<rows-1) vertices.push(...c,...b,...d);
+        }
+      }
+      if(kind==="stone") {
+        const rounded = v => Math.sign(v)*Math.pow(Math.abs(v),0.79);
+        surface(medium?5:12,medium?10:23,(t,a)=>{
+          const h=Math.PI*(t-0.5), y=Math.sin(h);
+          const r=Math.cos(h)*(0.97-0.14*y+0.055*Math.sin(3*a+2*y)+0.035*Math.cos(5*a-y));
+          const x=rounded(r*Math.cos(a)), z=rounded(r*Math.sin(a));
+          return [x+0.13*y,rounded(y)*0.87+0.075*Math.sin(4*x+1.3*z)+0.085*z,z];
+        });
+      } else if(kind==="crown") {
+        // A shaded core with nine overlapping masses of leaves.
+        const lobes=medium?4:9;
+        for(let l=0;l<=lobes;l++) {
+          const phi=l*2.39996, h=l===0?0:l/lobes*1.24-0.61;
+          const spread=l===0?0:0.61*Math.sqrt(1-h*h);
+          const radius=l===0?(medium?0.96:0.86):0.43+0.064*Math.cos(3*phi);
+          surface(medium?4:l===0?8:6,medium?7:l===0?13:10,(t,a)=>{
+            const y=Math.sin((t-0.5)*Math.PI);
+            const r=radius*Math.sin(t*Math.PI)*(1+0.086*Math.sin(4*a+phi+y*2)+0.055*Math.cos(3*a-3*y));
+            return [spread*Math.cos(phi)+r*Math.cos(a),h+radius*y,spread*Math.sin(phi)+r*Math.sin(a)];
+          });
+        }
+      } else if(kind==="fir") {
+        // Drooping branch fans in staggered whorls.
+        for(let l=0;l<4;l++) {
+          surface(medium?3:7,medium?11:32,(t,a)=>{
+            const branch=Math.pow(0.5+0.5*Math.sin(a*8+l*1.94),0.64);
+            const length=(0.98-l*0.164)*(0.74+0.26*branch+0.08*Math.sin(5*a+2*l));
+            const r=length*(t<0.15?t/0.15:Math.pow(Math.max(0,(1-t)/0.85),1.4));
+            return [r*Math.cos(a),-0.63+l*0.293+t*0.77-r*(0.09+0.16*branch),r*Math.sin(a)];
+          });
+        }
+      } else {
+        // Flared roots and three forked branches in trunk-local coordinates.
+        for(let l=0;l<4;l++) {
+          const a0=l*2.4;
+          surface(6,10,(t,a)=>{
+            const r=l===0?(1.28-0.67*t+0.32*Math.cos(5*a)*(1-t)**4):0.55*(1.03-t);
+            const offset=l===0?0:t*t*4;
+            return [r*Math.cos(a)+offset*Math.cos(a0),l===0?t*2-1:0.46+t*0.93,r*Math.sin(a)+offset*Math.sin(a0)];
+          });
+        }
+      }
+      return new Float32Array(vertices);
+    }
+    return {
+      crown: solid(8,[[-1,0],[-0.48,0.86],[0.27,1],[0.79,0.68],[1,0]],0.64),
+      trunk: solid(5,[[-1,1.18],[1,0.69]],0),
+      stoneNear:detail("stone"), crownNear:detail("crown"),
+      firNear:detail("fir"), trunkNear:detail("trunk"),
+      stoneMid:detail("stone",true), crownMid:detail("crown",true), firMid:detail("fir",true),
+      beam: solid(4,[[-1,0],[-1,Math.SQRT2],[1,Math.SQRT2],[1,0]],0),
+      stone: solid(6,[[-1,0],[-0.32,1],[0.62,0.79],[1,0]],1),
+      fir: solid(7,[[-0.8,0],[-0.64,1],[1,0]],0.45),
+      tuft: solid(3,[[-1,1],[1,0]],0.15)
+    };
+  }
+
+  function landscapeInstances(sim) {
+    const data = {beam:[],stone:[],fir:[],tuft:[],trunk:[],crown:[]};
+    let seed = sim.watershed.seed;
+    const rand = () => ((seed = (Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+    function put(kind,x,y,z,w,h,d,color,angle=0,tilt=0,fade=0) {
+      data[kind].push(x,y,z,w,h,d,...color,angle,tilt,fade);
+    }
+    const timber=[0.39,0.215,0.122], cap=[0.73,0.49,0.245];
+    for (const b of sim.watershed.bridges) {
+      const deck = (u)=>sim.bridgeHeight(b,b.v+u);
+      const beam = (u,y,v,w,h,d,col,tilt=0) =>
+        put("beam", b.x+(b.vertical?u:-v), y, b.z+(b.vertical?v:u), w,h,d,col,b.vertical?0:Math.PI/2,tilt);
+      const step = b.span/6;
+      for(let i=-6;i<6;i++) {
+        const u = (i+0.5)*step;
+        const slope=(deck(u+step/2)-deck(u-step/2))/step;
+        for(let k=0;k<3;k++) {
+          const x=u+(k-1)*step/3;
+          const tint=rand()*0.1;
+          beam(x,deck(x)-0.85,0,step/6,0.91,25,[0.59+tint,0.35+tint,0.18+tint],slope);
+        }
+        for(const side of [-1,1]) {
+          beam(u,deck(u)-2.3,side*21,step*0.51,1.15,2,timber,slope);
+          beam(u,deck(u)+7.7,side*23,step*0.51,0.69,1.0,cap,slope);
+          beam(u,deck(u)+3.6,side*23,step*0.51,0.42,0.63,timber,slope);
+          if(i%2===0) {
+            const x=i*step;
+            beam(x,1.5,side*19,1.6,5,1.6,timber);
+          }
+        }
+      }
+      for(let i=-6;i<=6;i+=2) for(const side of [-1,1]) {
+        const x=i*step;
+        beam(x,deck(x)+3,side*23,1.4,6,1.4,timber);
+        beam(x,deck(x)+9,side*23,1.7,0.6,1.7,cap);
+      }
+    }
+
+    const clear = (x,z)=>sim.clearOfPlazas(x,z);
+    const W=sim.worldW,D=sim.worldD;
+    for(const prop of sim.landProps) {
+      const {x,z,h,a,angle,evergreen,w,c,height}=prop;
+      const y=sim.getTerrainHeight(x,z);
+      if(h) {
+          put("trunk",x,y+h*0.24-2,z,h*0.049,h*0.29,h*0.049,timber,angle);
+          const green=evergreen?[0.125+a*0.07,0.245+a*0.085,0.225+a*0.044]:
+            [0.21+a*0.15,0.32+a*0.13,0.205+a*0.055];
+          put(evergreen?"fir":"crown",x,y+h*0.67,z,h*0.35,h*(evergreen?0.44:0.31),h*0.34,green,angle);
+          if (evergreen) put("fir",x,y+h*0.87,z,h*0.23,h*0.37,h*0.24,[green[0]+0.04,green[1]+0.05,green[2]+0.04],angle);
+          else put("crown",x+h*0.19*Math.cos(angle),y+h*0.82,z+h*0.19*Math.sin(angle),h*0.26,h*0.26,h*0.26,[green[0]+0.045,green[1]+0.048,green[2]+0.03],angle+1.7);
+      } else {
+          put("stone",x,y,z,w,height,w*0.77,[c,c+0.012,c-0.028],angle);
+      }
+    }
+    // Meadow flowers and rushes share a small, distance-faded mesh.
+    for(let i=0;i<3100;i++) {
+      let x=rand()*W,z=rand()*D;
+      if(i%3===0) {
+        const r=sim.watershed.rivers[i%7%sim.watershed.rivers.length];
+        const t=Math.round(r.start+rand()*(r.end-r.start));
+        const v=r.center[t]+(i%2?1:-1)*(r.half[t]+9);
+        x=r.vertical?v:t; z=r.vertical?t:v;
+      }
+      if(!clear(x,z)||sim.bankDistance(x,z)<2) continue;
+      const wet=sim.bankDistance(x,z)<25;
+      const color=wet?[0.20,0.38,0.15]:[0.44,0.55,0.20];
+      for(let j=0;j<5;j++) {
+        const u=x+rand()*10-5,v=z+rand()*10-5,y=sim.getTerrainHeight(u,v);
+        const h=wet?2+rand()*3:0.9+rand()*1.6;
+        put("tuft",u,y+h-0.4,v,0.85,h,0.75,color,j,0,530);
+        if(!wet && j===0) put("stone",u,y+h*2-0.5,v,0.84,0.64,0.82,i%2?[1,0.78,0.22]:[0.98,0.95,0.84],j,0,390);
+      }
+    }
+    return data;
+  }
+
   class SocietyRenderer {
     constructor(canvas, sim) {
       this.canvas = canvas;
@@ -3051,6 +3511,8 @@
       this.viewW = 1280;
       this.viewH = 800;
       this.dpr = 1;
+      this.renderScale = 1;
+      this.scaleSamples = 0;
 
       this.fov = (44 * Math.PI) / 180;
       this.near = 25;
@@ -4297,6 +4759,9 @@
         vp: gl.getUniformLocation(this.plateProg, "u_vp"),
         dims: gl.getUniformLocation(this.plateProg, "u_dims"),
         camPos: gl.getUniformLocation(this.plateProg, "u_camPos"),
+        landMap: gl.getUniformLocation(this.plateProg,"u_landMap"),
+        grid: gl.getUniformLocation(this.plateProg,"u_grid"),
+        time: gl.getUniformLocation(this.plateProg,"u_time"),
         heatmapTex: gl.getUniformLocation(this.plateProg, "u_heatmapTex"),
         showHeatmap: gl.getUniformLocation(this.plateProg, "u_showHeatmap"),
         spotCount: gl.getUniformLocation(this.plateProg, "u_spotCount"),
@@ -4329,6 +4794,7 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.terrainVersion = -1;
       this.plateIndexCount = 0;
+      this._initLandscape();
       this._syncTerrainGpu(this.sim);
 
       // 2b. Terrain-Conforming Floor City Plaques
@@ -4465,6 +4931,9 @@
       this.figMaleVao = this._createFigVao(maleGeo, this.figInstVboM);
       this.figMaleShadowVao = this._createFigVao(maleShadowGeo, this.figInstVboM);
 
+      const distant = buildDistantCitizen();
+      this.distantVao = this._createFigVao(distant, this.figInstVboM);
+      this.distantIndexCount = distant.indexCount;
       this.maxHeartInstances = 512;
       this.heartInstData = new Float32Array(this.maxHeartInstances * this.figInstStride);
       this.heartInstVbo = gl.createBuffer();
@@ -4492,6 +4961,7 @@
       this.hallLoc = {
         vp: gl.getUniformLocation(this.hallProg, "u_vp"),
         camPos: gl.getUniformLocation(this.hallProg, "u_camPos"),
+        flagColors: ["u_flagField","u_flagStripe","u_flagMark"].map(name=>gl.getUniformLocation(this.hallProg,name)),
         polCol: gl.getUniformLocation(this.hallProg, "u_polCol"),
         faithCol: gl.getUniformLocation(this.hallProg, "u_faithCol"),
         time: gl.getUniformLocation(this.hallProg, "u_time")
@@ -4596,9 +5066,153 @@
       return vao;
     }
 
+    _initLandscape() {
+      const gl = this.gl;
+      this.landProg = this._link(LANDSCAPE_VS,LANDSCAPE_FS);
+      this.landVP = gl.getUniformLocation(this.landProg,"vp");
+      this.landEye = gl.getUniformLocation(this.landProg,"eye");
+      this.landTree = gl.getUniformLocation(this.landProg,"treeCanopy");
+      this.landMeshes = {};
+      for (const [key, verts] of Object.entries(landscapeShapes())) {
+        const vao=gl.createVertexArray(), buffer=gl.createBuffer();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER,verts,gl.STATIC_DRAW);
+        for(let i=0;i<2;i++) {
+          gl.enableVertexAttribArray(i);
+          gl.vertexAttribPointer(i,3,gl.FLOAT,false,24,i*12);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+        for(let i=0;i<4;i++) {
+          gl.enableVertexAttribArray(i+2);
+          gl.vertexAttribPointer(i+2,3,gl.FLOAT,false,48,i*12);
+          gl.vertexAttribDivisor(i+2,1);
+        }
+        this.landMeshes[key]={vao,buffer,vertices:verts.length/6};
+      }
+      gl.bindVertexArray(null);
+      this.landMap=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D,this.landMap);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    }
+
+    _uploadLandscape(sim) {
+      const gl=this.gl, data=landscapeInstances(sim);
+      const w=1536,h=1024, sx=w/sim.worldW, sz=h/sim.worldD;
+      // Bake shore distance, contact shade, bridge approaches and flow direction.
+      const map=new Uint8Array(w*h*4).fill(255);
+      for(const river of sim.watershed.rivers) {
+        const along=river.vertical?sz:sx, across=river.vertical?sx:sz;
+        const limit=river.vertical?w:h;
+        for(let i=Math.floor(river.start*along);i<river.end*along;i++) {
+          const t=clamp(Math.round((i+0.5)/along),river.start,river.end);
+          const center=river.center[t], half=river.half[t];
+          const before=Math.max(river.start,t-16), after=Math.min(river.end,t+16);
+          const slope=(river.center[after]-river.center[before])/(after-before);
+          // Both tributaries run toward the central river.
+          const angle=river.vertical ? Math.atan(slope) : (river.start === 0 ? 1 : -1)*Math.PI/2-Math.atan(slope);
+          const direction=Math.round(255*(0.5+angle/(2*Math.PI)));
+          const lo=Math.max(0,Math.floor((center-half-128)*across));
+          const hi=Math.min(limit,Math.ceil((center+half+128)*across));
+          for(let j=lo;j<hi;j++) {
+            const idx=4*(river.vertical?i*w+j:j*w+i);
+            const d=Math.abs((j+0.5)/across-center)-half;
+            const distance=Math.max(0,Math.round(d+128));
+            if(distance<map[idx]) {
+              map[idx]=distance;
+              map[idx+3]=direction;
+            }
+          }
+        }
+      }
+      for(const b of sim.watershed.bridges) {
+        const rx=b.vertical?230:58,rz=b.vertical?58:230;
+        for(let j=Math.max(0,Math.floor((b.z-rz)*sz));j<Math.min(h,(b.z+rz)*sz);j++) {
+          for(let i=Math.max(0,Math.floor((b.x-rx)*sx));i<Math.min(w,(b.x+rx)*sx);i++) {
+            const dx=(i+0.5)/sx-b.x,dz=(j+0.5)/sz-b.z;
+            const u=b.vertical?dx:dz, v=b.vertical?dz:dx, idx=4*(j*w+i);
+            const d=Math.max(0,Math.abs(u)-b.span);
+            const bend=0.13*d*Math.sin(d*0.022+b.t+Math.sign(u));
+            const width=12+11*Math.exp(-d/33);
+            map[idx+2]=Math.min(map[idx+2],Math.max(0,Math.floor(255*((Math.abs(v-bend)-width+5)/11+d*d/18000))));
+            if(Math.abs(u)<b.span) map[idx+1]=Math.min(map[idx+1],Math.round(146+109*clamp((Math.abs(v+3)-22)/6,0,1)));
+          }
+        }
+      }
+      for(const [key,list] of Object.entries(data)) {
+        const mesh=this.landMeshes[key];
+        mesh.instances=new Float32Array(list);
+        mesh.visible=new Float32Array(list.length);
+        const close=this.landMeshes[key+"Near"];
+        if(close) close.visible=new Float32Array(list.length);
+        const mid=this.landMeshes[key+"Mid"];
+        if(mid) mid.visible=new Float32Array(list.length);
+        if (key!=="stone" && key!=="fir" && key!=="crown") continue;
+        for(let i=0;i<list.length;i+=12) {
+          if(list[i+3]<2) continue;
+          const x=(list[i]-list[i+4]*0.65)*sx,z=(list[i+2]-list[i+4]*0.34)*sz;
+          const r=Math.ceil((list[i+3]+list[i+4]*0.45)*sx);
+          for(let v=Math.max(0,Math.floor(z-r));v<Math.min(h,z+r);v++)
+            for(let u=Math.max(0,Math.floor(x-r));u<Math.min(w,x+r);u++) {
+              const idx=4*(v*w+u)+1;
+              map[idx]=Math.min(map[idx],Math.floor(142+113*((u-x)**2+(v-z)**2)/(r*r)));
+            }
+        }
+      }
+      gl.bindTexture(gl.TEXTURE_2D,this.landMap);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,map);
+    }
+
+    _drawLandscape() {
+      const gl=this.gl;
+      gl.useProgram(this.landProg);
+      gl.uniformMatrix4fv(this.landVP,false,this.vp);
+      gl.uniform3fv(this.landEye,this.camPos);
+      const m=this.vp;
+      const draw=(mesh,size)=>{
+        if(!size) return;
+        gl.bindVertexArray(mesh.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+        gl.bufferData(gl.ARRAY_BUFFER,mesh.visible,gl.STREAM_DRAW,0,size);
+        gl.drawArraysInstanced(gl.TRIANGLES,0,mesh.vertices,size/12);
+      };
+      // Reuse packed arrays. Avoid submitting any high-detail geometry outside
+      // the frustum, and never build individual draw calls for trees or rocks.
+      for(const [key,mesh] of Object.entries(this.landMeshes)) {
+        if(!mesh.instances || (key==="tuft" && this.camPos[1]>620)) continue;
+        const src=mesh.instances, close=this.landMeshes[key+"Near"];
+        const mid=this.landMeshes[key+"Mid"];
+        let nearSize=0, midSize=0, farSize=0;
+        for(let i=0;i<src.length;i+=12) {
+          const x=src[i],y=src[i+1],z=src[i+2];
+          const depth=m[3]*x+m[7]*y+m[11]*z+m[15];
+          const radius=Math.max(src[i+3],src[i+4],src[i+5]);
+          if(depth < -2*radius || (src[i+11] && depth>src[i+11])) continue;
+          const bound=depth+radius*7;
+          if(Math.abs(m[0]*x+m[4]*y+m[8]*z+m[12])>bound ||
+             Math.abs(m[1]*x+m[5]*y+m[9]*z+m[13])>bound) continue;
+          const near=close && radius*this.focalPx > (key==="trunk"?12:18)*depth;
+          const medium=!near && mid && radius*this.focalPx > 5*depth;
+          const dst=near?close.visible:medium?mid.visible:mesh.visible;
+          const start=near?nearSize:medium?midSize:farSize;
+          for(let k=0;k<12;k++) dst[start+k]=src[i+k];
+          if(near) nearSize+=12; else if(medium) midSize+=12; else farSize+=12;
+        }
+        gl.uniform1i(this.landTree,key==="fir" || key==="crown" ? 1 : 0);
+        draw(mesh,farSize);
+        draw(mid,midSize);
+        draw(close,nearSize);
+      }
+      gl.bindVertexArray(null);
+    }
+
     _syncTerrainGpu(sim) {
       if (!sim || !sim.terrainGrid || this.terrainVersion === sim.terrainVersion) return;
       const gl = this.gl;
+      gl.bindVertexArray(this.plateVao);
       const plateGeo = buildPlateGeometry(sim);
       this.plateIndexCount = plateGeo.indexCount;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.plateVbo);
@@ -4624,7 +5238,29 @@
       gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, texData);
+      this._uploadLandscape(sim);
       this.terrainVersion = sim.terrainVersion;
+    }
+
+    adaptResolution(fps) {
+      // Require sustained pressure and recover slowly to avoid oscillation.
+      if (document.hidden || fps < 2) this.scaleSamples = 0;
+      else if (fps < 35) this.scaleSamples = Math.min(0, this.scaleSamples) - 1;
+      else if (fps >= 55) this.scaleSamples = Math.max(0, this.scaleSamples) + 1;
+      else this.scaleSamples = 0;
+      if (this.scaleSamples > -4 && this.scaleSamples < 10) return;
+      const scale = clamp(this.renderScale + (this.scaleSamples < 0 ? -0.12 : 0.06), 0.64, 1);
+      this.scaleSamples = 0;
+      if (scale === this.renderScale) return;
+      this.renderScale = scale;
+      this._resizeScene();
+    }
+
+    _resizeScene() {
+      const scale = this.dpr * this.renderScale;
+      this.canvas.width = Math.round(this.viewW * scale);
+      this.canvas.height = Math.round(this.viewH * scale);
+      this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     }
 
     resize() {
@@ -4635,9 +5271,7 @@
 
       const w = Math.floor(this.viewW * this.dpr);
       const h = Math.floor(this.viewH * this.dpr);
-      this.canvas.width = w;
-      this.canvas.height = h;
-      this.gl.viewport(0, 0, w, h);
+      this._resizeScene();
 
       if (this.labelCanvas) {
         this.labelCanvas.width = w;
@@ -4686,7 +5320,7 @@
       this.targetZ = this.sim.worldD * 0.5;
       this.targetY = this.sim.getTerrainHeight ? this.sim.getTerrainHeight(this.targetX, this.targetZ) : 0;
       this.yaw = 0.52;
-      this.pitch = 0.62;
+      this.pitch = 0.21;
       this.distance = Math.max(2200, Math.hypot(this.sim.worldW, this.sim.worldD) * 0.68);
       this._hallFramingInit = false;
       this._terrClearInit = false;
@@ -4720,6 +5354,72 @@
       return preferredYaw + delta;
     }
 
+    // Evaluate sightlines once at shot selection, outside the per-frame draw path.
+    composeDirectorShot(point, shot, preferred) {
+      const sim = this.sim;
+      const x=point.x, z=point.z, y=sim.getTerrainHeight(x,z)+shot.lift;
+      const distance=shot.distance;
+      let bestCost=Infinity, yaw=preferred, pitch=shot.pitch;
+      const offsets = distance>1600 ? [0] : [0,0.55,-0.55,1.20,-1.20,2.15,-2.15,Math.PI];
+      for (const turn of offsets) {
+        const angle = preferred + turn, dx=Math.sin(angle), dz=Math.cos(angle);
+        const reach = distance*Math.cos(shot.pitch);
+        let slope = Math.tan(shot.pitch);
+        for (let t=18;t<reach;t+=22) {
+          const h=sim.getTerrainHeight(x+t*dx,z+t*dz);
+          slope=Math.max(slope,(h+5-y)/t);
+        }
+        for (const hall of sim.hotspots) {
+          const hx=hall.x-x,hz=hall.z-z;
+          const along=hx*dx+hz*dz;
+          if (along<36 || along>reach || Math.abs(hx*dz-hz*dx)>hall.hallRadius) continue;
+          const roof=sim.getTerrainHeight(hall.x,hall.z)+this.hallMeshes[hall.id].topY*46;
+          slope=Math.max(slope,(roof-y)/Math.max(18,along-26));
+        }
+        if (distance<850) {
+          for (const key of ["fir","crown","stone"]) {
+            const props=this.landMeshes[key]?.instances;
+            if (!props) continue;
+            for (let i=0;i<props.length;i+=12) {
+              const px=props[i]-x, pz=props[i+2]-z;
+              const along=px*dx+pz*dz;
+              if (along<10 || along>reach || Math.abs(px*dz-pz*dx)>props[i+3]+4) continue;
+              slope=Math.max(slope,(props[i+1]+props[i+4]+4-y)/along);
+            }
+          }
+        }
+        const required=Math.atan(slope);
+        const outside=Math.max(0,-x-dx*reach,x+dx*reach-sim.worldW,-z-dz*reach,z+dz*reach-sim.worldD);
+        const cost=(required-shot.pitch)*5 + Math.abs(turn)*0.14 + outside/distance*1.6;
+        if (cost<bestCost) {
+          bestCost=cost;
+          yaw=angle;
+          pitch=clamp(required,shot.pitch,1.40);
+        }
+      }
+      shot.pitch=pitch;
+      return {targetX:x,targetY:y,targetZ:z,distance,pitch,yaw};
+    }
+
+    trackDirectorShot(point,shot,dt,spin,rise) {
+      const height=this.sim.getTerrainHeight(point.x,point.z)+shot.lift;
+      const k=1-Math.exp(-dt*7);
+      if (this.camAnim) {
+        const flight=this.camAnim;
+        flight.toX+=k*(point.x-flight.toX);
+        flight.toY+=k*(height-flight.toY);
+        flight.toZ+=k*(point.z-flight.toZ);
+        return;
+      }
+      this._goalX+=k*(point.x-this._goalX);
+      this._goalY+=k*(height-this._goalY);
+      this._goalZ+=k*(point.z-this._goalZ);
+      this._goalYaw+=spin*dt;
+      // Keep crane moves below the 22-degree half FOV unless clearance requires more.
+      this._goalPitch=shot.pitch+rise*Math.max(0,0.24-shot.pitch);
+      this._goalDist=shot.distance*(1+rise*0.56);
+    }
+
     flyTo(opts = {}) {
       if (!this._camGoalsInit) this._syncCamGoals();
       const twoPi = Math.PI * 2;
@@ -4727,7 +5427,7 @@
       const toZ = opts.targetZ !== undefined ? opts.targetZ : this.targetZ;
       const toDist = clamp(opts.distance !== undefined ? opts.distance : this.distance, 160, 7200);
       let toYaw = opts.yaw !== undefined ? opts.yaw : this.yaw;
-      toYaw = this._getEdgeInwardYaw(toX, toZ, toYaw, toDist);
+      if (!opts.directed) toYaw = this._getEdgeInwardYaw(toX, toZ, toYaw, toDist);
       while (toYaw - this.yaw > Math.PI) toYaw -= twoPi;
       while (toYaw - this.yaw < -Math.PI) toYaw += twoPi;
       const toY = opts.targetY !== undefined
@@ -4758,15 +5458,15 @@
     updateCameraMotion(dt) {
       const sDt = clamp(dt || 0.016, 0.001, 0.05);
       if (!this._camGoalsInit) this._syncCamGoals();
-      const targetSpin = this.autoSpin && !this.userInteracting ? this.spinSpeed : 0;
+      const targetSpin = this.autoSpin && !this.directed && !this.userInteracting ? this.spinSpeed : 0;
       this.curSpinSpeed += (targetSpin - this.curSpinSpeed) * (1 - Math.exp(-sDt * 2.4));
-      const spinDelta = this.curSpinSpeed * sDt;
+      const spinDelta = this.directed ? 0 : this.curSpinSpeed * sDt;
 
       if (this.camAnim) {
         const c = this.camAnim;
         c.fromYaw += spinDelta;
         const spunTo = c.toYaw + spinDelta;
-        const edgeTo = this._getEdgeInwardYaw(c.toX, c.toZ, spunTo, c.toDist);
+        const edgeTo = this.directed ? spunTo : this._getEdgeInwardYaw(c.toX, c.toZ, spunTo, c.toDist);
         const yawPull = 1 - Math.exp(-sDt * 2.5);
         c.toYaw = spunTo + this._wrapAngle(edgeTo - spunTo) * yawPull;
         c.elapsed += sDt;
@@ -4785,7 +5485,7 @@
         }
       } else {
         this._goalYaw += spinDelta;
-        if (!this.userInteracting && this._goalDist < 1600) {
+        if (!this.directed && !this.userInteracting && this._goalDist < 1600) {
           const edgeBlend = clamp((1600 - this._goalDist) / 400, 0, 1);
           const edgeYaw = this._getEdgeInwardYaw(this._goalX, this._goalZ, this._goalYaw, this._goalDist);
           this._goalYaw += this._wrapAngle(edgeYaw - this._goalYaw) * (1 - Math.exp(-sDt * 1.8)) * edgeBlend;
@@ -4846,8 +5546,8 @@
       if (!this.userInteracting) {
         const edgeYaw = this._getEdgeInwardYaw(agent.x, agent.z, this._goalYaw, this._goalDist);
         this._goalYaw += this._wrapAngle(edgeYaw - this._goalYaw) * (1 - Math.exp(-sDt * 3.5));
-        if (this._goalPitch > 0.26) {
-          this._goalPitch += (0.22 - this._goalPitch) * (1 - Math.exp(-sDt * 3.2));
+        if (this._goalPitch > 0.19) {
+          this._goalPitch += (0.18 - this._goalPitch) * (1 - Math.exp(-sDt * 3.2));
         }
       }
       const rightShift = this._goalDist * 0.06;
@@ -5089,6 +5789,27 @@
       this.gl.bufferData(this.gl.ARRAY_BUFFER, this.groundData.byteLength, this.gl.DYNAMIC_DRAW);
     }
 
+    _drawTributePulse(sim, f, t, count) {
+      if (!Number.isFinite(f.snap?.tx) || !Number.isFinite(f.snap.tz)) return count;
+      const dx=f.snap.tx-f.x, dz=f.snap.tz-f.z;
+      const distance=Math.max(1,Math.hypot(dx,dz));
+      const u=t/0.82;
+      // Use the terrain decal pass, fading out at the banks instead of spanning water.
+      for (let i=0;i<5 && count<this.maxGroundQuads;i++) {
+        const progress=u-i*8/distance;
+        if (progress<0 || progress>1) continue;
+        const x=f.x+dx*progress, z=f.z+dz*progress;
+        const dry=clamp((sim.bankDistance(x,z)-10)/22,0,1);
+        if (!dry) continue;
+        this._pushGroundQuad(count++,x,1.2,z,18-i*2,1,0.78,0.24,dry*(0.85-i*0.15),0);
+      }
+      if (t>=0.82 && count<this.maxGroundQuads) {
+        const fade=(t-0.82)/0.18;
+        this._pushGroundQuad(count++,f.snap.tx,1.2,f.snap.tz,62+fade*42,1,0.78,0.24,0.48*(1-fade),2);
+      }
+      return count;
+    }
+
     _pushGroundQuad(idx, x, y, z, halfSize, r, g, b, alpha, kind) {
       if (idx >= this.maxGroundQuads) return;
       const d = this.groundData;
@@ -5262,7 +5983,17 @@
       gl.drawArrays(gl.LINES, 0, vertCount);
     }
 
+    _healthAnchor(p) {
+      const gy = this.sim.getTerrainHeight?.(p.x, p.z) ?? 0;
+      const h = (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97);
+      const crown = (p.sex === "M" ? 1.03 : 1.07) + 0.13 * clamp((15 - p.age) / 13, 0, 1);
+      return this.worldToScreen(p.x, gy + h * crown, p.z);
+    }
+
     _drawHealthPackage(lctx, x, y, sc, pulse, health, alpha = 1) {
+      sc *= 1.18;
+      // Leave one screen pixel between the pointer and the crown at any zoom.
+      y -= 6.6 * sc + 1;
       const r = 5.0 * sc;
       const ptrY = y + r + 1.6 * sc;
 
@@ -5550,7 +6281,7 @@
       const { lens, showHeatmap, showTrails, showBonds, selectedId, nowSec } = opts;
       const gl = this.gl;
       const sim = this.sim;
-      const people = sim.people;
+      const people = opts.hideCitizens ? [] : sim.people;
       const n = people.length;
 
       if (lens === "wealth") updateWealthRange(sim);
@@ -5591,7 +6322,7 @@
         ? (sim.tensionLevel || 0)
         : this._skyTension + ((sim.tensionLevel || 0) - this._skyTension) * 0.04;
       const targetWaste = sim.activePreset === "mad_max" ? 1.0 : 0.0;
-      const targetAi = sim.activePreset === "ai_governance" ? 1.0 : 0.0;
+      const targetAi = sim.government === "ai_governance" ? 1.0 : 0.0;
       this._skyWasteland = this._skyWasteland === undefined ? targetWaste : this._skyWasteland + (targetWaste - this._skyWasteland) * 0.05;
       this._skyAiGlow = this._skyAiGlow === undefined ? targetAi : this._skyAiGlow + (targetAi - this._skyAiGlow) * 0.05;
       gl.uniform1f(this.skyLoc.time, nowSec);
@@ -5642,6 +6373,11 @@
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.heatmapTex);
       gl.uniform1i(this.plateLoc.heatmapTex, 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D,this.landMap);
+      gl.uniform1i(this.plateLoc.landMap,2);
+      gl.uniform1f(this.plateLoc.time,nowSec);
+      gl.uniform1f(this.plateLoc.grid,opts.showGrid ? 1 : 0);
       gl.uniform1f(this.plateLoc.showHeatmap, showHeatmap ? 1.0 : 0.0);
       gl.uniform1i(this.plateLoc.spotCount, spotCount);
       gl.uniform4fv(this.plateLoc.spots, this.spotUniformArr);
@@ -5651,6 +6387,8 @@
       gl.uniform1f(this.plateLoc.wasteland, this._skyWasteland);
       gl.uniform1f(this.plateLoc.aiGlow, this._skyAiGlow);
       gl.drawElements(gl.TRIANGLES, this.plateIndexCount, gl.UNSIGNED_SHORT, 0);
+
+      this._drawLandscape();
 
       // ---- Pass 2: Ground Decals (City Hall Plazas, Citizen Shadows, Rings, Halos, FX) ----
       gl.enable(gl.BLEND);
@@ -5774,7 +6512,7 @@
             const c1 = getAgentRgb(p, lens);
             const r1 = c1[0], g1 = c1[1], b1 = c1[2];
             const c2 = getAgentRgb(prt, lens);
-            const lift = isHi ? 0.24 : 0.10;
+            const lift = isHi ? 0.38 : 0.27;
             let cr = (r1 + c2[0]) / 510;
             let cg = (g1 + c2[1]) / 510;
             let cb = (b1 + c2[2]) / 510;
@@ -5784,8 +6522,8 @@
 
             if (dist < 56) {
               const mergeT = clamp((56 - dist) / 20, 0, 1);
-              const haloRad = Math.max(p.r || 6.5, prt.r || 6.5) * (isHi ? 2.05 : 1.75);
-              const haloAlpha = (isHi ? 0.62 : 0.24) * mergeT;
+              const haloRad = Math.max(p.r || 6.5, prt.r || 6.5) * (isHi ? 2.3 : 2.05);
+              const haloAlpha = (isHi ? 0.95 : 0.68) * mergeT;
               qCount = this._pushOrientedGroundQuad(
                 qCount,
                 (p.x + prt.x) * 0.5,
@@ -5803,7 +6541,7 @@
               const splitT = clamp((dist - 36) / 20, 0, 1);
               const distFade = isHi ? 1.0 : clamp((260 - dist) / 100, 0, 1);
               if (splitT * distFade > 0.02) {
-                const sepAlpha = (isHi ? 0.52 : 0.19) * splitT * distFade;
+                const sepAlpha = (isHi ? 0.86 : 0.51) * splitT * distFade;
                 if (!isHi) {
                   qCount = this._pushOrientedGroundQuad(qCount, p.x, 0.84, p.z, 1, 0, 0, (p.r || 6.5) * 1.55, cr, cg, cb, sepAlpha, 100.0);
                   qCount = this._pushOrientedGroundQuad(qCount, prt.x, 0.84, prt.z, 1, 0, 0, (prt.r || 6.5) * 1.55, cr, cg, cb, sepAlpha, 100.0);
@@ -5971,12 +6709,7 @@
           this._pushGroundQuad(qCount++, f.x, 1.22, f.z, 10 * (1 - t * 0.6), 0.25, 0.90, 0.62, (1 - t) * 0.65, 0);
           qCount = this._pushGroundQuadGrid(qCount, f.x, 1.24, f.z, gRad, 0.96, 0.84, 0.42, (1 - t) * 0.78, 2, 1);
         } else if (f.type === "tribute") {
-          if (f.snap && f.snap.tx !== undefined && t > 0.72) {
-            const arrT = (t - 0.72) / 0.28;
-            qCount = this._pushGroundQuadGrid(qCount, f.snap.tx, 1.28, f.snap.tz, 26 + arrT * 42, fr, fg, fb, (1 - arrT) * 0.75, 2, 1);
-          } else {
-            this._pushGroundQuad(qCount++, f.x, 1.20, f.z, 22 * (1 - t * 0.5), fr, fg, fb, (1 - t) * 0.45, 2);
-          }
+          qCount = this._drawTributePulse(sim, f, t, qCount);
         } else if (f.type === "ai_directive") {
           const aiRad = 16 + Math.pow(t, 0.60) * (f.maxRadius || 130);
           qCount = this._pushGroundQuadGrid(qCount, f.x, 1.30, f.z, aiRad, 0.14, 0.84, 0.94, (1 - t) * 0.88, 3, aiRad > 55 ? 3 : 1);
@@ -6068,21 +6801,6 @@
         const f = sim.fx[i];
         const t = Math.min(1, f.age / f.duration);
         const fty = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
-        if (f.type === "tribute" && f.snap && f.snap.tx !== undefined && t < 0.95) {
-          const u = t / 0.95;
-          const uTail = Math.max(0, u - 0.22);
-          const [tr, tg, tb] = hexToRgb01(f.color || "#eab308");
-          const endY = sim.getTerrainHeight ? sim.getTerrainHeight(f.snap.tx, f.snap.tz) : 0;
-          const x0 = f.x + (f.snap.tx - f.x) * uTail;
-          const z0 = f.z + (f.snap.tz - f.z) * uTail;
-          const y0 = fty + (endY - fty) * uTail + 14 + Math.sin(uTail * Math.PI) * 115;
-          const x1 = f.x + (f.snap.tx - f.x) * u;
-          const z1 = f.z + (f.snap.tz - f.z) * u;
-          const y1 = fty + (endY - fty) * u + 14 + Math.sin(u * Math.PI) * 115;
-          const ta = Math.sin(u * Math.PI) * 0.94;
-          lVerts = this._pushLine(lVerts, x0, y0, z0, x1, y1, z1, tr, tg, tb, ta);
-          continue;
-        }
         if (f.type === "election" && t < 0.90) {
           const u = t / 0.90;
           const uTail = Math.max(0, u - 0.16);
@@ -6247,21 +6965,15 @@
       this._drawLines(lVerts);
 
       // ---- Pass 4: Hardware-Instanced Distinct 3D Male & Female Figurines ----
-      let countF = 0;
-      let countM = 0;
-      for (let i = 0; i < n; i++) {
-        if (people[i].sex === "F") countF++;
-        else countM++;
-      }
-
-      if (countF > this.maxFigInstancesF) {
-        this.maxFigInstancesF = Math.max(countF, this.maxFigInstancesF * 2);
+      if (n > this.maxFigInstancesF) {
+        this.maxFigInstancesF = Math.max(n, this.maxFigInstancesF * 2);
         this.figInstDataF = new Float32Array(this.maxFigInstancesF * this.figInstStride);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
         gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataF.byteLength, gl.DYNAMIC_DRAW);
       }
-      if (countM > this.maxFigInstancesM) {
-        this.maxFigInstancesM = Math.max(countM, this.maxFigInstancesM * 2);
+      // The distant batch shares this buffer and can contain the entire population.
+      if (n > this.maxFigInstancesM) {
+        this.maxFigInstancesM = Math.max(n, this.maxFigInstancesM * 2);
         this.figInstDataM = new Float32Array(this.maxFigInstancesM * this.figInstStride);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
         gl.bufferData(gl.ARRAY_BUFFER, this.figInstDataM.byteLength, gl.DYNAMIC_DRAW);
@@ -6269,10 +6981,21 @@
 
       const instF = this.figInstDataF;
       const instM = this.figInstDataM;
+      // Reuse the existing instance buffers for successive distance groups.
+      if (!this.figMidF || this.figMidF.length < n * this.figInstStride) {
+        const capacity = this.maxFigInstancesM * this.figInstStride;
+        this.figMidF = new Float32Array(capacity);
+        this.figMidM = new Float32Array(capacity);
+        this.figFar = new Float32Array(capacity);
+      }
+      let midF = 0, midM = 0, far = 0;
+      const camera = this.vp;
+      const marginX = 1 + 2 * this.focalPx / this.viewW;
+      const marginY = 1 + 2 * this.focalPx / this.viewH;
       let idxF = 0;
       let idxM = 0;
-      const simAdvanced = this._prevSimYear !== undefined && Math.abs(sim.year - this._prevSimYear) > 1e-7;
-      this._prevSimYear = sim.year;
+      const motionDt = sim.elapsedSeconds - (this._lastMotionTime ?? 0);
+      this._lastMotionTime = sim.elapsedSeconds;
 
       // Social animation targets: speakers gesture & face listeners; listeners face speakers & nod
       const talkMap = this._talkMap || (this._talkMap = new Map());
@@ -6316,18 +7039,31 @@
         const stepDist = Math.hypot(p.x - prevX, p.z - prevZ);
         p._wx = p.x;
         p._wz = p.z;
-        const vel = Math.hypot(p.vx || 0, p.vz || 0);
-        const moveGate = clamp((vel - 0.8) / 3.0, 0, 1);
-        p._walkPhase = (p._walkPhase !== undefined ? p._walkPhase : p.id * 1.73) + Math.min(24, stepDist) * moveGate * (0.40 * (22 / Math.max(10, baseH)));
-        if (simAdvanced || p._walkAmp === undefined) {
-          const targetAmp = clamp(vel / 14, 0, 1);
-          p._walkAmp = p._walkAmp === undefined ? targetAmp : lerp(p._walkAmp, targetAmp, 0.22);
-        }
-        const isFighting = p._fightTimer > 0;
-        if (!isFighting && p._fleeTimer > 0) {
-          p._walkAmp = Math.max(p._walkAmp || 0, 1.28);
+        const isFighting = p._fightTimer > 0 && sim.inFightRange(p);
+        if (motionDt > 0) {
+          // Measure actual motion, including collision corrections and family movement.
+          const height = baseH * (p.sex === "F" ? 0.97 : 1.06);
+          const speed = stepDist / (motionDt * height);
+          const target = speed < 0.003 ? 0 : clamp(Math.sqrt(speed), 0.25, 1.25);
+          const amplitude = Math.max(target, (p._walkAmp || 0) * Math.exp(-18 * motionDt));
+          p._walkAmp = amplitude < 0.01 ? 0 : amplitude;
+          // One half cycle spans the forward-to-back reach of the planted foot.
+          if (target > 0) {
+            const stride = 0.82 * height * Math.sin(0.42 * amplitude);
+            p._walkPhase = ((p._walkPhase ?? p.id * 1.73) + Math.PI * stepDist / stride) % (2 * Math.PI);
+          }
         }
 
+        // Keep walking phase current off screen. Cull before packing GPU data.
+        const ground = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
+        const cy = ground + baseH * 0.5;
+        const depth = camera[3]*p.x + camera[7]*cy + camera[11]*p.z + camera[15];
+        const radius = baseH * 1.6; // allow for shadows and the birth animation
+        if (depth < -radius) continue;
+        const cx = camera[0]*p.x + camera[4]*cy + camera[8]*p.z + camera[12];
+        const clipY = camera[1]*p.x + camera[5]*cy + camera[9]*p.z + camera[13];
+        if (Math.abs(cx) > depth + radius*marginX || Math.abs(clipY) > depth + radius*marginY) continue;
+        const pixels = baseH * this.focalPx / Math.max(1, depth);
         const rgb = getAgentRgb(p, lens);
         const isSel = selected && selected.id === p.id;
         const fightPhase = p._fightPhase || 0;
@@ -6335,8 +7071,18 @@
           ? (0.28 + 0.32 * Math.max(0, Math.sin(fightPhase)))
           : (p.infected > 0 ? 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id) : 0);
         const isFemale = p.sex === "F";
-        const buf = isFemale ? instF : instM;
-        const o = (isFemale ? idxF++ : idxM++) * this.figInstStride;
+        let buf, slot;
+        if (!isSel && pixels < 12) {
+          buf = this.figFar;
+          slot = far++;
+        } else if (!isSel && pixels < 32) {
+          buf = isFemale ? this.figMidF : this.figMidM;
+          slot = isFemale ? midF++ : midM++;
+        } else {
+          buf = isFemale ? instF : instM;
+          slot = isFemale ? idxF++ : idxM++;
+        }
+        const o = slot * this.figInstStride;
 
         buf[o] = p.x;
         buf[o + 1] = p.z;
@@ -6346,7 +7092,7 @@
         buf[o + 5] = rgb[1] / 255;
         buf[o + 6] = rgb[2] / 255;
         buf[o + 7] = p.health;
-        buf[o + 8] = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0.0;
+        buf[o + 8] = ground;
         buf[o + 9] = isSel ? 1.0 : 0.0;
         buf[o + 10] = p.facing || 0;
         buf[o + 11] = pulse;
@@ -6423,14 +7169,14 @@
         buf[o + 18] = p._headYaw;
         buf[o + 19] = talkAmt;
         buf[o + 20] = armMode;
-        buf[o + 21] = attentive;
+        buf[o + 21] = p.fights?.injury > 0 && p._walkAmp > 0.1 ? -p.fights.injury : attentive;
       }
 
       const HALL_SCALE = 46;
-      const FINIAL_SCALE = 10.5;
+      const FINIAL_SCALE = 6.8;
       const hallInst = this.hallInstData;
 
-      if (idxF > 0 || idxM > 0 || sim.hotspots.length > 0) {
+      if (idxF + idxM + midF + midM + far > 0 || sim.hotspots.length > 0) {
         if (idxF > 0) {
           gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
           gl.bufferSubData(gl.ARRAY_BUFFER, 0, instF.subarray(0, idxF * this.figInstStride));
@@ -6498,21 +7244,31 @@
         // ---- Pass 4b: Solid 3D Figurines & City Halls ----
         gl.depthMask(true);
         gl.disable(gl.BLEND);
-        if (idxF > 0 || idxM > 0) {
+        if (idxF + idxM + midF + midM + far > 0) {
           gl.useProgram(this.figProg);
           gl.uniformMatrix4fv(this.figLoc.vp, false, this.vp);
           gl.uniform3fv(this.figLoc.camPos, this.camPos);
           gl.uniform1f(this.figLoc.time, nowSec);
 
-          if (idxF > 0) {
+          // Only close figures need a separate projected shadow pass.
+          if (idxF) {
             gl.bindVertexArray(this.figFemaleVao);
             gl.drawElementsInstanced(gl.TRIANGLES, this.figFemaleIndexCount, gl.UNSIGNED_SHORT, 0, idxF);
           }
-
-          if (idxM > 0) {
+          if (idxM) {
             gl.bindVertexArray(this.figMaleVao);
             gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleIndexCount, gl.UNSIGNED_SHORT, 0, idxM);
           }
+          const drawGroup = (count, data, buffer, vao, indices) => {
+            if (!count) return;
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * this.figInstStride);
+            gl.bindVertexArray(vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count);
+          };
+          drawGroup(midF, this.figMidF, this.figInstVboF, this.figFemaleShadowVao, this.figFemaleShadowIndexCount);
+          drawGroup(midM, this.figMidM, this.figInstVboM, this.figMaleShadowVao, this.figMaleShadowIndexCount);
+          drawGroup(far, this.figFar, this.figInstVboM, this.distantVao, this.distantIndexCount);
         }
 
         if (sim.hotspots.length > 0) {
@@ -6531,6 +7287,12 @@
             const faithCol = this.hallFaithRgb[i] || [0.9, 0.8, 0.4];
             const hy = sim.getTerrainHeight ? sim.getTerrainHeight(spot.x, spot.z) : 0;
 
+            if (spot.flag) {
+              const {c1,c2,c3}=spot.flag;
+              gl.uniform3fv(this.hallLoc.flagColors[0],hexToRgb01(c1));
+              gl.uniform3fv(this.hallLoc.flagColors[1],hexToRgb01(c2));
+              gl.uniform3fv(this.hallLoc.flagColors[2],hexToRgb01(c3));
+            }
             gl.uniform3f(this.hallLoc.polCol, polCol[0], polCol[1], polCol[2]);
             gl.uniform3f(this.hallLoc.faithCol, faithCol[0], faithCol[1], faithCol[2]);
 
@@ -6707,11 +7469,9 @@
         // Zoom-proportional subtle medical micro-badge (hidden in distant views except for selected citizen)
         let badgeCount = 0;
         if (selected && selected.alive && selected.health < 0.28) {
-          const gy = sim.getTerrainHeight ? sim.getTerrainHeight(selected.x, selected.z) : 0;
-          const topY = gy + (selected.height || 22) * (selected.sex === "M" ? 1.06 : 0.97) + 3.2 + Math.sin(nowSec * 4.5 + selected.id) * 0.7;
-          const pt = this.worldToScreen(selected.x, topY, selected.z);
+          const pt = this._healthAnchor(selected);
           if (pt.visible && pt.x >= -24 && pt.x <= this.viewW + 24 && pt.y >= -24 && pt.y <= this.viewH + 24) {
-            const pxR = this.worldRadiusToScreen(selected.x, topY, selected.z, 6.5);
+            const pxR = 6.5 * this.focalPx / Math.max(20, pt.depth);
             const sc = clamp(pxR / 9.5, 0.48, 1.0);
             const pulse = 0.5 + 0.5 * Math.sin(nowSec * (selected.health < 0.18 ? 9.5 : 5.5) + selected.id);
             this._drawHealthPackage(lctx, pt.x, pt.y, sc, pulse, selected.health, 0.92);
@@ -6721,11 +7481,9 @@
         for (let i = 0; i < n && badgeCount < 24; i++) {
           const p = people[i];
           if (!p.alive || p.health >= 0.25 || (selected && p.id === selected.id)) continue;
-          const gy = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
-          const topY = gy + (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97) + 3.2 + Math.sin(nowSec * 4.5 + p.id) * 0.7;
-          const pt = this.worldToScreen(p.x, topY, p.z);
+          const pt = this._healthAnchor(p);
           if (!pt.visible || pt.x < -24 || pt.x > this.viewW + 24 || pt.y < -24 || pt.y > this.viewH + 24) continue;
-          const pxR = this.worldRadiusToScreen(p.x, topY, p.z, 6.5);
+          const pxR = 6.5 * this.focalPx / Math.max(20, pt.depth);
           if (pxR < 3.6) continue;
           const fade = clamp((pxR - 3.6) / 3.8, 0, 1) * 0.82;
           const sc = clamp(pxR / 11.5, 0.36, 0.90);
@@ -6855,7 +7613,7 @@
           }
         }
 
-        // Camera-proximity conversation speech balloons (capped at 4 simultaneous non-overlapping)
+        // Camera-proximity conversation speech balloons (one speaker at a time)
         this._drawConversationBalloons(lctx, sim, selectedId, nowSec);
       }
     }
@@ -7145,7 +7903,7 @@
       candidates.sort((a, b) => b.score - a.score);
       const hasActiveSpeaker = Boolean(this.speakingChatKey && candidates.some((c) => c.isSpeaking));
 
-      const MAX_BALLOONS = this.width < 640 ? 2 : 3;
+      const MAX_BALLOONS = 1;
       const placed = [];
       const visiblePlaced = [];
       const nextVisibleIds = new Set();
@@ -7241,63 +7999,9 @@
         return true;
       };
 
-      const ambientCands = [];
-      const eventCands = [];
-      let hasDramaCand = false;
-      for (let i = 0; i < candidates.length; i++) {
-        if (candidates[i].isDramaBalloon) hasDramaCand = true;
-        if (candidates[i].isAmbient) ambientCands.push(candidates[i]);
-        else eventCands.push(candidates[i]);
-      }
-      const dramaFocusOn = Boolean(sim.isDramaChatFocusActive && sim.isDramaChatFocusActive());
-      let routinePlaced = 0;
-      const canPlaceBudget = (c) => !(dramaFocusOn && hasDramaCand && !c.isDramaBalloon && !c.isSpeaking && routinePlaced >= 1);
-      const trackBudget = (c) => {
-        if (!c.isDramaBalloon) routinePlaced++;
-      };
-
-      // Pass 0: Guarantee placement of active speaking balloon first
-      for (let i = 0; i < candidates.length && placed.length < MAX_BALLOONS; i++) {
-        if (candidates[i].isSpeaking && tryPlace(candidates[i])) {
-          trackBudget(candidates[i]);
-        }
-      }
-
-      // Pass 1: Reserve up to 2 Ambient (diverse categories or paired opener + reply) + 2 diverse Event balloons
-      let ambPlaced = 0;
-      const seenAmbCats = new Set();
-      for (let i = 0; i < ambientCands.length && ambPlaced < 2 && placed.length < MAX_BALLOONS; i++) {
-        const c = ambientCands[i];
-        const isPairedReply = Boolean(c.replyToId && nextVisibleIds.has(c.replyToId));
-        if (!isPairedReply && seenAmbCats.has(c.cat)) continue;
-        if (!canPlaceBudget(c)) continue;
-        if (tryPlace(c)) {
-          seenAmbCats.add(c.cat);
-          ambPlaced++;
-          trackBudget(c);
-        }
-      }
-
-      let evPlaced = 0;
-      const seenEvKinds = new Set();
-      for (let i = 0; i < eventCands.length && evPlaced < 2 && placed.length < MAX_BALLOONS; i++) {
-        const c = eventCands[i];
-        if (seenEvKinds.has(c.kind)) continue;
-        if (!canPlaceBudget(c)) continue;
-        if (tryPlace(c)) {
-          seenEvKinds.add(c.kind);
-          evPlaced++;
-          trackBudget(c);
-        }
-      }
-
-      // Pass 2: Fill remaining slots up to MAX_BALLOONS in priority order
-      for (let i = 0; i < candidates.length && placed.length < MAX_BALLOONS; i++) {
-        const c = candidates[i];
-        if (!canPlaceBudget(c)) continue;
-        if (tryPlace(c)) trackBudget(c);
-      }
-
+      // Prefer the current voice, then the highest-ranked readable conversation.
+      if (hasActiveSpeaker) candidates.some(c=>c.isSpeaking && tryPlace(c));
+      if (!placed.length) candidates.some(tryPlace);
       this._visibleChatIds = nextVisibleIds;
       this.visibleChatBalloons = visiblePlaced;
       lctx.restore();

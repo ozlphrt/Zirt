@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Ethos" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=1.6.4" />
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.6.4" />
-  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.6.4" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.6.4" />
-  <link rel="stylesheet" href="styles.css?v=1.6.4" />
+  <link rel="manifest" href="manifest.json?v=1.10.0" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.10.0" />
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.10.0" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.10.0" />
+  <link rel="stylesheet" href="styles.css?v=1.10.0" />
 </head>
 <body>
   <canvas id="sim-canvas"></canvas>
@@ -27,54 +27,12 @@
   <div id="follow-tooltip" class="follow-tooltip hidden" aria-live="polite"></div>
 
   <!-- Top-Left Ethos Brand Badge -->
-  <div class="brand-badge" aria-label="Ethos">
-    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.6.4" alt="Ethos" width="64" height="64" />
-  </div>
+  <button type="button" class="brand-badge" aria-label="Ethos – show FPS for five seconds" title="Show FPS">
+    <img class="brand-badge-icon" src="icons/icon-192.png?v=1.10.0" alt="Ethos" width="64" height="64" />
+    <span class="brand-fps" role="status"><strong id="brand-rate">–</strong> FPS</span>
+  </button>
 
-  <!-- Bottom-Left Color Lens Pull-Down Pill -->
-  <div id="lens-dock" class="lens-dock">
-    <div id="lens-menu" class="lens-menu hidden" role="menu" aria-label="Color Lens selector">
-      <div class="lens-menu-head">
-        <span>Color Lens</span>
-        <span class="sec-meta">Keys 1–6</span>
-      </div>
-      <div class="lens-menu-list" id="lens-group">
-        <button type="button" class="lens-option active" data-lens="politics" role="menuitemradio" aria-checked="true">
-          <span class="lens-opt-left"><span class="lens-swatch swatch-politics"></span><span>Politics</span></span>
-          <span class="hud-pill-key">1</span>
-        </button>
-        <button type="button" class="lens-option" data-lens="religion" role="menuitemradio" aria-checked="false">
-          <span class="lens-opt-left"><span class="lens-swatch swatch-religion"></span><span>Religion</span></span>
-          <span class="hud-pill-key">2</span>
-        </button>
-        <button type="button" class="lens-option" data-lens="wealth" role="menuitemradio" aria-checked="false">
-          <span class="lens-opt-left"><span class="lens-swatch swatch-wealth"></span><span>Wealth</span></span>
-          <span class="hud-pill-key">3</span>
-        </button>
-        <button type="button" class="lens-option" data-lens="age" role="menuitemradio" aria-checked="false">
-          <span class="lens-opt-left"><span class="lens-swatch swatch-age"></span><span>Age</span></span>
-          <span class="hud-pill-key">4</span>
-        </button>
-        <button type="button" class="lens-option" data-lens="health" role="menuitemradio" aria-checked="false">
-          <span class="lens-opt-left"><span class="lens-swatch swatch-health"></span><span>Health</span></span>
-          <span class="hud-pill-key">5</span>
-        </button>
-        <button type="button" class="lens-option" data-lens="morals" role="menuitemradio" aria-checked="false">
-          <span class="lens-opt-left"><span class="lens-swatch swatch-morals"></span><span>Morals</span></span>
-          <span class="hud-pill-key">6</span>
-        </button>
-      </div>
-      <div id="lens-legend" class="studio-legend" aria-live="polite"></div>
-    </div>
-    <button id="lens-pill-btn" type="button" class="lens-pill-btn" aria-haspopup="true" aria-expanded="false" aria-controls="lens-menu">
-      <span id="lens-pill-swatch" class="lens-swatch swatch-politics"></span>
-      <span class="lens-pill-prefix">Lens</span>
-      <span id="lens-pill-value" class="lens-pill-value">Politics</span>
-      <span class="lens-pill-caret" aria-hidden="true">&#9662;</span>
-    </button>
-  </div>
-
-  <!-- Bottom-Right Guided Demo Pill -->
+  <!-- Bottom-left guided demo -->
   <div id="demo-dock" class="demo-dock">
     <div id="demo-invite-tip" class="demo-invite-tip hidden" role="button" tabindex="0">Press for a quick demo</div>
     <button id="demo-pill-btn" type="button" class="lens-pill-btn demo-pill-btn" data-tip="Play guided UI tour">
@@ -92,39 +50,55 @@
     <span id="demo-cursor-ripple" class="demo-cursor-ripple"></span>
   </div>
 
-  <!-- Live Guided Demo Step Caption -->
-  <div id="demo-caption" class="demo-caption hidden" role="status" aria-live="polite">
-    <span class="demo-cap-badge">DEMO</span>
-    <span id="demo-caption-text" class="demo-cap-text"></span>
-  </div>
 
   <!-- Slim Bottom-Center Controls & Shocks Dock -->
+  <div id="director-note" class="director-note" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span id="director-note-title"></span>
+    <span id="director-note-text"></span>
+  </div>
   <div class="glass-bar bottom-dock">
     <div class="bar-group">
-      <button id="btn-speed" type="button" class="pill-btn speed-cycle-btn" data-tip="Cycle simulation speed (0.5×, 1×, 2×, 4×)">1&times;</button>
-      <span class="cam-btn-wrap" id="cam-dropdown">
-        <div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera presets">
-          <div class="cam-menu-label">Views</div>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="atlas" role="menuitem">Atlas</button>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="zenith" role="menuitem">Zenith</button>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="horizon" role="menuitem">Horizon</button>
-          <div class="cam-menu-label">Live Action</div>
-          <button type="button" class="pill-btn cam-opt active" data-cam-preset="director" role="menuitem">Director</button>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="births" role="menuitem">Births</button>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="bonds" role="menuitem">Bonds</button>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="souls" role="menuitem">Souls</button>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="crisis" role="menuitem">Crisis</button>
-          <button type="button" class="pill-btn cam-opt" data-cam-preset="shifts" role="menuitem">Shifts</button>
+      <div id="lens-dock" class="lens-dock">
+        <div id="lens-menu" class="lens-menu hidden" role="menu" aria-label="Color Lens selector">
+          <div class="lens-menu-head">
+            <span>Color Lens</span>
+            <span class="sec-meta">Keys 1–6</span>
+          </div>
+          <div class="lens-menu-list" id="lens-group">
+            <button type="button" class="lens-option active" data-lens="politics" role="menuitemradio" aria-checked="true">
+              <span class="lens-opt-left"><span class="lens-swatch swatch-politics"></span><span>Politics</span></span>
+              <span class="hud-pill-key">1</span>
+            </button>
+            <button type="button" class="lens-option" data-lens="religion" role="menuitemradio" aria-checked="false">
+              <span class="lens-opt-left"><span class="lens-swatch swatch-religion"></span><span>Religion</span></span>
+              <span class="hud-pill-key">2</span>
+            </button>
+            <button type="button" class="lens-option" data-lens="wealth" role="menuitemradio" aria-checked="false">
+              <span class="lens-opt-left"><span class="lens-swatch swatch-wealth"></span><span>Wealth</span></span>
+              <span class="hud-pill-key">3</span>
+            </button>
+            <button type="button" class="lens-option" data-lens="age" role="menuitemradio" aria-checked="false">
+              <span class="lens-opt-left"><span class="lens-swatch swatch-age"></span><span>Age</span></span>
+              <span class="hud-pill-key">4</span>
+            </button>
+            <button type="button" class="lens-option" data-lens="health" role="menuitemradio" aria-checked="false">
+              <span class="lens-opt-left"><span class="lens-swatch swatch-health"></span><span>Health</span></span>
+              <span class="hud-pill-key">5</span>
+            </button>
+            <button type="button" class="lens-option" data-lens="morals" role="menuitemradio" aria-checked="false">
+              <span class="lens-opt-left"><span class="lens-swatch swatch-morals"></span><span>Morals</span></span>
+              <span class="hud-pill-key">6</span>
+            </button>
+          </div>
+          <div id="lens-legend" class="studio-legend" aria-live="polite"></div>
         </div>
-        <span id="cam-toast" class="cam-toast hidden" role="status" aria-live="polite">Director</span>
-        <button id="btn-cam-preset" type="button" class="pill-btn icon-pill-btn cam-preset-pill" aria-haspopup="true" aria-expanded="false" aria-controls="cam-menu" aria-label="Camera: Director" data-tip="Camera: Director · Choose preset (C)">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
-            <path d="M2.5 5.2C2.5 4.54 3.04 4 3.7 4H5.3L6.2 2.8H9.8L10.7 4H12.3C12.96 4 13.5 4.54 13.5 5.2V11.5C13.5 12.16 12.96 12.7 12.3 12.7H3.7C3.04 12.7 2.5 12.16 2.5 11.5V5.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-            <circle cx="8" cy="8.3" r="2.2" stroke="currentColor" stroke-width="1.35"/>
-          </svg>
-          <span class="shock-caret" aria-hidden="true">&#9652;</span>
+        <button id="lens-pill-btn" type="button" class="lens-pill-btn" aria-haspopup="true" aria-expanded="false" aria-controls="lens-menu">
+          <span id="lens-pill-swatch" class="lens-swatch swatch-politics"></span>
+          <span class="lens-pill-prefix">Lens</span>
+          <span id="lens-pill-value" class="lens-pill-value">Politics</span>
+          <span class="lens-pill-caret" aria-hidden="true">&#9662;</span>
         </button>
-      </span>
+      </div>
     </div>
     <div class="bar-divider"></div>
     <div class="bar-group shock-dropdown" id="shock-dropdown">
@@ -187,7 +161,7 @@
     </div>
     <div class="bar-divider"></div>
     <div class="bar-group">
-      <button id="btn-randomize" type="button" class="pill-btn icon-pill-btn dice-pill-btn" aria-label="Randomize Rules and Shock" data-tip="Roll dice: randomize Rules &amp; Shock">
+      <button id="btn-randomize" type="button" class="pill-btn icon-pill-btn dice-pill-btn" aria-label="Randomize Drama and Rules" data-tip="Randomize Drama and Rules">
         <svg class="dice-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
           <defs>
             <mask id="dice-pips-mask">
@@ -202,6 +176,29 @@
           <rect x="3" y="3" width="18" height="18" rx="4.2" fill="currentColor" mask="url(#dice-pips-mask)"/>
         </svg>
       </button>
+      <span class="cam-btn-wrap" id="cam-dropdown">
+        <div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera presets">
+          <div class="cam-menu-label">Views</div>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="atlas" role="menuitem">Atlas</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="zenith" role="menuitem">Zenith</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="horizon" role="menuitem">Horizon</button>
+          <div class="cam-menu-label">Live Action</div>
+          <button type="button" class="pill-btn cam-opt active" data-cam-preset="director" role="menuitem">Director</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="births" role="menuitem">Births</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="bonds" role="menuitem">Bonds</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="souls" role="menuitem">Souls</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="crisis" role="menuitem">Crisis</button>
+          <button type="button" class="pill-btn cam-opt" data-cam-preset="shifts" role="menuitem">Shifts</button>
+        </div>
+        <span id="cam-toast" class="cam-toast hidden" role="status" aria-live="polite">Director</span>
+        <button id="btn-cam-preset" type="button" class="pill-btn icon-pill-btn cam-preset-pill" aria-haspopup="true" aria-expanded="false" aria-controls="cam-menu" aria-label="Camera: Director" data-tip="Camera: Director · Choose preset (C)">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+            <path d="M2.5 5.2C2.5 4.54 3.04 4 3.7 4H5.3L6.2 2.8H9.8L10.7 4H12.3C12.96 4 13.5 4.54 13.5 5.2V11.5C13.5 12.16 12.96 12.7 12.3 12.7H3.7C3.04 12.7 2.5 12.16 2.5 11.5V5.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+            <circle cx="8" cy="8.3" r="2.2" stroke="currentColor" stroke-width="1.35"/>
+          </svg>
+          <span class="shock-caret" aria-hidden="true">&#9652;</span>
+        </button>
+      </span>
       <button id="btn-voices" type="button" class="pill-btn icon-pill-btn voices-pill-btn active" aria-pressed="true" aria-label="Toggle citizen voices &amp; nearby crowd ambience" data-tip="Toggle citizen voices & nearby crowd ambience (V)">
         <svg class="voices-icon-on" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
           <path d="M2.5 6H5.2L8.6 3.2V12.8L5.2 10H2.5V6Z" fill="currentColor"/>
@@ -380,29 +377,50 @@
 
         <div class="hud-section">
           <div class="sec-head">
-            <span>Social Climate</span>
+            <span>Government &amp; Economy</span>
+          </div>
+          <div class="civic-grid">
+            <label>Government<select id="government" class="rule-select">
+              <option value="local">Local councils</option><option value="democracy">Democracy</option>
+              <option value="monarchy">Monarchy</option><option value="theocracy">Theocracy</option>
+              <option value="oligarchy">Oligarchy</option><option value="dictatorship">Dictatorship</option>
+              <option value="colonization">Colonization</option><option value="ai_governance">AI Governance</option>
+              <option value="techno_lords">Techno Lords</option>
+            </select></label>
+            <label>Economy<select id="economy" class="rule-select">
+              <option value="mixed">Mixed</option><option value="capitalism">Capitalism</option>
+              <option value="socialism">Socialism</option><option value="communism">Communism</option>
+            </select></label>
+          </div>
+          <p class="civic-note">Presets replace the whole setup. These controls keep your group policies and climate.</p>
+        </div>
+
+        <div class="hud-section">
+          <div class="sec-head">
+            <span>Climate</span>
             <span class="sec-meta-pair">
               <span id="trust-meta" class="sec-meta trust-meta">Trust 68%</span>
-              <span id="tension-meta" class="sec-meta">Tension 22%</span>
+              <span id="tension-meta" class="sec-meta">Unrest 0%</span>
             </span>
           </div>
+          <div id="pressure-reading" class="civic-note" data-tip="Pressure combines the three dials. Unrest tracks clashes, assembled crowds and sieges."></div>
           <div class="climate-dial-list">
             <label class="climate-dial-row" data-tip="Controls spatial sorting, out-group avoidance &amp; endogamy">
-              <div class="dial-top"><span>Tribalism</span><span id="dial-tribalism-val" class="dial-val">25%</span></div>
-              <input id="dial-tribalism" type="range" min="0" max="100" step="1" value="25">
+              <div class="dial-top"><span>Tribalism</span><span id="dial-tribalism-val" class="dial-val">20%</span></div>
+              <input id="dial-tribalism" type="range" min="0" max="100" step="1" value="20">
             </label>
             <label class="climate-dial-row" data-tip="Controls rich compounding vs progressive upkeep &amp; floor aid">
-              <div class="dial-top"><span>Wealth Gap</span><span id="dial-wealth-gap-val" class="dial-val">35%</span></div>
-              <input id="dial-wealth-gap" type="range" min="0" max="100" step="1" value="35">
+              <div class="dial-top"><span>Wealth Gap</span><span id="dial-wealth-gap-val" class="dial-val">30%</span></div>
+              <input id="dial-wealth-gap" type="range" min="0" max="100" step="1" value="30">
             </label>
             <label class="climate-dial-row" data-tip="Controls conversion speed, party shifts &amp; street clashes">
-              <div class="dial-top"><span>Volatility</span><span id="dial-volatility-val" class="dial-val">30%</span></div>
-              <input id="dial-volatility" type="range" min="0" max="100" step="1" value="30">
+              <div class="dial-top"><span>Volatility</span><span id="dial-volatility-val" class="dial-val">25%</span></div>
+              <input id="dial-volatility" type="range" min="0" max="100" step="1" value="25">
             </label>
           </div>
         </div>
 
-        <div class="hud-section hud-section-last">
+        <div class="hud-section">
           <div class="sec-head">
             <span>Group Rules</span>
             <span id="rules-count-meta" class="sec-meta">0 active</span>
@@ -415,7 +433,7 @@
               <option value="proselytize">Recruit / Spread</option>
               <option value="favor">Favor wealth &amp; upkeep</option>
               <option value="tax">Tax &rarr; transfer to</option>
-              <option value="rally">Rally to stronghold</option>
+              <option value="rally">Rally near a city</option>
             </select>
             <select id="rule-group-b" class="rule-select" aria-label="Target Group"></select>
             <div class="rule-builder-btns">
@@ -423,7 +441,31 @@
               <button id="btn-clear-rules" type="button" class="lens-chip rule-clear-btn">Clear</button>
             </div>
           </div>
+          <div id="rule-feedback" class="civic-note" role="status"></div>
           <div id="active-rules-list" class="active-rules-list"></div>
+        </div>
+
+        <div class="hud-section hud-section-last" id="drama-lab">
+          <div class="sec-head"><span>History &amp; Comparison</span></div>
+          <div class="civic-grid">
+            <input class="rule-select" id="scenario-name" placeholder="Scenario name" maxlength="36" aria-label="Scenario name">
+            <button type="button" class="lens-chip" id="save-scenario">Save snapshot</button>
+          </div>
+          <p class="civic-note">Edits restart the chart. Save settings and up to 180 samples on this device. Loading keeps the current population.</p>
+          <div class="civic-grid">
+            <label class="series-a">A / Primary<select id="primary-scenario" class="rule-select"></select></label>
+            <label class="series-b">B / Saved<select id="compare-scenario" class="rule-select"></select></label>
+          </div>
+          <div class="civic-grid">
+            <button type="button" class="lens-chip" id="load-scenario">Load B</button>
+            <button type="button" class="lens-chip" id="delete-scenario">Remove B</button>
+          </div>
+          <div role="status" id="scenario-message" class="civic-note"></div>
+          <select id="chart-metric" class="rule-select" aria-label="Historical metric"></select>
+          <canvas width="540" height="142" id="drama-chart" role="img" aria-label="Recent simulation history"></canvas>
+          <div class="civic-note" id="chart-range"></div>
+          <div id="scenario-results"></div>
+          <details><summary>Live city treasuries &amp; movements</summary><div id="city-ledger"></div></details>
         </div>
       </div>
 
@@ -461,6 +503,7 @@
             <button id="toggle-heatmap" type="button" class="layer-toggle active">Heatmap</button>
             <button id="toggle-trails" type="button" class="layer-toggle">Trails</button>
             <button id="toggle-bonds" type="button" class="layer-toggle active">Bonds</button>
+            <button id="toggle-grid" type="button" class="layer-toggle" aria-pressed="false">Grid</button>
           </div>
           <div class="visual-key">
             Drag Orbit &middot; Shift/Right Pan &middot; Scroll Zoom &middot; Click Orb
@@ -485,8 +528,9 @@
   </div>
 
   <audio id="demo-audio" playsinline webkit-playsinline preload="auto" style="display:none"></audio>
-  <script src="sim.js?v=1.6.4"></script>
-  <script src="renderer.js?v=1.6.4"></script>
-  <script src="main.js?v=1.6.4"></script>
+  <script src="sim.js?v=1.10.0"></script>
+  <script src="renderer.js?v=1.10.0"></script>
+  <script src="director.js?v=1.10.0"></script>
+  <script src="main.js?v=1.10.0"></script>
 </body>
 </html>

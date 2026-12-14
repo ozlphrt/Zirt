@@ -4,26 +4,24 @@
   const canvas = document.getElementById("sim-canvas");
   const sim = new window.SocietySim();
   const renderer = new window.SocietyRenderer(canvas, sim);
+  const director = new window.EthosDirector(sim, renderer, setCamNote);
 
   const ui = {
     lens: "politics",
     showHeatmap: true,
+    showGrid: false,
     showTrails: false,
     showBonds: true,
     paused: false,
-    speed: 1,
     selectedId: null,
     followSelected: false,
     cardExpanded: false,
     cardTab: "profile",
     camPreset: "director",
-    directorTimer: 0,
-    directorBeat: 0,
-    lastDirectorKind: null,
+    eventBeat: 0,
     pendingImportantKind: null,
     pendingImportantUrgent: false,
     urgentDelay: 0,
-    importantCheckAccum: 0,
     lastSeenMaxGen: 1,
     lastLeadAlertMs: 0,
     eventCam: null,
@@ -41,7 +39,6 @@
   const btnCamPreset = document.getElementById("btn-cam-preset");
   const camToastEl = document.getElementById("cam-toast");
   const camActionNote = document.getElementById("cam-action-note");
-  const btnSpeed = document.getElementById("btn-speed");
   const btnVoices = document.getElementById("btn-voices");
   const btnHeatmap = document.getElementById("toggle-heatmap");
   const btnTrails = document.getElementById("toggle-trails");
@@ -66,6 +63,15 @@
   const dramaActiveDescEl = document.getElementById("drama-active-desc");
   const dramaTabBtns = document.querySelectorAll("[data-drama-tab]");
   const fpsBadge = document.getElementById("fps-badge");
+  const logo = document.querySelector(".brand-badge");
+  const logoRate = document.getElementById("brand-rate");
+  let logoTimer;
+  logo.addEventListener("click", () => {
+    clearTimeout(logoTimer);
+    logoRate.textContent = fpsBadge.textContent.split(" ")[0];
+    logo.classList.add("show-rate");
+    logoTimer = setTimeout(() => logo.classList.remove("show-rate"), 5000);
+  });
 
   const SCENARIO_META = {
     pluralism: { label: "Peace", short: "Peaceful", cat: "governance", desc: "Balanced mixing, open intermarriage, calm towns.", urgent: false },
@@ -122,8 +128,6 @@
   const demoPillLabel = document.getElementById("demo-pill-label");
   const demoCursor = document.getElementById("demo-cursor");
   const demoCursorRipple = document.getElementById("demo-cursor-ripple");
-  const demoCaption = document.getElementById("demo-caption");
-  const demoCaptionText = document.getElementById("demo-caption-text");
   const studioTabs = document.querySelectorAll("[data-studio-tab]");
   const tabPaneStats = document.getElementById("tab-panel-stats");
   const tabPaneChats = document.getElementById("tab-panel-chats");
@@ -412,21 +416,11 @@
     b.addEventListener("click", () => setLens(b.dataset.lens));
   });
 
-  const SPEED_STEPS = [0.5, 1, 2, 4];
-  function syncSpeedBtn() {
-    if (!btnSpeed) return;
-    btnSpeed.textContent = `${ui.speed}×`;
-    btnSpeed.classList.toggle("speed-fast", ui.speed > 1);
-    btnSpeed.classList.toggle("speed-slow", ui.speed < 1);
-  }
-  if (btnSpeed) {
-    syncSpeedBtn();
-    btnSpeed.addEventListener("click", () => {
-      const idx = SPEED_STEPS.indexOf(ui.speed);
-      ui.speed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
-      syncSpeedBtn();
-    });
-  }
+  document.getElementById("toggle-grid").addEventListener("click", (event) => {
+    ui.showGrid = !ui.showGrid;
+    event.currentTarget.classList.toggle("active", ui.showGrid);
+    event.currentTarget.setAttribute("aria-pressed", String(ui.showGrid));
+  });
 
   btnHeatmap.addEventListener("click", () => {
     ui.showHeatmap = !ui.showHeatmap;
@@ -485,6 +479,8 @@
     cancelCardDismiss();
     resetMatrixHistory();
     sim.reset();
+    pickDramaPreset();
+    director.reset();
     if (renderer.resetChatStats) renderer.resetChatStats();
     renderer.resetView();
     ui.selectedId = null;
@@ -492,7 +488,6 @@
     ui.pendingImportantKind = null;
     ui.pendingImportantUrgent = false;
     ui.urgentDelay = 0;
-    ui.importantCheckAccum = 0;
     ui.lastSeenMaxGen = 1;
     ui.lastLeadAlertMs = 0;
     ui.eventCam = null;
@@ -528,7 +523,19 @@
     shifts: "Shifts"
   };
 
-  function setCamNote(text) {
+  const directorNote = document.getElementById("director-note");
+  const directorTitle = document.getElementById("director-note-title");
+  const directorText = document.getElementById("director-note-text");
+
+  function setCamNote(text, reason) {
+    if (reason) {
+      directorNote.hidden = false;
+      directorTitle.textContent = reason.title;
+      directorText.textContent = reason.text;
+      directorNote.classList.remove("faded");
+    } else {
+      directorNote.hidden = true;
+    }
     if (camActionNote) {
       camActionNote.textContent = text;
     }
@@ -560,13 +567,15 @@
 
   function setActiveCamPresetChip(id) {
     ui.camPreset = id;
+    renderer.directed = id === "director";
+    if (!renderer.directed) directorNote.hidden = true;
     camPresetBtns.forEach((b) => b.classList.toggle("active", b.dataset.camPreset === id));
     const label = CAM_PRESET_LABELS[id] || "Atlas";
     if (btnCamPreset) {
       btnCamPreset.setAttribute("data-tip", `Camera: ${label} · Choose preset (C)`);
       btnCamPreset.setAttribute("aria-label", `Camera: ${label}`);
     }
-    if (camBootDone && !demoState.running) {
+    if (camBootDone && !demoState.running && id !== "director") {
       flashCamToast(label);
     }
   }
@@ -610,13 +619,13 @@
   function startEventCamBeat(kind, excludePersonId = null) {
     const cue = sim.cueUpcomingEvent(kind, excludePersonId);
     if (!cue) {
-      const focus = sim.getActionFocus(kind, null, ui.directorBeat++);
+      const focus = sim.getActionFocus(kind, ui.eventBeat++);
       ui.eventCam = { kind, cue: null, phase: "showing", timer: 0, lastPersonId: focus.personId || null, focusId: focus.personId || null, eventX: focus.x, eventZ: focus.z };
       renderer.flyTo({
         targetX: focus.x,
         targetZ: focus.z,
         yaw: renderer.yaw + (focus.yawOffset || 0.28),
-        pitch: focus.pitch || 0.24,
+        pitch: Math.min(0.19, focus.pitch || 0.19),
         distance: focus.distance || 340,
         duration: 3.4
       });
@@ -637,7 +646,7 @@
       targetX: cue.x,
       targetZ: cue.z,
       yaw: renderer.yaw + (cue.yawOffset || 0.28),
-      pitch: cue.pitch || 0.24,
+      pitch: Math.min(0.19, cue.pitch || 0.19),
       distance: cue.distance || 260,
       duration: 3.4
     });
@@ -649,11 +658,9 @@
     ui.manualCamActive = false;
     ui.manualCamIdleTimer = 0;
     ui.manualCamLastSec = -1;
-    ui.directorTimer = 0;
     ui.urgentDelay = 0;
     ui.pendingImportantKind = null;
     ui.pendingImportantUrgent = false;
-    ui.importantCheckAccum = 0;
     if (id === "atlas") {
       ui.eventCam = null;
       ui.followSelected = false;
@@ -661,7 +668,7 @@
         targetX: sim.worldW * 0.5,
         targetZ: sim.worldD * 0.5,
         yaw: renderer.yaw + 0.38,
-        pitch: 0.62,
+        pitch: 0.22,
         distance: Math.max(2200, Math.hypot(sim.worldW, sim.worldD) * 0.68),
         duration: 4.8
       });
@@ -698,20 +705,7 @@
     } else {
       ui.eventCam = null;
       ui.followSelected = false;
-      const focus = sim.getActionFocus(id, id === "director" ? ui.lastDirectorKind : null, ui.directorBeat);
-      if (id === "director") {
-        ui.lastDirectorKind = focus.kind;
-        ui.directorBeat++;
-      }
-      renderer.flyTo({
-        targetX: focus.x,
-        targetZ: focus.z,
-        yaw: renderer.yaw + (focus.yawOffset || 0.28),
-        pitch: focus.pitch || 0.24,
-        distance: focus.distance || 340,
-        duration: 5.2
-      });
-      setCamNote(`Live · ${focus.label}`);
+      director.enter(1);
     }
     setActiveCamPresetChip(id);
     updateInspector();
@@ -839,7 +833,17 @@
   btnFamine.addEventListener("click", () => triggerWorldShock("famine"));
   btnPlague.addEventListener("click", () => triggerWorldShock("plague"));
 
-  function randomizeRulesAndShock() {
+  function pickDramaPreset() {
+    const presetKeys = Object.keys(SCENARIO_META).filter((k) => k !== "pluralism" && k !== "custom");
+    const presetPool = presetKeys.filter((k) => k !== sim.activePreset);
+    const pickPool = presetPool.length ? presetPool : presetKeys;
+    const presetId = pickPool[(Math.random() * pickPool.length) | 0];
+    sim.applySocialPreset(presetId);
+    const scMeta = SCENARIO_META[presetId];
+    if (scMeta && scMeta.cat) setDramaTab(scMeta.cat);
+  }
+
+  function randomizeRules() {
     setShockMenuOpen(false);
     setDramaMenuOpen(false);
     if (btnRandomize) {
@@ -852,13 +856,7 @@
       }, 460);
     }
 
-    const presetKeys = Object.keys(SCENARIO_META).filter((k) => k !== "pluralism" && k !== "custom");
-    const presetPool = presetKeys.filter((k) => k !== sim.activePreset);
-    const pickPool = presetPool.length ? presetPool : presetKeys;
-    const presetId = pickPool[(Math.random() * pickPool.length) | 0];
-    sim.applySocialPreset(presetId);
-    const scMeta = SCENARIO_META[presetId];
-    if (scMeta && scMeta.cat) setDramaTab(scMeta.cat);
+    pickDramaPreset();
 
     const clampDial = (v) => Math.max(0.12, Math.min(0.96, v));
     const curCli = sim.socialClimate || { tribalism: 0.5, wealthGap: 0.5, volatility: 0.5 };
@@ -873,7 +871,8 @@
     const bonusCount = Math.random() < 0.5 ? 1 : 2;
     for (let r = 0; r < bonusCount; r++) {
       const gA = groupKeys[(Math.random() * groupKeys.length) | 0];
-      const act = ruleActions[(Math.random() * ruleActions.length) | 0];
+      let act = ruleActions[(Math.random() * ruleActions.length) | 0];
+      if (act === "proselytize" && !/^(rel|pol):/.test(gA)) act = "favor";
       let gB = null;
       if (act === "segregate" || act === "rival" || act === "tax") {
         const bPool = groupKeys.filter((k) => k !== gA);
@@ -881,20 +880,16 @@
       }
       sim.addGroupRule(gA, act, gB);
     }
-    sim.activePreset = presetId;
+    sim.ruleError = "";
 
-    const shockTypes = ["boom", "famine", "plague"];
-    const curShock = sim.shock ? sim.shock.type : null;
-    const shockPool = shockTypes.filter((t) => t !== curShock);
-    const chosenShock = (shockPool.length ? shockPool : shockTypes)[(Math.random() * (shockPool.length || shockTypes.length)) | 0];
-    triggerWorldShock(chosenShock);
+
 
     renderRulesUI();
     updateSidebar(true);
   }
 
   if (btnRandomize) {
-    btnRandomize.addEventListener("click", randomizeRulesAndShock);
+    btnRandomize.addEventListener("click", randomizeRules);
   }
 
   const bottomDockEl = document.querySelector(".bottom-dock");
@@ -940,7 +935,7 @@
     return rects;
   }
 
-  // Guided UI Demo Controller (Bottom-Right Demo Pill)
+  // Guided UI Demo Controller (Bottom-left Demo Pill)
   const demoState = {
     running: false,
     runId: 0,
@@ -1343,15 +1338,11 @@
     speakDemoWithWebSpeech(spoken, myGen, false);
   }
 
-  function setDemoCaption(text, speak = true, clipId = null) {
-    if (!demoCaption || !demoCaptionText) return;
+  function narrateDemoStep(text, speak = true, clipId = null) {
     if (!text) {
-      demoCaption.classList.add("hidden");
       stopDemoSpeech();
       return;
     }
-    demoCaptionText.textContent = text;
-    demoCaption.classList.remove("hidden");
     if (speak && demoState.running) {
       speakDemoText(text, clipId);
     }
@@ -2129,7 +2120,7 @@
   function stopDemo() {
     demoState.running = false;
     demoState.runId++;
-    setDemoCaption("");
+    narrateDemoStep("");
     stopDemoSpeech();
     lastCitizenSpeechEndedAt = performance.now() - 400;
     nextCitizenSpeechAt = performance.now() + 1800;
@@ -2341,7 +2332,7 @@
     const origLens = ui.lens;
     setLensMenuOpen(false);
     // Start clip 1 synchronously inside the user's tap/click gesture so mobile Safari/Chrome allows audio!
-    setDemoCaption("Welcome! Let's start by exploring the different lenses.", true, "demo_01_welcome");
+    narrateDemoStep("Welcome! Let's start by exploring the different lenses.", true, "demo_01_welcome");
     prefetchDemoAudio("demo_02_lens_politics");
     if (!(await demoWait(220, runId))) return;
 
@@ -2400,7 +2391,7 @@
       const optBtn = document.querySelector(`#lens-group .lens-option[data-lens="${lensKey}"]`);
       if (optBtn) {
         const clip = isLast ? lensReturnClipIds[lensKey] : lensClipIds[lensKey];
-        setDemoCaption(isLast ? (lensReturnCopy[lensKey] || "Let's head back where we started.") : (lensCopy[lensKey] || `Taking a look at ${lensKey}.`), true, clip || null);
+        narrateDemoStep(isLast ? (lensReturnCopy[lensKey] || "Let's head back where we started.") : (lensCopy[lensKey] || `Taking a look at ${lensKey}.`), true, clip || null);
         if (!(await moveCursorTo(optBtn, 680, runId))) return;
         if (!(await demoWait(180, runId))) return;
         if (!(await pulseCursorClick(runId))) return;
@@ -2411,17 +2402,17 @@
     }
 
     // 3. Close the Lens menu
-    setDemoCaption("Closing lenses", false);
+    narrateDemoStep("Closing lenses", false);
     if (!(await moveCursorTo(lensPillBtn, 620, runId))) return;
     if (!(await demoWait(160, runId))) return;
     if (!(await pulseCursorClick(runId))) return;
     setLensMenuOpen(false);
     if (!(await demoWait(450, runId))) return;
 
-    // 4. Move to top-right HUD pill and open Society panel to show the matrix
+    // 4. Move to bottom-right HUD pill and open Society panel to show the matrix
     prefetchDemoAudio("demo_13_matrix_intro");
     prefetchDemoAudio("demo_14_matrix_row");
-    setDemoCaption("Next, let's open the Society Stats panel.", true, "demo_12_stats_open");
+    narrateDemoStep("Next, let's open the Society Stats panel.", true, "demo_12_stats_open");
     if (sidebar.classList.contains("hidden")) {
       if (!(await moveCursorTo(hudPill, 1050, runId))) return;
       if (!(await demoWait(220, runId))) return;
@@ -2438,14 +2429,14 @@
     if (demoMatrixEl) {
       prefetchDemoAudio("demo_15_matrix_col");
       prefetchDemoAudio("demo_16_matrix_clear");
-      setDemoCaption("Here's how political coalitions and faiths overlap.", true, "demo_13_matrix_intro");
+      narrateDemoStep("Here's how political coalitions and faiths overlap.", true, "demo_13_matrix_intro");
       if (!(await moveCursorTo(demoMatrixEl, 760, runId))) return;
       demoMatrixEl.classList.add("demo-highlight");
       if (!(await demoWait(1650, runId))) return;
       if (!(await waitForDemoSpeech(runId))) return;
 
       if (matrixCache && matrixCache.rowHeads && matrixCache.colHeads) {
-        setDemoCaption("Tap any coalition row to track it on the graph.", true, "demo_14_matrix_row");
+        narrateDemoStep("Tap any coalition row to track it on the graph.", true, "demo_14_matrix_row");
         if (matrixCache.rowHeads[1]) {
           if (!(await moveCursorTo(matrixCache.rowHeads[1], 640, runId))) return;
           if (!(await demoWait(180, runId))) return;
@@ -2462,7 +2453,7 @@
         }
         if (!(await waitForDemoSpeech(runId))) return;
 
-        setDemoCaption("You can layer faith groups right alongside them.", true, "demo_15_matrix_col");
+        narrateDemoStep("You can layer faith groups right alongside them.", true, "demo_15_matrix_col");
         if (matrixCache.colHeads[0]) {
           if (!(await moveCursorTo(matrixCache.colHeads[0], 640, runId))) return;
           if (!(await demoWait(180, runId))) return;
@@ -2480,7 +2471,7 @@
         if (!(await waitForDemoSpeech(runId))) return;
 
         if (matrixCache.corner) {
-          setDemoCaption("And hit clear anytime to reset the chart.", true, "demo_16_matrix_clear");
+          narrateDemoStep("And hit clear anytime to reset the chart.", true, "demo_16_matrix_clear");
           if (!(await moveCursorTo(matrixCache.corner, 640, runId))) return;
           if (!(await demoWait(180, runId))) return;
           if (!(await pulseCursorClick(runId))) return;
@@ -2500,7 +2491,7 @@
     prefetchDemoAudio("demo_18_rules_intro");
     const chatsTabBtn = document.querySelector('[data-studio-tab="chats"]');
     if (chatsTabBtn && tabPaneChats) {
-      setDemoCaption("Over in Chats, you can follow live conversations across every city.", true, "demo_17_chats");
+      narrateDemoStep("Over in Chats, you can follow live conversations across every city.", true, "demo_17_chats");
       if (!(await moveCursorTo(chatsTabBtn, 720, runId))) return;
       if (!(await demoWait(200, runId))) return;
       if (!(await pulseCursorClick(runId))) return;
@@ -2528,7 +2519,7 @@
     prefetchDemoAudio("demo_21_drama_intro");
     const rulesTabBtn = document.querySelector('[data-studio-tab="rules"]');
     if (rulesTabBtn && tabPaneRules) {
-      setDemoCaption("Under Rules, you can reshape how groups treat each other.", true, "demo_18_rules_intro");
+      narrateDemoStep("Under Rules, you can reshape how groups treat each other.", true, "demo_18_rules_intro");
       if (!(await moveCursorTo(rulesTabBtn, 700, runId))) return;
       if (!(await demoWait(180, runId))) return;
       if (!(await pulseCursorClick(runId))) return;
@@ -2538,7 +2529,7 @@
       if (!(await demoWait(700, runId))) return;
       if (!(await waitForDemoSpeech(runId))) return;
 
-      setDemoCaption("Dial Tribalism, Wealth Gap, and Volatility up to drive enclaves, inequality, and sharp shifts.", true, "demo_19_rules_dials");
+      narrateDemoStep("Dial Tribalism, Wealth Gap, and Volatility up to drive enclaves, inequality, and sharp shifts.", true, "demo_19_rules_dials");
       if (dialTribalismEl) {
         if (!(await moveCursorTo(dialTribalismEl, 760, runId))) return;
       }
@@ -2549,7 +2540,7 @@
         sidebar.scrollTo({ top: Math.min(340, sidebar.scrollHeight - sidebar.clientHeight), behavior: "smooth" });
         if (!(await demoWait(650, runId))) return;
       }
-      setDemoCaption("Or build custom group rules — like forcing rival parties to clash, taxing elites, or rallying a faith.", true, "demo_20_rules_custom");
+      narrateDemoStep("Or build custom group rules — like forcing rival parties to clash, taxing elites, or rallying a faith.", true, "demo_20_rules_custom");
       if (btnAddRuleEl) {
         if (!(await moveCursorTo(btnAddRuleEl, 760, runId))) return;
       }
@@ -2564,7 +2555,7 @@
     if (dramaPillBtn && dramaMenu) {
       prefetchDemoAudio("demo_22_drama_monarchy");
       prefetchDemoAudio("demo_23_drama_techno");
-      setDemoCaption("Or jump into twenty-one ready-made scenarios across Governance, Economy, Ideology, and War.", true, "demo_21_drama_intro");
+      narrateDemoStep("Or jump into twenty-one ready-made scenarios across Governance, Economy, Ideology, and War.", true, "demo_21_drama_intro");
       dramaPillBtn.classList.add("demo-highlight");
       if (!(await moveCursorTo(dramaPillBtn, 920, runId))) return;
       if (!(await demoWait(200, runId))) return;
@@ -2621,7 +2612,7 @@
         const btn = sc.id === "pluralism"
           ? document.getElementById("btn-drama-peace")
           : dramaMenu.querySelector(`[data-social-preset="${sc.id}"]`);
-        setDemoCaption(sc.text, true, sc.clip);
+        narrateDemoStep(sc.text, true, sc.clip);
         if (btn) {
           if (!(await moveCursorTo(btn, 680, runId))) return;
           if (!(await demoWait(180, runId))) return;
@@ -2639,11 +2630,11 @@
       if (!(await demoWait(350, runId))) return;
     }
 
-    // 6. Close the top-right panel
+    // 6. Close the Society panel
     prefetchDemoAudio("demo_26_citizen_follow");
     prefetchDemoAudio("demo_27_tab_profile");
     if (sidebarToggle) {
-      setDemoCaption("Tucking the panel away", false);
+      narrateDemoStep("Tucking the panel away", false);
       if (!(await moveCursorTo(sidebarToggle, 740, runId))) return;
       if (!(await demoWait(200, runId))) return;
       if (!(await pulseCursorClick(runId))) return;
@@ -2657,7 +2648,7 @@
       prefetchDemoAudio("demo_28_tab_family");
       prefetchDemoAudio("demo_29_tab_log");
       prefetchDemoAudio("demo_30_director");
-      setDemoCaption(`Want a closer look? Let's follow ${chosen.name}.`, true, "demo_26_citizen_follow");
+      narrateDemoStep(`Want a closer look? Let's follow ${chosen.name}.`, true, "demo_26_citizen_follow");
       const targetCitizenPt = () => {
         const cy = (sim.getTerrainHeight ? sim.getTerrainHeight(chosen.x, chosen.z) : 0) + (chosen.height || 22) * 0.55;
         const pt = renderer.worldToScreen(chosen.x, cy, chosen.z);
@@ -2698,7 +2689,7 @@
         const [tabKey, dwellMs] = demoTabs[i];
         const findTabBtn = () => inspectorBody.querySelector(`[data-cid-tab="${tabKey}"]`);
         if (findTabBtn()) {
-          setDemoCaption(tabCaptions[tabKey] || "Inspecting citizen details", true, tabClipIds[tabKey] || null);
+          narrateDemoStep(tabCaptions[tabKey] || "Inspecting citizen details", true, tabClipIds[tabKey] || null);
           if (!(await moveCursorTo(findTabBtn, 680, runId))) return;
           if (!(await demoWait(180, runId))) return;
           if (!(await pulseCursorClick(runId))) return;
@@ -2711,7 +2702,7 @@
         }
       }
 
-      setDemoCaption("Now let's pull back out to the Director camera.", true, "demo_30_director");
+      narrateDemoStep("Now let's pull back out to the Director camera.", true, "demo_30_director");
       const findCloseBtn = () => inspectorBody.querySelector('[data-cid-action="close"]');
       if (findCloseBtn()) {
         if (!(await moveCursorTo(findCloseBtn, 660, runId))) return;
@@ -2734,7 +2725,7 @@
     prefetchDemoAudio("demo_32_plague");
     prefetchDemoAudio("demo_33_outro");
     if (shockPillBtn && btnPlague) {
-      setDemoCaption("Finally, you can test the society with world shocks.", true, "demo_31_shocks_intro");
+      narrateDemoStep("Finally, you can test the society with world shocks.", true, "demo_31_shocks_intro");
       shockPillBtn.classList.add("demo-highlight");
       if (!(await moveCursorTo(shockPillBtn, 950, runId))) return;
       if (!(await demoWait(220, runId))) return;
@@ -2745,7 +2736,7 @@
       if (!(await demoWait(650, runId))) return;
       if (!(await waitForDemoSpeech(runId))) return;
 
-      setDemoCaption("Let's unleash a plague and see how the cities cope!", true, "demo_32_plague");
+      narrateDemoStep("Let's unleash a plague and see how the cities cope!", true, "demo_32_plague");
       if (!(await moveCursorTo(btnPlague, 640, runId))) return;
       if (!(await demoWait(200, runId))) return;
       if (!(await pulseCursorClick(runId))) return;
@@ -2757,7 +2748,7 @@
 
     // 10. Closing commentary
     if (demoCursor) demoCursor.classList.add("hidden");
-    setDemoCaption("That wraps up the tour! Sit back, relax, and watch how the society unfolds — or jump in and steer it yourself. Good luck!", true, "demo_33_outro");
+    narrateDemoStep("That wraps up the tour! Sit back, relax, and watch how the society unfolds — or jump in and steer it yourself. Good luck!", true, "demo_33_outro");
     if (!(await demoWait(1200, runId))) return;
     if (!(await waitForDemoSpeech(runId, 650))) return;
 
@@ -2988,6 +2979,7 @@
   window.addEventListener("resize", () => renderer.resize());
 
   window.addEventListener("keydown", (e) => {
+    if (e.target.matches?.("input, select, textarea") || (e.target === logo && e.code === "Space")) return;
     if (e.code === "Space") {
       e.preventDefault();
       togglePause();
@@ -3656,6 +3648,7 @@
         if (ui.camPreset === "director" && !ui.pendingImportantUrgent && nowMs - ui.lastLeadAlertMs >= 45000) {
           ui.lastLeadAlertMs = nowMs;
           ui.pendingImportantKind = "shifts";
+          ui.urgentDelay = 0;
         }
       }
       cache.prevLeadKey = leadKey;
@@ -3773,6 +3766,7 @@
       inspectorSection.classList.remove("dismissing");
     }
 
+    const prevFights = inspectorBody.querySelector(".cid-fights")?.scrollTop || 0;
     const prevLog = inspectorBody.querySelector(".cid-timeline");
     const prevScroll = prevLog ? prevLog.scrollTop : 0;
 
@@ -3984,7 +3978,11 @@
     hpFill.style.background = hColor;
     hpLine.appendChild(hpFill);
 
-    basic.append(head, liveRow, glance, hpLine);
+    const mood = document.createElement("div");
+    mood.className = "civic-mood";
+    mood.textContent = ["Grievance", "Loyalty", "Gratitude"].map(label =>
+      label + " " + Math.round(p[label.toLowerCase()] * 100) + "%").join("  /  ");
+    basic.append(head, liveRow, glance, hpLine, mood);
 
     if (activeToasts.length > 0) {
       const nowPerf = performance.now();
@@ -4092,6 +4090,36 @@
           <div class="progress-track"><div class="progress-fill" style="width:${hPct}%;background:${hColor}"></div></div>
         `;
         drawer.appendChild(healthRow);
+
+        const f = p.fights;
+        if (f && (f.history.length || f.grudges.length)) {
+          const record = document.createElement("section");
+          record.className = "cid-fights";
+          const line = (text, tag = "div") => {
+            const row = document.createElement(tag);
+            row.textContent = text;
+            record.appendChild(row);
+          };
+          line("Fights · " + f.wins + " won · " + f.losses + " lost · " + f.initiated + " started", "strong");
+          if (p.alive) {
+            const effects = [["Injury", f.injury], ["Fear", f.fear], ["Confidence", f.confidence], ["Notoriety", f.notoriety]]
+              .filter(([, value]) => value > 0.005)
+              .map(([label, value]) => label + " " + Math.round(value * 100) + "%");
+            if (effects.length) line(effects.join(" · "));
+            if (f.detained > 0) line("Detention · " + f.detained.toFixed(1) + " yr remaining");
+            if (f.fear > 0 && f.distrustedFaction !== p.politics) line("Distrusts " + sim.coalitions[f.distrustedFaction].name);
+            for (const g of f.grudges) {
+              const rival = sim.getPerson(g.id);
+              if (rival?.alive) line((g.family ? "Family grudge · " : "Grudge · ") + rival.name);
+            }
+          }
+          for (const event of f.history) {
+            const opponent = sim.getPerson(event.id);
+            line("Yr " + event.year + (event.won ? " · Beat " : " · Lost to ") +
+              (opponent?.name || "unknown") + " · −" + Math.round(event.damage * 100) + " HP");
+          }
+          drawer.appendChild(record);
+        }
 
         const beliefs = document.createElement("div");
         beliefs.className = "cid-beliefs";
@@ -4231,6 +4259,8 @@
     }
 
     inspectorBody.appendChild(card);
+    const nextFights = inspectorBody.querySelector(".cid-fights");
+    if (nextFights) nextFights.scrollTop = prevFights;
     if (prevScroll > 0) {
       const nextLog = inspectorBody.querySelector(".cid-timeline");
       if (nextLog) nextLog.scrollTop = prevScroll;
@@ -4947,6 +4977,7 @@
       ui.lastSeenMaxGen = stats.maxGen;
       if (ui.camPreset === "director" && !ui.pendingImportantUrgent) {
         ui.pendingImportantKind = "births";
+        ui.urgentDelay = 0;
       }
     }
     kpiPop.textContent = stats.pop.toLocaleString();
@@ -4990,42 +5021,6 @@
     }
   }
 
-  function detectClusterEvent(excludeKind) {
-    const fx = sim.fx;
-    if (!fx || fx.length < 6) return null;
-    const r2 = 100 * 100;
-    const deaths = [];
-    const births = [];
-    const pairs = [];
-    for (let i = fx.length - 1; i >= 0; i--) {
-      const f = fx[i];
-      if (f.age >= 1.2) continue;
-      if (f.type === "death") deaths.push(f);
-      else if (f.type === "birth") births.push(f);
-      else if (f.type === "pair") pairs.push(f);
-    }
-    const hasCluster = (arr, minCount) => {
-      if (arr.length < minCount) return false;
-      for (let i = 0; i < arr.length; i++) {
-        let near = 1;
-        const a = arr[i];
-        for (let j = i + 1; j < arr.length; j++) {
-          const dx = arr[j].x - a.x;
-          const dz = arr[j].z - a.z;
-          if (dx * dx + dz * dz <= r2) {
-            near++;
-            if (near >= minCount) return true;
-          }
-        }
-      }
-      return false;
-    };
-    if (excludeKind !== "souls" && hasCluster(deaths, 6)) return "souls";
-    if (excludeKind !== "births" && hasCluster(births, 8)) return "births";
-    if (excludeKind !== "bonds" && hasCluster(pairs, 6)) return "bonds";
-    return null;
-  }
-
   // Main Animation Loop
   let lastNow = performance.now();
   let uiAccum = 0;
@@ -5040,19 +5035,16 @@
     const fpsElapsed = (now - fpsLastNow) / 1000;
     if (fpsElapsed >= 0.4) {
       const fps = Math.round(fpsFrames / fpsElapsed);
+      renderer.adaptResolution(fps);
       fpsBadge.textContent = `${fps} FPS`;
+      if (logo.classList.contains("show-rate")) logoRate.textContent = fps;
       fpsBadge.className = `fps-badge ${fps >= 50 ? "fps-good" : fps >= 30 ? "fps-mid" : "fps-low"}`;
       fpsFrames = 0;
       fpsLastNow = now;
     }
 
     if (!ui.paused) {
-      const totalDt = rawDt * ui.speed;
-      const substeps = ui.speed >= 4 ? 2 : 1;
-      const subDt = totalDt / substeps;
-      for (let s = 0; s < substeps; s++) {
-        sim.step(subDt);
-      }
+      sim.step(rawDt);
     }
 
     if (ui.selectedId !== null) {
@@ -5145,68 +5137,28 @@
       }
     }
 
-    if (!ui.paused && ui.camPreset === "director") {
-      let eventKind = null;
-      let shouldCut = false;
-
-      if (ui.pendingImportantUrgent) {
-        ui.urgentDelay += rawDt;
-        if (ui.urgentDelay >= 1.6) {
-          eventKind = ui.pendingImportantKind;
-          shouldCut = true;
-        }
-      } else if (!renderer.camAnim) {
-        ui.directorTimer += rawDt;
-        const isVeryFar = renderer.distance >= 1700 || ui.lastDirectorKind === "atlas" || ui.lastDirectorKind === "zenith";
-        const isMidFar = !isVeryFar && (renderer.distance >= 1100 || ui.lastDirectorKind === "horizon");
-        const maxDwell = isVeryFar ? 6.5 : isMidFar ? 9.5 : 32.0;
-        const pendingDwell = isVeryFar ? 4.2 : isMidFar ? 5.8 : 18.0;
-        const clusterDwell = isVeryFar ? 5.0 : isMidFar ? 7.0 : 20.0;
-
-        if (ui.pendingImportantKind && ui.directorTimer >= pendingDwell) {
-          eventKind = ui.pendingImportantKind;
-          shouldCut = true;
-        } else if (ui.directorTimer >= maxDwell) {
-          shouldCut = true;
-        } else if (ui.directorTimer >= clusterDwell) {
-          ui.importantCheckAccum += rawDt;
-          if (ui.importantCheckAccum >= 1.0) {
-            ui.importantCheckAccum = 0;
-            const clusterKind = detectClusterEvent(ui.lastDirectorKind);
-            if (clusterKind) {
-              eventKind = clusterKind;
-              shouldCut = true;
-            }
-          }
-        }
+    if (!ui.paused && ui.camPreset === "director" && !ui.followSelected) {
+      if (ui.pendingImportantKind) ui.urgentDelay += rawDt;
+      const due = ui.pendingImportantUrgent ? ui.urgentDelay >= 1.0 : director.elapsed >= 4;
+      const request = due ? ui.pendingImportantKind : null;
+      const changed = director.update(rawDt, 1, request);
+      // Keep the note through the flight and the first five seconds on target.
+      if (director.elapsed >= 5 && !directorNote.classList.contains("faded")) {
+        directorNote.classList.add("faded");
       }
-
-      if (shouldCut) {
-        ui.directorTimer = 0;
-        ui.urgentDelay = 0;
-        ui.importantCheckAccum = 0;
+      if (request && (changed || ui.urgentDelay > 5)) {
         ui.pendingImportantKind = null;
         ui.pendingImportantUrgent = false;
-        const focus = sim.getActionFocus(eventKind || "director", eventKind ? null : ui.lastDirectorKind, ui.directorBeat);
-        ui.lastDirectorKind = focus.kind;
-        ui.directorBeat++;
-        renderer.flyTo({
-          targetX: focus.x,
-          targetZ: focus.z,
-          yaw: renderer.yaw + (focus.yawOffset || 0.28),
-          pitch: focus.pitch || 0.24,
-          distance: focus.distance || 340,
-          duration: eventKind ? 4.6 : 5.4
-        });
-        setCamNote(eventKind ? `Alert · ${focus.label}` : `Live · ${focus.label}`);
+        ui.urgentDelay = 0;
       }
     }
 
-    renderer.updateCameraMotion(rawDt);
+    if (!ui.paused || !renderer.directed) renderer.updateCameraMotion(rawDt);
 
     renderer.render({
       lens: ui.lens,
       showHeatmap: ui.showHeatmap,
+      showGrid: ui.showGrid,
       showTrails: ui.showTrails,
       showBonds: ui.showBonds,
       selectedId: ui.selectedId,
@@ -5222,8 +5174,9 @@
       uiAccum = 0;
       updateSidebar(false);
       if (tensionMetaEl) {
-        tensionMetaEl.textContent = `Tension ${Math.round((sim.tensionLevel || 0) * 100)}%`;
+        tensionMetaEl.textContent = `Unrest ${Math.round((sim.tensionLevel || 0) * 100)}%`;
       }
+      if (tabPaneRules.classList.contains("active") && tabPaneRules.offsetWidth) updateDramaLab();
       refreshAppTooltip();
     }
 
@@ -5444,13 +5397,18 @@
     const act = ruleActionEl.value;
     const needsB = act === "segregate" || act === "rival" || act === "tax";
     ruleGroupBEl.classList.toggle("hidden", !needsB);
+    for (const option of ruleGroupAEl.options) {
+      option.disabled = act === "proselytize" && !/^(rel|pol):/.test(option.value);
+    }
+    if (ruleGroupAEl.selectedOptions[0]?.disabled) ruleGroupAEl.value = "pol:0";
   }
 
   function findRuleId(groupA, action, groupB = null) {
     const rules = sim.groupRules || [];
     for (let i = 0; i < rules.length; i++) {
       const r = rules[i];
-      if (r.groupA === groupA && r.action === action && (r.groupB || null) === (groupB || null)) {
+      if (r.action === action && ((r.groupA === groupA && r.groupB === groupB) ||
+          (["rival","segregate"].includes(action) && r.groupA === groupB && r.groupB === groupA))) {
         return r.id;
       }
     }
@@ -5500,11 +5458,175 @@
         btn.textContent = `Favor`;
       }
       const existingId = findRuleId(targetA, act, targetB);
+      btn.disabled = (act === "proselytize" && !/^(pol|rel):/.test(targetA)) ||
+        (existingId < 0 && sim.groupRules.length >= 8);
       btn.classList.toggle("active", existingId >= 0);
     });
   }
 
+  const labEl = id => document.getElementById(id);
+  const primarySelect = labEl("primary-scenario");
+  const compareSelect = labEl("compare-scenario");
+  const metricSelect = labEl("chart-metric");
+  const snapshotKey = "ethos.drama.v1";
+  const metrics = {
+    unrest:"Unrest", pressure:"Pressure", trust:"Trust", grievance:"Grievance", loyalty:"Loyalty",
+    gratitude:"Gratitude", health:"Health", wealth:"Mean wealth", treasury:"Treasuries", population:"Population"
+  };
+  const snapshots = [];
+  const labMessage = text => { labEl("scenario-message").textContent = text; };
+
+  function refreshSnapshots(index = -1) {
+    primarySelect.replaceChildren(new Option("Live", "-1"));
+    compareSelect.replaceChildren(new Option("None", "-1"));
+    snapshots.forEach((item,i) => {
+      primarySelect.add(new Option(item.name, i));
+      compareSelect.add(new Option(item.name, i));
+    });
+    compareSelect.value = String(index);
+    labEl("load-scenario").disabled = labEl("delete-scenario").disabled = index < 0;
+  }
+
+  function persistSnapshots(next, index, message) {
+    try {
+      localStorage.setItem(snapshotKey, JSON.stringify(next));
+    } catch {
+      labMessage("Could not save to this browser. Check storage permissions or available space.");
+      return;
+    }
+    snapshots.splice(0,snapshots.length,...next);
+    refreshSnapshots(index);
+    labMessage(message);
+    updateDramaLab();
+  }
+
+  function initDramaLab() {
+    for (const [key,label] of Object.entries(metrics)) metricSelect.add(new Option(label,key));
+    try {
+      const saved = JSON.parse(localStorage.getItem(snapshotKey) || "[]");
+      for (const item of saved) {
+        if (item?.config && Array.isArray(item.history) && item.history.length <= 180 && Array.isArray(item.config.rules) && item.history.every(row => row && Number.isFinite(row.time) && Object.keys(metrics).every(k => Number.isFinite(row[k])))) snapshots.push(item);
+      }
+    } catch { labMessage("Saved scenarios could not be read."); }
+    refreshSnapshots();
+    labEl("city-ledger").parentElement.ontoggle = updateDramaLab;
+    for (const key of ["government","economy"]) {
+      labEl(key).onchange = () => {
+        sim.setLayers(labEl("government").value,labEl("economy").value);
+        renderRulesUI();
+      };
+    }
+    labEl("save-scenario").onclick = () => {
+      const name = labEl("scenario-name").value.trim();
+      if (!name || snapshots.some(s => s.name === name)) return labMessage("Enter a unique scenario name.");
+      const entry = {name, config:sim.dramaConfig(), history:sim.dramaHistory};
+      const note = entry.history.length ? "Saved " + name : "Settings saved. Run the simulation to collect history.";
+      persistSnapshots([...snapshots, JSON.parse(JSON.stringify(entry))], snapshots.length, note);
+    };
+    labEl("load-scenario").onclick = () => {
+      const item = snapshots[compareSelect.value];
+      if (!item || !sim.loadDramaConfig(item.config)) return labMessage("Cannot load these settings.");
+      primarySelect.value = "-1";
+      renderRulesUI();
+      labMessage("Applied " + item.name + " to the current population.");
+    };
+    labEl("delete-scenario").onclick = () => {
+      const index = Number(compareSelect.value);
+      if (index >= 0) persistSnapshots(snapshots.filter((_,i) => i !== index), -1, "Snapshot removed.");
+    };
+    primarySelect.onchange = metricSelect.onchange = updateDramaLab;
+    compareSelect.onchange = () => {
+      labMessage("");
+      labEl("load-scenario").disabled = labEl("delete-scenario").disabled = compareSelect.value === "-1";
+      updateDramaLab();
+    };
+  }
+
+  function labRow(container, label, live, saved) {
+    const row = document.createElement("div");
+    row.className = "civic-line";
+    row.textContent = label;
+    for (const value of [live,saved]) {
+      const cell = document.createElement("span");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    container.append(row);
+  }
+
+  function updateDramaLab() {
+    const pct = value => Math.round(value * 100) + "%";
+    const plain = ["population","treasury","wealth"];
+    const format = (key,value) => !Number.isFinite(value) ? "-" :
+      plain.includes(key) ? value.toLocaleString(undefined,{maximumFractionDigits:key === "wealth" ? 1 : 0}) : pct(value);
+    trustMetaEl.textContent = "Trust " + pct(sim.socialTrust);
+    labEl("pressure-reading").textContent = "Configured pressure " + pct(sim.pressure) + " / Measured unrest " + pct(sim.tensionLevel);
+    for (const rule of sim.groupRules) {
+      const node = labEl("impact-" + rule.id);
+      if (!node) continue;
+      const count = Math.round(rule.impact).toLocaleString();
+      node.textContent = {
+        favor:count + " cr bonus income", rival:count + " rival contacts", segregate:count + " avoidance responses",
+        rally:count + " person-seconds gathered", proselytize:count + " switches into group",
+        tax:count + " cr paid / " + rule.recipients + " recipients / " + rule._taxAccum.toFixed(1) + " held"
+      }[rule.action];
+    }
+    const a = snapshots[primarySelect.value];
+    const b = snapshots[compareSelect.value];
+    const live = a?.history || sim.dramaHistory;
+    const saved = b?.history || [];
+    const key = metricSelect.value;
+    const peak = plain.includes(key) ? Math.max(1,...live.map(r => r[key]),...saved.map(r => r[key])) : 1;
+    const canvas = labEl("drama-chart"), ctx = canvas.getContext("2d");
+    ctx.clearRect(0,0,540,142);
+    ctx.fillStyle = "#334155";
+    for (let y = 7; y <= 135; y += 32) ctx.fillRect(0,y,540,1);
+    const duration = rows => rows.length ? rows.at(-1).time - rows[0].time : 0;
+    const span = Math.max(duration(live),duration(saved),1);
+    function line(rows,color) {
+      ctx.beginPath();
+      rows.forEach((row,i) => {
+        const x = 534 - (rows.at(-1).time-row.time)*528/span, y = 135 - row[key]*128/peak;
+        ctx.lineTo(x,y);
+        if (i === rows.length-1) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x-4,y-4,8,8);
+        }
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.setLineDash([8,6]);
+    line(saved,"#fbbf24");
+    ctx.setLineDash([]);
+    line(live,"#5eead4");
+    labEl("chart-range").textContent = !live.length && !saved.length ? "Run the simulation to start recording." : "0 to " + format(key,peak) + " / last ~" + Math.round(span) + " sim seconds / latest at right";
+    const results = labEl("scenario-results");
+    results.replaceChildren();
+    labRow(results,"Latest",a?.name || "Live",b?.name || "-");
+    const configA = a?.config || sim.dramaConfig();
+    const label = value => SCENARIO_META[value]?.short || value || "-";
+    labRow(results,"Government",label(configA.government),label(b?.config.government));
+    labRow(results,"Economy",label(configA.economy),label(b?.config.economy));
+    labRow(results,"Policies",configA.rules.length,b?.config.rules?.length ?? "-");
+    labRow(results,"Samples",live.length,b ? saved.length : "-");
+    for (const [k,label] of Object.entries(metrics)) labRow(results,label,format(k,live.at(-1)?.[k]),format(k,saved.at(-1)?.[k]));
+    const ledger = labEl("city-ledger");
+    if (!ledger.parentElement.open) return;
+    ledger.replaceChildren();
+    labRow(ledger,"City","Reserves","Net tribute");
+    for (const city of sim.hotspots) {
+      labRow(ledger,city.name,Math.round(city.treasury),Math.round(city.tributeBalance));
+      if (city.siegeProgress > 0 && city.attackers > 0) labRow(ledger,"Siege " + pct(city.siegeProgress),city.attackers + " attack",city.defenders + " defend");
+      for (const m of sim.mobs) if (m.targetSpotId === city.id) labRow(ledger,m.label,m.memberCount,"nearby");
+    }
+  }
+
   function renderRulesUI() {
+    labEl("government").value = sim.government;
+    labEl("economy").value = sim.economy;
+    labEl("rule-feedback").textContent = sim.ruleError;
     const climate = sim.socialClimate || { tribalism: 0.25, wealthGap: 0.35, volatility: 0.30 };
     const tPct = Math.round(climate.tribalism * 100);
     const wPct = Math.round(climate.wealthGap * 100);
@@ -5515,12 +5637,12 @@
     if (dialTribalismValEl) dialTribalismValEl.textContent = `${tPct}%`;
     if (dialWealthGapValEl) dialWealthGapValEl.textContent = `${wPct}%`;
     if (dialVolatilityValEl) dialVolatilityValEl.textContent = `${vPct}%`;
-    if (tensionMetaEl) tensionMetaEl.textContent = `Tension ${Math.round((sim.tensionLevel || 0) * 100)}%`;
+    if (tensionMetaEl) tensionMetaEl.textContent = `Unrest ${Math.round((sim.tensionLevel || 0) * 100)}%`;
     if (trustMetaEl) trustMetaEl.textContent = `Trust ${Math.round((sim.socialTrust !== undefined ? sim.socialTrust : 0.68) * 100)}%`;
 
-    const preset = sim.activePreset || "custom";
+    const preset = sim.edited ? "custom" : sim.activePreset || "custom";
     const meta = SCENARIO_META[preset] || SCENARIO_META.custom;
-    if (rulesPresetMetaEl) rulesPresetMetaEl.textContent = meta.short;
+    if (rulesPresetMetaEl) rulesPresetMetaEl.textContent = sim.edited ? "Custom / " + (SCENARIO_META[sim.scenario]?.short || sim.government) : meta.short;
     rulesPresetBtns.forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.socialPreset === preset);
     });
@@ -5571,6 +5693,10 @@
             ? ` <i class="rule-dot" style="background:${infoB.color}"></i><b>${infoB.short}</b>`
             : "";
           txt.innerHTML = `<i class="rule-dot" style="background:${infoA.color}"></i><b>${infoA.short}</b> <span>${RULE_ACTION_TEXT[r.action] || r.action}</span>${bHtml}`;
+          const impact = document.createElement("small");
+          impact.id = "impact-" + r.id;
+          impact.className = "rule-impact";
+          txt.append(impact);
           const del = document.createElement("button");
           del.type = "button";
           del.className = "rule-del-btn";
@@ -5585,10 +5711,12 @@
         }
       }
     }
+    updateDramaLab();
     renderMatrixQuickActions();
   }
 
   function initRulesUI() {
+    initDramaLab();
     populateGroupSelect(ruleGroupAEl, false);
     populateGroupSelect(ruleGroupBEl, true);
     if (ruleGroupAEl) ruleGroupAEl.value = "pol:3";
@@ -5687,6 +5815,7 @@
     renderRulesUI();
   }
 
+  pickDramaPreset();
   initRulesUI();
   initAppTooltips();
   renderLensLegend(ui.lens);
