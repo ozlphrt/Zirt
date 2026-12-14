@@ -2,6 +2,48 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Director = require("./director");
 
+test("society reports count distinct switches, sustained moves and rising conversation",()=>{
+  const Sim=require("./sim");
+  const {sim,director}=setup();
+  Object.setPrototypeOf(sim,Sim.prototype);
+  sim.hotspots.push({id:1,x:800,z:900,name:"Vale"});
+  sim.religions=[{name:"Solari"},{name:"Verdant"}];
+  sim.coalitions=[{name:"Centrist"},{name:"Liberal"}];
+  Object.assign(sim,{newsChanges:[],newsChats:[],nextNewsSample:0});
+  for(let i=0;i<8;i++) {
+    const p={id:i,religion:0,politics:0};
+    sim.people.push(p);
+    sim._observeResident(p,sim.hotspots[0]);
+  }
+  sim._civicTime=40;
+  for(const p of sim.people) {
+    p.religion=p.politics=1;
+    sim._observeResident(p,sim.hotspots[1]);
+  }
+  sim.people[0].politics=0;
+  sim._observeResident(sim.people[0],sim.hotspots[1]);
+  sim._updateSocietyTrends();
+  assert.deepEqual(sim.societyTrends.map(r=>r.type),["faith"]);
+  director.enter(1);
+  assert.match(director.note(director.current).text,/8 people switched from Solari to Verdant/);
+  sim._civicTime=47;
+  for(const p of sim.people) sim._observeResident(p,sim.hotspots[1]);
+  sim._updateSocietyTrends();
+  assert.match(sim.societyTrends.find(r=>r.type==="city").text,/Harbor to Vale/);
+  assert.ok(!director.candidates().some(c=>c.kind==="trend"));
+  sim._civicTime=60;
+  for(let i=0;i<10;i++) sim.recordNewsChat("gift",1);
+  sim._updateSocietyTrends();
+  assert.ok(!sim.societyTrends.some(r=>r.type==="talk"));
+  assert.equal(director.choose().cityId,1);
+  sim._civicTime=80;
+  for(let i=0;i<7;i++) sim.recordNewsChat("politics",i);
+  sim._updateSocietyTrends();
+  const news=director.choose();
+  assert.equal(news.report.type,"talk");
+  assert.match(director.note(news).text,/7 people discussed politics/);
+});
+
 function sickResidents(count,offset=0) {
   return Array.from({length:count},(_,i)=>({
     id:offset+i,x:offset+100+i%5*5,z:100+i%7*4,infected:1

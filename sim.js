@@ -59,6 +59,19 @@
     { id: 5, name: "Sanctity", color: "#c084fc", icon: "✧" }
   ];
 
+  const NEWS_TOPICS = {
+    politics:"politics",debate:"politics",coalition:"politics",election:"elections",
+    faith:"religion",secular:"religion",interfaith:"religion",decree:"religion",
+    illness:"illness",outbreak:"illness",shock_plague:"illness",recovery:"recovery",
+    battle:"conflict",clash:"conflict",capture:"conflict",liberation:"conflict",drama_war:"conflict",
+    migration:"migration",flee:"displacement",gift:"sharing wealth",struggle:"financial hardship",
+    inheritance:"inheritance",inherit:"inheritance",loss:"bereavement",bond:"relationships",
+    divorce:"relationships",couple:"relationships",courting:"relationships",birth:"new babies",
+    caregiving:"caregiving",moral_dissent:"morality",moral_dilemma:"morality",
+    civic:"city affairs",shock_famine:"famine",drama_revolution:"revolution",
+    drama_riot:"unrest",drama_monarchy:"the monarchy",coronation:"the monarchy"
+  };
+
   const ROUTINE_CHAT_KINDS = new Set([
     "bond",
     "birth",
@@ -77,10 +90,10 @@
     "clash",
     "battle",
     "capture",
+    "liberation",
     "flee",
     "outbreak",
     "election",
-    "gift",
     "coronation",
     "decree",
     "moral_dissent"
@@ -226,11 +239,26 @@
         const junction = main.bridges[left ? 0 : main.bridges.length-2].t + spacing*0.5;
         const end = Math.round(main.center[Math.round(junction)]);
         const branch = channel(false,left ? 0 : end,left ? end : W,junction,130,29,3);
+        branch.joinEnd = left ? "end" : "start";
         for (let t=branch.start;t<=branch.end;t++) {
-          const f = clamp((Math.abs(t-end)-62)/220,0,1);
-          // Leave both main bridge approaches on dry land near each confluence.
-          const clearance = spacing*0.5 - 110 + Math.max(0,Math.abs(t-end)-420)*0.5;
-          branch.center[t] = lerp(junction,clamp(branch.center[t],junction-clearance,junction+clearance),f*f*(3-2*f));
+          const distToMouth = Math.abs(t - end);
+          const f = clamp((distToMouth - 62) / 220, 0, 1);
+          // Leave both main bridge approaches on dry land near each confluence while bending downstream naturally.
+          const clearance = spacing*0.5 - 112 + Math.max(0, distToMouth - 420) * 0.5;
+          const baseZ = lerp(junction, clamp(branch.center[t], junction - clearance, junction + clearance), f*f*(3-2*f));
+          const approach = clamp(1 - distToMouth / 260, 0, 1);
+          const bendS = approach * approach * (3 - 2 * approach);
+          const sweep = 30 * bendS - 22 * Math.sin(approach * Math.PI);
+          branch.center[t] = clamp(baseZ + sweep, junction - clearance, junction + clearance);
+          const flare = clamp(1 - distToMouth / 95, 0, 1);
+          branch.half[t] += 10 * flare * flare;
+        }
+        // Gently widen the main river downstream of the confluence so it absorbs the tributary cleanly.
+        for (let mt = Math.max(main.start, Math.round(junction - 36)); mt <= Math.min(main.end, Math.round(junction + 340)); mt++) {
+          const dt = mt - junction;
+          const rise = clamp((dt + 36) / 110, 0, 1);
+          const taper = clamp(1 - Math.max(0, dt - 70) / 270, 0, 1);
+          main.half[mt] += 5.5 * rise * rise * (3 - 2 * rise) * taper;
         }
         for (const b of branch.bridges) b.z = b.v = branch.center[b.t];
       }
@@ -238,12 +266,32 @@
     return { rivers, bridges, seed };
   }
 
+  function smin(a, b, k) {
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.min(a, b) - h * h * k * 0.25;
+  }
+
+  function riverDistance(r, x, z) {
+    const u = r.vertical ? z : x;
+    const v = r.vertical ? x : z;
+    if (u >= r.start && u <= r.end) {
+      return Math.abs(v - r.center[Math.round(u)]) - r.half[Math.round(u)];
+    }
+    if (r.joinEnd === "end" && u > r.end && u <= r.end + 110) {
+      return Math.hypot(u - r.end, Math.abs(v - r.center[r.end])) - r.half[r.end];
+    }
+    if (r.joinEnd === "start" && u < r.start && u >= r.start - 110) {
+      return Math.hypot(r.start - u, Math.abs(v - r.center[r.start])) - r.half[r.start];
+    }
+    return Infinity;
+  }
+
   function bankDistance(watershed,x,z) {
     let distance = Infinity;
     for (const r of watershed.rivers) {
-      const t = Math.round(r.vertical ? z : x);
-      if (t < r.start || t > r.end) continue;
-      distance = Math.min(distance,Math.abs((r.vertical ? x : z)-r.center[t])-r.half[t]);
+      const d = riverDistance(r, x, z);
+      if (d === Infinity) continue;
+      distance = distance === Infinity ? d : smin(distance, d, 44);
     }
     return distance;
   }
@@ -255,12 +303,14 @@
 
   // Constrain lateral motion on the bridge, including displacement by crowds.
   function keepOnLand(p, watershed) {
+    let onCrossing = false;
     for (const r of watershed.rivers) {
       const t = Math.round(r.vertical ? p.z : p.x);
       if (t < r.start || t > r.end) continue;
+      if (r.crossing[t]) { onCrossing = true; continue; }
       const v = r.vertical ? p.x : p.z;
       const delta = v-r.center[t];
-      if (Math.abs(delta) >= r.half[t]+5 || r.crossing[t]) continue;
+      if (Math.abs(delta) >= r.half[t]+5) continue;
       const b = r.nearest[t];
       if (Math.abs(t-b.t)<31 && Math.abs(delta)<r.half[t]) {
         const edge = b.t + Math.sign(t-b.t)*20;
@@ -268,6 +318,19 @@
       } else {
         const edge = r.center[t] + (delta<0 ? -1 : 1)*(r.half[t]+5);
         if (r.vertical) { p.x=edge; p.vx=0; } else { p.z=edge; p.vz=0; }
+      }
+    }
+    if (!onCrossing) {
+      const bd = bankDistance(watershed, p.x, p.z);
+      if (bd < 5) {
+        const gx = bankDistance(watershed, p.x + 4, p.z) - bankDistance(watershed, p.x - 4, p.z);
+        const gz = bankDistance(watershed, p.x, p.z + 4) - bankDistance(watershed, p.x, p.z - 4);
+        const gl = Math.hypot(gx, gz);
+        if (gl > 1e-4) {
+          const push = 5.5 - bd;
+          p.x += (gx / gl) * push;
+          p.z += (gz / gl) * push;
+        }
       }
     }
   }
@@ -421,6 +484,7 @@
         clash: 0,
         battle: 0,
         capture: 0,
+        liberation: 0,
         flee: 0,
         election: 0,
         gift: 0,
@@ -429,6 +493,10 @@
         moral_dissent: 0
       };
       this.chatTotal = 0;
+      this.newsChats = [];
+      this.newsChanges = [];
+      this.nextNewsSample = 0;
+      this.societyTrends = [];
       this._dramaEmitted = 0;
       this._routineEmitted = 0;
       this.ambientChatCounts = {
@@ -1185,14 +1253,24 @@
           relCounts: new Int32Array(RELIGIONS.length),
           phase: randRange(0, Math.PI * 2),
           polBias: i < 5 ? polBiases[i] : (Math.random() * COALITIONS.length) | 0,
+          homePolBias: 0,
           faithBias: i < 5 ? faithBiases[i] : (Math.random() * RELIGIONS.length) | 0,
           alliance: i < 3 ? 0 : 1,
+          homeAlliance: i < 3 ? 0 : 1,
+          homeFlag: null,
+          capturedByCityId: -1,
+          capturedByLabel: null,
+          captureCount: 0,
           treasury: 500, aidRequests: [], aidDemand: 0, tributeBalance: 0, publicMood: 0, protestCooldown: 0, occupation: 0,
           siegeProgress: 0,
           siegeColor: null,
           siegeAttacker: null,
           captureFlash: 0
         });
+      }
+      for (let i = 0; i < spots.length; i++) {
+        spots[i].homeFlag = spots[i].flag ? { ...spots[i].flag } : null;
+        spots[i].homePolBias = spots[i].polBias;
       }
       return spots;
     }
@@ -1436,6 +1514,7 @@
         generation: opts.generation,
         originCityId: opts.originCityId !== undefined ? opts.originCityId : -1,
         originName: opts.originName || "Frontier",
+        patriotism: clamp(randRange(0.28, 0.82) + moralStrength * 0.14 - (opts.originCityId === undefined || opts.originCityId < 0 ? 0.12 : 0), 0.1, 1.0),
         alive: true,
         birthYear: this.year - opts.age,
         deathYear: null,
@@ -1766,7 +1845,7 @@
         z,
         color,
         age: 0,
-        duration: type === "tribute" ? 3 : type === "death" ? 2.1 : type === "birth" ? 2.6 : (type === "pair" || type === "shift" || type === "convert" || type === "illness") ? 2.0 : 0.9,
+        duration: type === "tribute" ? 3.8 : type === "death" ? 2.1 : type === "birth" ? 2.6 : (type === "pair" || type === "shift" || type === "convert" || type === "illness") ? 2.0 : 0.9,
         maxRadius: radius,
         personId,
         snap
@@ -2017,6 +2096,15 @@
             `${city} just flipped! Forward to the next ridge!`
           ], "capture");
         }
+        case "liberation": {
+          const city = ctx.city || "our hall";
+          return this._pickFreshChat([
+            `Our true banner flies over ${city} once more!`,
+            `${city} is liberated! Lower the occupier's colors!`,
+            `We took ${city} back—home and honor restored!`,
+            `Stand tall, citizens—${city} belongs to its people again!`
+          ], "liberation");
+        }
         case "flee":
           return this._pickFreshChat([
             "Get the children clear of the square—run!",
@@ -2088,7 +2176,7 @@
     _emitChat(kind, person, text, accent, icon = "•", priority = 3, duration = 12.0, listenerId = null) {
       if (!person || !person.alive || !this.chatBalloons) return;
       const dramaActive = this.isDramaChatFocusActive();
-      const isDramaEv = DRAMA_EVENT_KINDS.has(kind);
+      const isDramaEv = DRAMA_EVENT_KINDS.has(kind) || (kind === "gift" && this.activePreset === "altruism");
       if (dramaActive && !isDramaEv) {
         if (Math.random() < 0.88) return;
         if ((this._routineEmitted || 0) * 4 >= Math.max(1, this._dramaEmitted || 0)) {
@@ -2113,6 +2201,7 @@
           this.chatBalloons.splice(i, 1);
         }
       }
+      this.recordNewsChat(kind, person.id);
       this.chatBalloons.push({
         kind,
         personId: person.id,
@@ -2131,7 +2220,8 @@
       }
     }
 
-    recordAmbientChat(category) {
+    recordAmbientChat(category, personId) {
+      this.recordNewsChat(category, personId);
       if (!category || !this.ambientChatCounts) return;
       if (Object.prototype.hasOwnProperty.call(this.ambientChatCounts, category)) {
         this.ambientChatCounts[category]++;
@@ -2490,6 +2580,7 @@
     _personMatchesMob(p, mob, q25, q75) {
       if (!mob) return false;
       if (mob.civic) return p.grievance >= 0.48 && p.loyalty < 0.48;
+      if (mob.isLiberation) return p.originCityId === mob.targetSpotId || (mob.alliance >= 0 && p.alliance === mob.alliance);
       if (mob.kind === "city_war") return p.alliance === mob.alliance;
       if (mob.kind === "full_chaos") return (p.id % 4) === mob.side;
       if (mob.kind === "mad_max") return p.wealth < q75 || (p.id % 3) === mob.side;
@@ -2519,6 +2610,7 @@
       let newPolBias = -1;
       let newFaithBias = -1;
       let newAlliance = -1;
+      let isLiberation = false;
 
       if (preset === "bread_riot") {
         originSpot = sortedByRich[sortedByRich.length - 1 - ((Math.random() * 2) | 0)];
@@ -2533,16 +2625,31 @@
         const oppSpots = spots.filter((s) => s.alliance !== flipSide);
         if (sideSpots.length > 0 && oppSpots.length > 0) {
           originSpot = sideSpots[(Math.random() * sideSpots.length) | 0];
-          targetSpot = oppSpots[(Math.random() * oppSpots.length) | 0];
+          const libTargets = oppSpots.filter((s) => s.capturedByCityId >= 0 && s.homeAlliance === flipSide);
+          targetSpot = (libTargets.length > 0 && Math.random() < 0.65)
+            ? libTargets[(Math.random() * libTargets.length) | 0]
+            : oppSpots[(Math.random() * oppSpots.length) | 0];
+          isLiberation = targetSpot.capturedByCityId >= 0 && targetSpot.homeAlliance === flipSide;
+          side = flipSide;
+          alliance = flipSide;
+          label = flipSide === 0 ? "Solar Pact" : "Aether League";
+          color = flipSide === 0 ? "#f59e0b" : "#38bdf8";
+          newAlliance = flipSide;
+          newPolBias = originSpot.polBias;
         } else {
-          return null;
+          const occupied = spots.filter((s) => s.capturedByCityId >= 0 && s.homeFlag);
+          if (!occupied.length) return null;
+          targetSpot = occupied[(Math.random() * occupied.length) | 0];
+          originSpot = targetSpot;
+          isLiberation = true;
+          side = targetSpot.homeAlliance;
+          alliance = targetSpot.homeAlliance;
+          label = `${targetSpot.name} Resistance`;
+          color = targetSpot.homeFlag.c1 || "#fbbf24";
+          newAlliance = targetSpot.homeAlliance;
+          newPolBias = targetSpot.homePolBias;
+          groupKey = `city:${targetSpot.id}`;
         }
-        side = flipSide;
-        alliance = flipSide;
-        label = flipSide === 0 ? "Solar Pact" : "Aether League";
-        color = flipSide === 0 ? "#f59e0b" : "#38bdf8";
-        newAlliance = flipSide;
-        newPolBias = originSpot.polBias;
       } else if (preset === "holy_war") {
         const flipFaith = ((this._nextMobId || 1) % 2);
         const fId = flipFaith === 0 ? 0 : (Math.random() < 0.55 ? 1 : 3);
@@ -2711,7 +2818,7 @@
         color = "#fb7185";
       }
 
-      if (targetSpot && originSpot && targetSpot.id === originSpot.id) {
+      if (!isLiberation && targetSpot && originSpot && targetSpot.id === originSpot.id) {
         targetSpot = spots[(originSpot.id + 1) % spots.length];
       }
 
@@ -2719,6 +2826,7 @@
       const mob = {
         id: this._nextMobId++,
         kind,
+        isLiberation,
         label,
         side,
         groupKey,
@@ -2745,6 +2853,112 @@
       return mob;
     }
 
+    recordNewsChat(kind, id) {
+      if (id == null) return;
+      const topic = NEWS_TOPICS[kind];
+      if (topic) this.newsChats.push({topic,id,time:this._civicTime});
+    }
+
+    _observeResident(p, city) {
+      const now=this._civicTime;
+      if (!p._news) {
+        p._news={faith:p.religion,party:p.politics,city:city?.id,visit:null};
+        return;
+      }
+      const prev=p._news;
+      if (prev.faith!==p.religion) {
+        this.newsChanges.push({type:"faith",id:p.id,from:prev.faith,to:p.religion,time:now});
+        prev.faith=p.religion;
+      }
+      if (prev.party!==p.politics) {
+        this.newsChanges.push({type:"party",id:p.id,from:prev.party,to:p.politics,time:now});
+        prev.party=p.politics;
+      }
+      if (!city || city.id===prev.city) { prev.visit=null; return; }
+      if (prev.visit!==city.id) { prev.visit=city.id; prev.since=now; return; }
+      if (now-prev.since<6) return;
+      if (prev.city!=null) this.newsChanges.push({type:"city",id:p.id,from:prev.city,to:city.id,time:now});
+      prev.city=city.id;
+      prev.visit=null;
+    }
+
+    _updateSocietyTrends() {
+      const now=this._civicTime;
+      if (now<this.nextNewsSample) return;
+      this.nextNewsSample=now+2;
+      this.newsChanges=this.newsChanges.filter(e=>now-e.time<30);
+      this.newsChats=this.newsChats.filter(e=>now-e.time<60);
+      const reports=this.societyTrends=[];
+      // Collapse repeated switches by one resident, including reversals.
+      const net=new Map(), flows=new Map();
+      for (const e of this.newsChanges) {
+        const key=e.type+":"+e.id;
+        if (net.has(key)) net.get(key).to=e.to;
+        else net.set(key,{...e});
+      }
+      for (const e of net.values()) {
+        if (e.from===e.to) continue;
+        const key=e.type+":"+e.from+":"+e.to;
+        if (!flows.has(key)) flows.set(key,{...e,count:0});
+        flows.get(key).count++;
+      }
+      const minimum=Math.max(8,Math.ceil(this.people.length*0.01));
+      const causeClause = (type, from, to, topic) => {
+        const pName = this.activePreset || "pluralism";
+        const shockType = this.shock && this.shock.remaining > 0 ? this.shock.type : null;
+        if (shockType === "plague") return " as plague spreads across districts";
+        if (shockType === "famine") return " amid worsening food scarcity";
+        if (shockType === "boom") return " during the economic boom";
+        if (type === "faith") {
+          if (pName === "theocracy") return " under theocratic decrees";
+          if (pName === "secularism" || pName === "communism" || pName === "techno_lords") return " as civic norms reshape belief";
+          if (this.groupRules && this.groupRules.some((r) => r.action === "proselytize")) return " amid active missionary outreach";
+          return " through neighborhood persuasion";
+        }
+        if (type === "party") {
+          if (pName === "revolution" || pName === "dictatorship" || pName === "martial_law") return " in reaction to heavy-handed rule";
+          if ((this.meanGrievance || 0) >= 0.45) return " as public grievance pushes voters to realign";
+          return " following local political debate";
+        }
+        if (type === "city") {
+          const fromSpot = this.hotspots?.[from];
+          const toSpot = this.hotspots?.[to];
+          if (fromSpot && fromSpot.capturedByCityId >= 0) return ` as residents leave occupied ${fromSpot.name}`;
+          if (fromSpot && (fromSpot.tributeBalance || 0) < -15) return ` under heavy tribute strain in ${fromSpot.name}`;
+          if (toSpot && toSpot.richness > (fromSpot?.richness || 1) + 0.08) return ` drawn by stronger opportunity in ${toSpot.name}`;
+          return " seeking safer neighborhoods and trade";
+        }
+        if (type === "talk") {
+          if (topic === "illness" || topic === "recovery") return " because local sickness rates have spiked";
+          if (topic === "conflict" || topic === "unrest" || topic === "revolution") return " as factional tensions and clashes escalate";
+          if (topic === "the monarchy" || topic === "elections") return " following recent shifts in leadership";
+          if (topic === "financial hardship" || topic === "famine") return " as household affordability tightens";
+          if (topic === "politics" || topic === "religion" || topic === "morality") return " sparked by competing civic factions";
+        }
+        return "";
+      };
+      for (const {type,from,to,count} of flows.values()) {
+        if (count<minimum) continue;
+        const groups=type==="city"?this.hotspots:type==="faith"?this.religions:this.coalitions;
+        if (!groups[from] || !groups[to]) continue;
+        const verb=type==="city"?"moved":"switched";
+        reports.push({type,count,cityId:type==="city"?to:undefined,
+          title:type==="city"?"Migration":type==="faith"?"Faith shift":"Political shift",
+          text:count+" people "+verb+" from "+groups[from].name+" to "+groups[to].name+causeClause(type, from, to, null)+"."});
+      }
+      if (now<60) return;
+      const topics=new Map();
+      for (const e of this.newsChats) {
+        if (!topics.has(e.topic)) topics.set(e.topic,[new Set(),new Set()]);
+        topics.get(e.topic)[now-e.time<30?1:0].add(e.id);
+      }
+      for (const [topic,[before,after]] of topics) {
+        if (after.size<6 || after.size<before.size*1.5 || after.size-before.size<4) continue;
+        reports.push({type:"talk",title:"Public conversation",count:after.size,clip:"talk-"+topic.replaceAll(" ","-"),
+          text:after.size+" people discussed "+topic+", up from "+before.size+" earlier"+causeClause("talk", -1, -1, topic)+"."});
+      }
+    }
+
     _sampleCivicLife(dt, q25) {
       this._civicTime += dt;
       this._sampleIn -= dt;
@@ -2760,14 +2974,23 @@
       }
       for (const p of this.people) {
         const city = this._nearestSpotInfo(p.x,p.z);
+        this._observeResident(p,city);
+        const homeSpot = p.originCityId >= 0 ? this.hotspots[p.originCityId] : null;
+        const homeOccupied = !!(homeSpot && homeSpot.capturedByCityId >= 0);
+        const cityOccupied = !!(city && city.capturedByCityId >= 0);
+        const occupationStrain = homeOccupied ? 0.16 : (cityOccupied ? 0.09 : 0);
         const deprivation = p.wealth < Math.max(8,q25) ? 0.42 : 0;
-        const hardship = deprivation + Math.max(0,0.65-p.health) * 0.7 +
+        const hardship = deprivation + occupationStrain + Math.max(0,0.65-p.health) * 0.7 +
           (p.infected > 0 ? 0.15 : 0) + (city && city.tributeBalance < -15 ? 0.14 : 0) +
           (this.shock?.type === "famine" ? 0.28 : 0);
         p.gratitude *= Math.exp(-elapsed / 24);
         const strain = clamp(hardship + this.conflictIntensity * 0.36 - p.gratitude * 0.6, 0, 1);
         p.grievance += (strain - p.grievance) * Math.min(1, elapsed * 0.075);
-        p.loyalty += (clamp(0.74 - p.grievance + p.gratitude * 0.4,0,1) - p.loyalty) * Math.min(1,elapsed * 0.12);
+        p.loyalty += (clamp(0.74 - p.grievance + p.gratitude * 0.4 - (cityOccupied && city.id === p.originCityId ? 0.18 : 0),0,1) - p.loyalty) * Math.min(1,elapsed * 0.12);
+        if (p.patriotism !== undefined) {
+          const targetPatriotism = homeOccupied ? clamp(p.patriotism + 0.014 * elapsed, 0.1, 1) : p.patriotism;
+          p.patriotism += (targetPatriotism - p.patriotism) * Math.min(1, elapsed * 0.5);
+        }
         if (city && p.age >= 18 && p.age <= 58 && p.health > 0.30) {
           city.residents++;
           if (p.grievance >= 0.48 && p.loyalty < 0.48) city.dissenters++;
@@ -2790,11 +3013,14 @@
             this._recordAction("crisis",city.x,city.z,"Demonstrators disperse in " + city.name,-1);
           } else if (movement.kind === "demonstration" && movement.memberCount >= 4 &&
                      city.publicMood >= 0.32 && this._civicTime - movement.started >= 8) {
+            const freeing = city.capturedByCityId >= 0;
             movement.kind = "revolution";
-            movement.label = "Local revolution";
-            movement.color = "#fb7185";
-            movement.newPolBias = city.polBias === 0 ? 2 : 0;
-            this._recordAction("crisis",city.x,city.z,"Revolution in " + city.name,-1);
+            movement.label = freeing ? "Partisan uprising" : "Local revolution";
+            movement.isLiberation = freeing;
+            movement.color = freeing && city.homeFlag ? (city.homeFlag.c1 || "#fbbf24") : "#fb7185";
+            movement.newPolBias = freeing && city.homePolBias >= 0 ? city.homePolBias : (city.polBias === 0 ? 2 : 0);
+            if (freeing) movement.newAlliance = city.homeAlliance;
+            this._recordAction("crisis",city.x,city.z,(freeing ? "Uprising in " : "Revolution in ") + city.name,-1);
           }
         } else if (!city.protestCooldown && city.publicMood >= 0.18 && city.dissenters >= 5 && this.mobs.length < 5) {
           this.mobs.push({id:this._nextMobId++, civic:true, started:this._civicTime, kind:"demonstration",
@@ -2805,6 +3031,7 @@
           this._recordAction("crisis",city.x,city.z,"Demonstration in " + city.name,-1);
         }
       }
+      this._updateSocietyTrends();
       this.dramaHistory.push({time:this._civicTime,year:this.year,population:this.people.length,
         pressure:this.pressure,unrest:this.tensionLevel,trust:this.socialTrust,grievance:this.meanGrievance,
         loyalty:this.meanLoyalty,gratitude:gratitude/n,health:health/n,wealth:wealth/n,
@@ -2814,14 +3041,19 @@
 
     _hallForces(m, city, q25, q75) {
       let attackers = 0, defenders = 0;
+      const isOccupied = (city.capturedByCityId !== undefined && city.capturedByCityId >= 0);
       for (const p of this.people) {
         if (!p.alive || p.age < 18 || p.age > 58 || p.health <= 0.30 || p._birthHuddle) continue;
         if ((p.x-city.x)**2 + (p.z-city.z)**2 > 92**2) continue;
         if (this._personMatchesMob(p,m,q25,q75)) {
           if (p._mobId !== m.id) continue;
           if ((p.x-m.x)**2 + (p.z-m.z)**2 <= 110**2) attackers++;
+        } else if (isOccupied && p.originCityId === city.id) {
+          // Occupied natives do not die defending the occupier's hall
+          continue;
         } else if (m.kind === "city_war" ? p.alliance === city.alliance :
-          p.loyalty >= 0.55 && (p.politics === city.polBias || (m.kind === "holy_war" && p.religion === city.faithBias))) {
+          (p.originCityId === city.id && (p.patriotism || 0) >= 0.62) ||
+          (p.loyalty >= 0.55 && (p.politics === city.polBias || (m.kind === "holy_war" && p.religion === city.faithBias)))) {
           defenders++;
         }
       }
@@ -2942,6 +3174,37 @@
             if (m.newPolBias >= 0) targetSpot.polBias = m.newPolBias;
             if (m.newFaithBias >= 0) targetSpot.faithBias = m.newFaithBias;
             if (m.newAlliance >= 0) targetSpot.alliance = m.newAlliance;
+            const mOrigId = m.originSpotId >= 0 ? m.originSpotId : m.originCityId;
+            const originSpot = mOrigId >= 0 ? spots[mOrigId] : null;
+            const liberated = Boolean(
+              targetSpot.capturedByCityId >= 0 && (
+                m.isLiberation ||
+                (m.kind === "revolution" && targetSpot.id === mOrigId) ||
+                (originSpot && originSpot.id === targetSpot.id) ||
+                (m.kind === "city_war" && originSpot && originSpot.alliance === targetSpot.homeAlliance && targetSpot.alliance === targetSpot.homeAlliance)
+              )
+            );
+            if (liberated && targetSpot.homeFlag) {
+              targetSpot.flag = { ...targetSpot.homeFlag };
+              targetSpot.capturedByCityId = -1;
+              targetSpot.capturedByLabel = null;
+              targetSpot.polBias = targetSpot.homePolBias >= 0 ? targetSpot.homePolBias : targetSpot.polBias;
+              targetSpot.alliance = targetSpot.homeAlliance;
+            } else if (originSpot && originSpot.id !== targetSpot.id && originSpot.flag) {
+              targetSpot.flag = { ...originSpot.flag };
+              targetSpot.capturedByCityId = originSpot.id;
+              targetSpot.capturedByLabel = originSpot.name;
+            } else if (targetSpot.homeFlag) {
+              targetSpot.flag = {
+                ...targetSpot.homeFlag,
+                id: m.groupKey || "faction",
+                c1: m.color || targetSpot.homeFlag.c1,
+                c3: "#f8fafc"
+              };
+              targetSpot.capturedByCityId = -2;
+              targetSpot.capturedByLabel = m.label || "Occupier";
+            }
+            targetSpot.captureCount = (targetSpot.captureCount || 0) + 1;
             targetSpot.occupation = 30;
             targetSpot.siegeProgress = 0;
             targetSpot.siegeColor = null;
@@ -2949,15 +3212,21 @@
             targetSpot.captureFlash = 1.0;
             this.hallCaptures++;
             this._clashPulse = Math.min(1, (this._clashPulse || 0) + 0.45);
-            this._emitFx("capture", targetSpot.x, 0, targetSpot.z, m.color, 138, -1);
-            this._recordAction("crisis", targetSpot.x, targetSpot.z, `${targetSpot.name} captured by ${m.label}!`, -1,
-              { kind:m.kind === "revolution" && (m.civic || m.side === 0) ? "revolutionWon" : "capture", cityId:targetSpot.id, mobId:m.id });
+            const fxCol = liberated && targetSpot.homeFlag ? (targetSpot.homeFlag.c1 || m.color) : m.color;
+            this._emitFx("capture", targetSpot.x, 0, targetSpot.z, fxCol, 138, -1);
+            const actionText = liberated
+              ? `${targetSpot.name} liberated — homeland banner restored!`
+              : `${targetSpot.name} captured by ${m.label}!`;
+            const actionKind = m.kind === "revolution" && (m.civic || m.side === 0) ? "revolutionWon" : "capture";
+            this._recordAction("crisis", targetSpot.x, targetSpot.z, actionText, -1,
+              { kind: actionKind, liberated, cityId: targetSpot.id, mobId: m.id, byCityId: targetSpot.capturedByCityId });
 
-            // Announce capture from a nearby adult and redistribute wealth in class/revolution scenarios
+            // Announce capture/liberation, shift citizen patriotism & morals, and redistribute wealth
             const recipients = [];
             let seized = 0;
             let herald = null;
             let bestHeraldD2 = 160 * 160;
+            const conqId = originSpot && originSpot.id !== targetSpot.id ? originSpot.id : -1;
             for (let pi = 0; pi < this.people.length; pi++) {
               const cand = this.people[pi];
               if (!cand || !cand.alive) continue;
@@ -2965,6 +3234,37 @@
               if (cand.age >= 16 && hd2 < bestHeraldD2) {
                 bestHeraldD2 = hd2;
                 herald = cand;
+              }
+              if (cand.originCityId === targetSpot.id) {
+                if (liberated) {
+                  cand.patriotism = clamp((cand.patriotism || 0.5) + 0.22, 0.1, 1);
+                  cand.loyalty = Math.min(1, cand.loyalty + 0.28);
+                  cand.grievance = Math.max(0, cand.grievance - 0.32);
+                  cand.gratitude = Math.min(1, cand.gratitude + 0.24);
+                  cand.moralStrength = Math.min(1, cand.moralStrength + 0.10);
+                } else {
+                  // Defeated/occupied homeland: patriotic defiance + sharper moral resolve + deep grievance
+                  cand.patriotism = clamp((cand.patriotism || 0.5) + 0.14, 0.1, 1);
+                  cand.loyalty = Math.max(0.05, cand.loyalty - 0.26);
+                  cand.grievance = Math.min(1, cand.grievance + 0.28);
+                  cand.gratitude = Math.max(0, cand.gratitude - 0.18);
+                  cand.moralStrength = Math.min(1, cand.moralStrength + 0.12);
+                  if (cand.moral === 0 && Math.random() < 0.22) cand.moral = 4; // Compassion witness shifts toward Loyalty/defiance
+                }
+              } else if ((conqId >= 0 && cand.originCityId === conqId) || cand._mobId === m.id) {
+                cand.patriotism = clamp((cand.patriotism || 0.5) + 0.10, 0.1, 1);
+                cand.loyalty = Math.min(1, cand.loyalty + 0.15);
+                cand.gratitude = Math.min(1, cand.gratitude + 0.12);
+                cand.moralStrength = Math.min(1, cand.moralStrength + 0.08);
+                if (!liberated && cand.moral === 2 && Math.random() < 0.15) cand.moral = 3; // Conquest pulls some Liberty toward Order
+              } else if (hd2 < 220 * 220) {
+                if (liberated) {
+                  cand.patriotism = clamp((cand.patriotism || 0.5) + 0.06, 0.1, 1);
+                  cand.grievance = Math.max(0, cand.grievance - 0.08);
+                } else {
+                  cand.grievance = Math.min(1, cand.grievance + 0.10);
+                  cand.patriotism = clamp((cand.patriotism || 0.5) - 0.04, 0.1, 1);
+                }
               }
               if ((m.kind === "bread_riot" || m.kind === "revolution") && hd2 < 240 * 240) {
                 if (cand.wealth > q75) {
@@ -2984,7 +3284,8 @@
               }
             } else targetSpot.treasury += seized;
             if (herald) {
-              this._emitChat("capture", herald, this._eventChatLine("capture", { city: targetSpot.name }), m.color, "⚑", 4, 12.5);
+              const chatKey = liberated ? "liberation" : "capture";
+              this._emitChat(chatKey, herald, this._eventChatLine(chatKey, { city: targetSpot.name }), fxCol, "⚑", 4, 12.5);
             }
             m.ttl = 0;
           }
@@ -3442,7 +3743,7 @@
               from.tributeBalance -= amount;
               to.treasury += amount;
               to.tributeBalance += amount;
-              this._emitFx("tribute", from.x, 0, from.z, tCol, 95, -1, { tx: to.x, tz: to.z });
+              this._emitFx("tribute", from.x, 0, from.z, tCol, 95, -1, { tx: to.x, tz: to.z, fromId: from.id, toId: to.id });
               this.tributePulses++;
             }
           }
@@ -4072,7 +4373,9 @@
           }
           const polMatchBonus = s.polBias === p.politics ? 1 + (0.24 + tribal * 0.42) * p.polStrength : 1.0;
           const faithMatchBonus = s.faithBias === p.religion ? 1 + (0.22 + tribal * 0.42) * p.faithStrength : 1.0;
-          const originBonus = s.id === p.originCityId ? 1.14 : 1.0;
+          const originBonus = s.id === p.originCityId
+            ? (s.capturedByCityId >= 0 ? 0.88 : (1.0 + 0.26 * (p.patriotism || 0.5)))
+            : 1.0;
           const score = (s.richness * s.richness * s.crowdMult * polMatchBonus * faithMatchBonus * originBonus) / (d2 + 18000);
           if (score > bestPull) {
             bestPull = score;
@@ -4544,9 +4847,12 @@
                               other.gratitude = Math.min(1,other.gratitude + giftAmt/25);
                               this.altruismGifts++;
                               this._emitFx("gift", other.x, 0, other.z, "#34d399", 24, p.id, {recipientId:other.id});
-                              if ((p._careChatCd || 0) <= 0) {
-                                p._careChatCd = 24;
-                                this._emitChat("gift", p, this._eventChatLine("gift", { target: other.name.split(" ")[0] }), "#34d399", "♥", 4, 11.0, other.id);
+                              const giftNow = this._civicTime || 0;
+                              const isAltruism = this.activePreset === "altruism";
+                              if ((p._careChatCd || 0) <= 0 && giftNow >= (this._nextGiftChatTime || 0) && Math.random() < (isAltruism ? 0.55 : 0.14)) {
+                                p._careChatCd = isAltruism ? 18 : 34;
+                                this._nextGiftChatTime = giftNow + (isAltruism ? 7 : 16);
+                                this._emitChat("gift", p, this._eventChatLine("gift", { target: other.name.split(" ")[0] }), "#34d399", "♥", isAltruism ? 3 : 2, 11.0, other.id);
                               }
                             }
                           }

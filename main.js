@@ -273,14 +273,15 @@
     return `<svg class="cid-faith-ico" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true">${inner}</svg>`;
   }
 
-  function cityFlagHtml(spotOrId, w = 14, h = 9) {
+  function cityFlagHtml(spotOrId, w = 14, h = 9, useHomeFlag = false) {
     const spot = typeof spotOrId === "number"
       ? (spotOrId >= 0 ? sim.hotspots[spotOrId] : null)
       : spotOrId;
-    if (!spot || !spot.flag) {
+    const flag = spot ? (useHomeFlag ? (spot.homeFlag || spot.flag) : spot.flag) : null;
+    if (!flag) {
       return `<svg class="cid-flag-ico" viewBox="0 0 18 12" width="${w}" height="${h}" aria-hidden="true"><rect width="18" height="12" fill="#1e293b"/><path d="M2.5 9L6.5 4.4L9.5 7.4L12.2 4.8L15.5 9" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     }
-    const { pattern, c1, c2, c3 } = spot.flag;
+    const { pattern, c1, c2, c3 } = flag;
     let body = `<rect width="18" height="12" fill="${c1}"/>`;
     if (pattern === "bicolor-sun") {
       body = `<rect width="18" height="6" fill="${c1}"/><rect y="6" width="18" height="6" fill="${c2}"/><circle cx="9" cy="6" r="2.7" fill="${c3}"/>`;
@@ -527,7 +528,11 @@
   const directorTitle = document.getElementById("director-note-title");
   const directorText = document.getElementById("director-note-text");
 
+  let pendingBulletin = null, bulletinSource = null;
+  let readingBulletin = false;
+  let lastBulletin = "", lastBulletinAt = -Infinity;
   function setCamNote(text, reason) {
+    pendingBulletin = reason?.text ? reason : null;
     if (reason) {
       directorNote.hidden = false;
       directorTitle.textContent = reason.title;
@@ -1770,7 +1775,10 @@
     window.addEventListener("keydown", markVoiceInteraction, { capture: true, passive: true });
   }
   if (typeof document !== "undefined" && document.addEventListener) {
-    document.addEventListener("visibilitychange", () => syncCrowdAudioState(performance.now()));
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && readingBulletin) stopCitizenVoice();
+      syncCrowdAudioState(performance.now());
+    });
   }
 
   function getCitizenVoicePools(customVoices = null) {
@@ -1979,6 +1987,13 @@
   }
 
   function finishCitizenVoice(nowMs = performance.now()) {
+    readingBulletin = false;
+    if (bulletinSource) {
+      bulletinSource.onended = bulletinSource.onerror = null;
+      if (bulletinSource.stop) bulletinSource.stop();
+      else bulletinSource.pause();
+      bulletinSource = null;
+    }
     if (citizenVoiceTimer !== null) {
       clearTimeout(citizenVoiceTimer);
       citizenVoiceTimer = null;
@@ -2004,6 +2019,80 @@
         window.speechSynthesis.cancel();
       }
     } catch (_) {}
+  }
+
+  async function playBulletinClip(clip, token) {
+    const url = "audio/news/" + clip + ".wav?v=1.10.3";
+    const current = () => activeCitizenUtterance === token;
+    const done = () => { if (current()) finishCitizenVoice(); };
+    try {
+      const ctx = crowdAudio.getContext();
+      if (ctx && location.protocol !== "file:") {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("Missing news clip");
+        const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+        if (!current()) return;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.onended = done;
+        bulletinSource = source;
+        source.start();
+      } else {
+        const audio = new Audio(url);
+        bulletinSource = audio;
+        audio.onended = audio.onerror = done;
+        await audio.play();
+      }
+    } catch (_) { done(); }
+  }
+
+  function readBulletin(nowMs) {
+    const {text, clip} = pendingBulletin;
+    pendingBulletin = null;
+    if (text === lastBulletin && nowMs-lastBulletinAt < 60000) return;
+    if (citizenVoiceBusy) stopCitizenVoice();
+    const synth = window.speechSynthesis;
+    readingBulletin = citizenVoiceBusy = true;
+    syncCrowdAudioState(nowMs);
+    lastBulletin = text;
+    lastBulletinAt = nowMs;
+    const fallback = () => {
+      clearTimeout(citizenVoiceTimer);
+      const token = {};
+      activeCitizenUtterance = token;
+      citizenVoiceTimer = setTimeout(stopCitizenVoice, 12000);
+      playBulletinClip(clip, token);
+    };
+    if (!synth || typeof SpeechSynthesisUtterance === "undefined") return fallback();
+    try {
+      const utter = new SpeechSynthesisUtterance(text);
+      const voice = getDemoSpeechVoice();
+      if (voice?.lang?.startsWith("en")) utter.voice = voice;
+      utter.lang = utter.voice?.lang || "en-US";
+      utter.pitch = 0.94;
+      utter.rate = 1.04;
+      utter.volume = 0.95;
+      activeCitizenUtterance = utter;
+      utter.onstart = () => {
+        if (activeCitizenUtterance !== utter) return;
+        clearTimeout(citizenVoiceTimer);
+        citizenVoiceTimer = setTimeout(stopCitizenVoice, 12000);
+      };
+      utter.onend = () => {
+        if (activeCitizenUtterance === utter) finishCitizenVoice();
+      };
+      utter.onerror = () => {
+        if (activeCitizenUtterance === utter) fallback();
+      };
+      // Some browsers accept speak() but never start or report an error.
+      citizenVoiceTimer = setTimeout(() => {
+        if (activeCitizenUtterance !== utter) return;
+        fallback();
+        synth.cancel();
+      }, 1800);
+      synth.speak(utter);
+    } catch (_) { fallback(); }
   }
 
   function speakCitizenBalloon(b, nowMs) {
@@ -2057,7 +2146,15 @@
   const CITIZEN_VOICE_MAX_SPEAKER_D = 420;
 
   function tickCitizenVoices(nowMs) {
-    if (!ui.chatVoices || ui.paused || demoState.running || !userHasInteracted) return;
+    if (!ui.chatVoices || ui.paused || demoState.running || !userHasInteracted || document.hidden) return;
+    if (readingBulletin) {
+      if (!renderer.directed || directorNote.hidden) stopCitizenVoice();
+      return;
+    }
+    if (pendingBulletin && renderer.directed && !directorNote.hidden && !directorNote.classList.contains("faded")) {
+      readBulletin(nowMs);
+      if (readingBulletin) return;
+    }
     if (citizenVoiceBusy) {
       if (renderer && renderer.distance > CITIZEN_VOICE_STOP_CAM_DIST) {
         stopCitizenVoice();
@@ -4052,13 +4149,21 @@
         kv.className = "cid-kv-grid";
         const originSpot = p.originCityId != null && p.originCityId >= 0 ? sim.hotspots[p.originCityId] : null;
         const originText = p.originName || (originSpot ? originSpot.name : "Frontier");
+        const originTip = originSpot?.capturedByCityId >= 0
+          ? `Origin: ${originText} (Occupied by ${originSpot.capturedByLabel || "occupier"})`
+          : `Origin: ${originText}`;
+        const locTip = locSpot?.capturedByCityId >= 0
+          ? `Current region: ${locText} (Held by ${locSpot.capturedByLabel || "occupier"})`
+          : `Current region: ${locText}`;
+        const patPct = Math.round((p.patriotism ?? 0.5) * 100);
         const kvItems = [
           ["Born", `Yr ${bornYr}`, `Born in Year ${bornYr}`, "", null],
           ["Lifespan", `${Math.floor(p.lifespan)}y`, "Natural lifespan", "", null],
           ["Marital", maritalText, "", "", null],
           ["Partner", seekInfo.text, "", seekInfo.cls, null],
-          ["Origin", originText, `Origin: ${originText}`, "", cityFlagHtml(originSpot, 16, 11)],
-          ["Region", locText, `Current region: ${locText}`, "", cityFlagHtml(locSpot, 16, 11)]
+          ["Origin", originText, originTip, "", cityFlagHtml(originSpot, 16, 11, true)],
+          ["Region", locText, locTip, "", cityFlagHtml(locSpot, 16, 11, false)],
+          ["Patriotism", `${patPct}%`, "Homeland devotion & civic pride", "", null]
         ];
         for (let i = 0; i < kvItems.length; i++) {
           const [k, v, tip, cls, flagHtml] = kvItems[i];

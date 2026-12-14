@@ -1471,6 +1471,8 @@
     uniform vec3 u_polCol;
     uniform vec3 u_flagField, u_flagStripe, u_flagMark;
     uniform vec3 u_faithCol;
+    uniform vec2 u_tributePulse;
+    uniform vec3 u_tributeCol;
     uniform float u_time;
 
     in vec3 v_worldPos;
@@ -1548,6 +1550,13 @@
         float coreWarm = smoothstep(0.0, 0.45, leadY * leadXZ) * 0.26;
         vec3 glowCol = mix(faithMuted, vec3(0.95, 0.91, 0.82), 0.54 + coreWarm);
         vec3 col = glowCol * (0.82 + 0.22 * diff1) * pulse * tracery + glowCol * fresnel * 0.30;
+        if (u_tributePulse.x > 0.001) {
+          float drainWave = 0.65 + 0.35 * sin(v_partY * 6.0 - u_time * 10.0);
+          col = mix(col * (1.0 - u_tributePulse.x * 0.22), u_tributeCol * 1.05, u_tributePulse.x * 0.40 * drainWave);
+        }
+        if (u_tributePulse.y > 0.001) {
+          col += u_tributeCol * u_tributePulse.y * (0.58 + 0.26 * sin(u_time * 9.0 + v_partY * 5.0));
+        }
         fragColor = vec4(mix(col, hazeCol, hallHaze * 0.55), 1.0);
         return;
       }
@@ -1561,6 +1570,7 @@
                  + vec3(0.96, 0.90, 0.76) * broadSpec * 0.26
                  + vec3(0.98, 0.94, 0.84) * crispSpec * 0.52
                  + mix(brassCol, vec3(0.94, 0.90, 0.80), 0.40) * fresnel * 0.30;
+        col += u_tributeCol * (u_tributePulse.x * 0.26 + u_tributePulse.y * 0.52) * (0.7 + 0.3 * fresnel);
         fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
         return;
       }
@@ -1572,6 +1582,7 @@
         vec3 col = finCol * crownPulse * (vec3(0.54, 0.54, 0.58) + vec3(0.98, 0.90, 0.78) * (0.60 * diff1) + vec3(0.68, 0.76, 0.88) * (0.24 * diff2))
                  + vec3(0.98, 0.94, 0.84) * pow(max(dot(N, H), 0.0), 48.0) * 0.46
                  + mix(finCol, vec3(0.94, 0.91, 0.82), 0.45) * fresnel * 0.38;
+        col += u_tributeCol * (u_tributePulse.x * 0.34 + u_tributePulse.y * 0.68) * (0.65 + 0.35 * fresnel);
         fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
         return;
       }
@@ -1628,6 +1639,16 @@
       col += vec3(0.98, 0.93, 0.84) * spec * specAmt;
       col += mix(baseCol, vec3(0.94, 0.90, 0.82), 0.30) * fresnel * 0.20;
       col = muteSat(col, 0.84);
+      if (u_tributePulse.x > 0.001) {
+        float sendWave = smoothstep(0.0, 0.35, sin(v_partY * 4.5 - u_time * 9.0));
+        float lowerDrain = 1.0 - smoothstep(0.0, 1.8, v_partY);
+        col *= 1.0 - u_tributePulse.x * 0.14 * lowerDrain;
+        col += u_tributeCol * u_tributePulse.x * sendWave * (0.22 + 0.16 * fresnel);
+      }
+      if (u_tributePulse.y > 0.001) {
+        float recvWave = smoothstep(0.0, 0.35, sin(v_partY * 4.2 + u_time * 8.5));
+        col += u_tributeCol * u_tributePulse.y * (0.14 + 0.24 * recvWave + 0.20 * fresnel);
+      }
       fragColor = vec4(mix(col, hazeCol, hallHaze), 1.0);
     }
   `;
@@ -3095,6 +3116,49 @@
         verts[o + 3] = 0;
         verts[o + 4] = 0;
         verts[o + 5] = verts[o + 2] >= 0 ? 1 : -1;
+      }
+    }
+    return finalizeMesh(mb);
+  }
+
+  function buildTributeOrbGeometry() {
+    const mb = createMeshBuilder();
+    const seg = 8;
+    const rings = [
+      [0.0, 0.0, 0.0],
+      [0.24, 0.42, 0.42],
+      [0.52, 0.62, 0.62],
+      [0.78, 0.44, 0.44],
+      [1.0, 0.0, 0.0]
+    ];
+    addLathe(mb, rings, seg, 0, 0, 0.0);
+    return finalizeMesh(mb);
+  }
+
+  function buildTributeRingGeometry() {
+    const mb = createMeshBuilder();
+    const radSeg = 28;
+    const tubeSeg = 8;
+    const majorR = 1.0;
+    const tubeR = 0.085;
+    const cols = tubeSeg + 1;
+    for (let i = 0; i <= radSeg; i++) {
+      const u = (i / radSeg) * Math.PI * 2;
+      const cu = Math.cos(u), su = Math.sin(u);
+      for (let j = 0; j <= tubeSeg; j++) {
+        const v = (j / tubeSeg) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        const rr = majorR + tubeR * cv;
+        pushMeshVert(mb, rr * cu, tubeR * sv, rr * su, cv * cu, sv, cv * su, 0.0);
+      }
+    }
+    for (let i = 0; i < radSeg; i++) {
+      for (let j = 0; j < tubeSeg; j++) {
+        const a = i * cols + j;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        mb.indices.push(a, c, b, b, c, d);
       }
     }
     return finalizeMesh(mb);
@@ -4913,11 +4977,15 @@
       const femShadowGeo = buildShadowFigurineGeometry(true);
       const maleShadowGeo = buildShadowFigurineGeometry(false);
       const heartGeo = buildHeartGeometry();
+      const tributeOrbGeo = buildTributeOrbGeometry();
+      const tributeRingGeo = buildTributeRingGeometry();
       this.figFemaleIndexCount = femGeo.indexCount;
       this.figMaleIndexCount = maleGeo.indexCount;
       this.figFemaleShadowIndexCount = femShadowGeo.indexCount;
       this.figMaleShadowIndexCount = maleShadowGeo.indexCount;
       this.heartIndexCount = heartGeo.indexCount;
+      this.tributeOrbIndexCount = tributeOrbGeo.indexCount;
+      this.tributeRingIndexCount = tributeRingGeo.indexCount;
 
       this.figInstVboF = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboF);
@@ -4940,6 +5008,23 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, this.heartInstVbo);
       gl.bufferData(gl.ARRAY_BUFFER, this.heartInstData.byteLength, gl.DYNAMIC_DRAW);
       this.heartVao = this._createFigVao(heartGeo, this.heartInstVbo);
+      this.maxTributeOrbInst = 384;
+      this.tributeOrbInstData = new Float32Array(this.maxTributeOrbInst * this.figInstStride);
+      this.tributeGlowInstData = new Float32Array(this.maxTributeOrbInst * this.figInstStride);
+      this.tributeOrbInstVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeOrbInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.tributeOrbInstData.byteLength, gl.DYNAMIC_DRAW);
+      this.tributeOrbVao = this._createFigVao(tributeOrbGeo, this.tributeOrbInstVbo);
+      this.tributeGlowInstVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeGlowInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.tributeGlowInstData.byteLength, gl.DYNAMIC_DRAW);
+      this.tributeGlowVao = this._createFigVao(tributeOrbGeo, this.tributeGlowInstVbo);
+      this.maxTributeRingInst = 96;
+      this.tributeRingInstData = new Float32Array(this.maxTributeRingInst * this.figInstStride);
+      this.tributeRingInstVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeRingInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.tributeRingInstData.byteLength, gl.DYNAMIC_DRAW);
+      this.tributeRingVao = this._createFigVao(tributeRingGeo, this.tributeRingInstVbo);
 
       this.figLoc = {
         vp: gl.getUniformLocation(this.figProg, "u_vp"),
@@ -4964,6 +5049,8 @@
         flagColors: ["u_flagField","u_flagStripe","u_flagMark"].map(name=>gl.getUniformLocation(this.hallProg,name)),
         polCol: gl.getUniformLocation(this.hallProg, "u_polCol"),
         faithCol: gl.getUniformLocation(this.hallProg, "u_faithCol"),
+        tributePulse: gl.getUniformLocation(this.hallProg, "u_tributePulse"),
+        tributeCol: gl.getUniformLocation(this.hallProg, "u_tributeCol"),
         time: gl.getUniformLocation(this.hallProg, "u_time")
       };
       this.hallInstData = new Float32Array(this.figInstStride);
@@ -5102,29 +5189,51 @@
     _uploadLandscape(sim) {
       const gl=this.gl, data=landscapeInstances(sim);
       const w=1536,h=1024, sx=w/sim.worldW, sz=h/sim.worldD;
-      // Bake shore distance, contact shade, bridge approaches and flow direction.
+      // Bake shore distance, contact shade, bridge approaches and flow direction with smooth confluence fillets.
       const map=new Uint8Array(w*h*4).fill(255);
+      const distBuf=new Float32Array(w*h).fill(1e9);
+      const flowX=new Float32Array(w*h);
+      const flowZ=new Float32Array(w*h);
+      const smin=(a,b,k)=>{const u=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-u*u*k*0.25;};
       for(const river of sim.watershed.rivers) {
         const along=river.vertical?sz:sx, across=river.vertical?sx:sz;
-        const limit=river.vertical?w:h;
-        for(let i=Math.floor(river.start*along);i<river.end*along;i++) {
-          const t=clamp(Math.round((i+0.5)/along),river.start,river.end);
+        const alongLim=river.vertical?h:w, limit=river.vertical?w:h;
+        const padStart=river.joinEnd==="start"?96:0;
+        const padEnd=river.joinEnd==="end"?96:0;
+        const iMin=Math.max(0,Math.floor((river.start-padStart)*along));
+        const iMax=Math.min(alongLim-1,Math.ceil((river.end+padEnd)*along));
+        for(let i=iMin;i<=iMax;i++) {
+          const u=(i+0.5)/along;
+          const t=clamp(Math.round(u),river.start,river.end);
           const center=river.center[t], half=river.half[t];
           const before=Math.max(river.start,t-16), after=Math.min(river.end,t+16);
           const slope=(river.center[after]-river.center[before])/(after-before);
           // Both tributaries run toward the central river.
           const angle=river.vertical ? Math.atan(slope) : (river.start === 0 ? 1 : -1)*Math.PI/2-Math.atan(slope);
-          const direction=Math.round(255*(0.5+angle/(2*Math.PI)));
+          const dirX=Math.sin(angle), dirZ=Math.cos(angle);
+          const capDelta=u<river.start?(river.start-u):(u>river.end?(u-river.end):0);
           const lo=Math.max(0,Math.floor((center-half-128)*across));
           const hi=Math.min(limit,Math.ceil((center+half+128)*across));
           for(let j=lo;j<hi;j++) {
-            const idx=4*(river.vertical?i*w+j:j*w+i);
-            const d=Math.abs((j+0.5)/across-center)-half;
-            const distance=Math.max(0,Math.round(d+128));
-            if(distance<map[idx]) {
-              map[idx]=distance;
-              map[idx+3]=direction;
+            const px=river.vertical?i*w+j:j*w+i;
+            const dPerp=Math.abs((j+0.5)/across-center);
+            const d=capDelta>0 ? (Math.hypot(capDelta,dPerp)-half) : (dPerp-half);
+            distBuf[px]=distBuf[px]>1e8 ? d : smin(distBuf[px],d,44);
+            if(d<84) {
+              const fw=Math.exp(-Math.max(0,d+42)/26);
+              flowX[px]+=dirX*fw;
+              flowZ[px]+=dirZ*fw;
             }
+          }
+        }
+      }
+      for(let p=0;p<w*h;p++) {
+        if(distBuf[p]<1e8) {
+          const idx=4*p;
+          map[idx]=clamp(Math.round(distBuf[p]+128),0,255);
+          if(flowX[p] || flowZ[p]) {
+            const ang=Math.atan2(flowX[p],flowZ[p]);
+            map[idx+3]=clamp(Math.round(255*(0.5+ang/(2*Math.PI))),0,255);
           }
         }
       }
@@ -5791,21 +5900,26 @@
 
     _drawTributePulse(sim, f, t, count) {
       if (!Number.isFinite(f.snap?.tx) || !Number.isFinite(f.snap.tz)) return count;
-      const dx=f.snap.tx-f.x, dz=f.snap.tz-f.z;
-      const distance=Math.max(1,Math.hypot(dx,dz));
-      const u=t/0.82;
-      // Use the terrain decal pass, fading out at the banks instead of spanning water.
-      for (let i=0;i<5 && count<this.maxGroundQuads;i++) {
-        const progress=u-i*8/distance;
-        if (progress<0 || progress>1) continue;
-        const x=f.x+dx*progress, z=f.z+dz*progress;
-        const dry=clamp((sim.bankDistance(x,z)-10)/22,0,1);
-        if (!dry) continue;
-        this._pushGroundQuad(count++,x,1.2,z,18-i*2,1,0.78,0.24,dry*(0.85-i*0.15),0);
+      const [tr, tg, tb] = hexToRgb01(f.color || "#fbbf24");
+      // Soft plaza ground halo around sending temple while extracting tribute
+      if (t < 0.56) {
+        const sp = t / 0.56;
+        const sAlpha = Math.sin(sp * Math.PI);
+        if (count < this.maxGroundQuads) {
+          this._pushGroundQuad(count++, f.x, 1.2, f.z, 72 - sp * 28, tr, tg, tb, 0.42 * sAlpha, 2);
+        }
+        if (count < this.maxGroundQuads) {
+          this._pushGroundQuad(count++, f.x, 1.2, f.z, 36 + sp * 10, tr, tg, tb, 0.22 * sAlpha, 0);
+        }
       }
-      if (t>=0.82 && count<this.maxGroundQuads) {
-        const fade=(t-0.82)/0.18;
-        this._pushGroundQuad(count++,f.snap.tx,1.2,f.snap.tz,62+fade*42,1,0.78,0.24,0.48*(1-fade),2);
+      // Radiant ground arrival halo on the receiving temple plaza
+      if (t >= 0.62 && count < this.maxGroundQuads) {
+        const rp = (t - 0.62) / 0.38;
+        const rAlpha = Math.sin(rp * Math.PI);
+        this._pushGroundQuad(count++, f.snap.tx, 1.2, f.snap.tz, 48 + rp * 64, tr, tg, tb, 0.50 * rAlpha, 2);
+        if (count < this.maxGroundQuads) {
+          this._pushGroundQuad(count++, f.snap.tx, 1.2, f.snap.tz, 46 * (1 - rp * 0.25), tr, tg, tb, 0.26 * rAlpha, 0);
+        }
       }
       return count;
     }
@@ -6794,6 +6908,7 @@
       // Overhead brackets removed — couples & kin now use floor-level Shared Couple Halos & subtle ground tethers in Pass 2
 
       // Vertical soul-tether light threads (deaths), parabolic sparkle fountain rays (births), & combat sparks / capture banners
+      const HALL_SCALE = 46;
       let birthRayCount = 0;
       let fightSparkCount = 0;
       let giftSparkCount = 0;
@@ -6801,6 +6916,35 @@
         const f = sim.fx[i];
         const t = Math.min(1, f.age / f.duration);
         const fty = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
+        if (f.type === "tribute" && Number.isFinite(f.snap?.tx) && Number.isFinite(f.snap.tz)) {
+          if (t >= 0.08 && t <= 0.88) {
+            const [tr, tg, tb] = hexToRgb01(f.color || "#fbbf24");
+            const rty = sim.getTerrainHeight ? sim.getTerrainHeight(f.snap.tx, f.snap.tz) : 0;
+            const fromMesh = f.snap.fromId >= 0 ? this.hallMeshes[f.snap.fromId % this.hallMeshes.length] : null;
+            const toMesh = f.snap.toId >= 0 ? this.hallMeshes[f.snap.toId % this.hallMeshes.length] : null;
+            const fyTop = fty + (fromMesh ? fromMesh.topY * HALL_SCALE : 48) + 12;
+            const tyTop = rty + (toMesh ? toMesh.topY * HALL_SCALE : 48) + 12;
+            const arcPeak = clamp(Math.hypot(f.snap.tx - f.x, f.snap.tz - f.z) * 0.22, 130, 270);
+            const prog = clamp((t - 0.08) / 0.78, 0, 1);
+            const tailStart = Math.max(0, prog - 0.28);
+            const steps = 8;
+            const ribbonA = Math.sin(Math.min(1, t / 0.88) * Math.PI) * 0.55;
+            for (let si = 0; si < steps; si++) {
+              const s0 = lerp(tailStart, prog, si / steps);
+              const s1 = lerp(tailStart, prog, (si + 1) / steps);
+              const y0 = lerp(fyTop, tyTop, s0) + 4 * arcPeak * s0 * (1 - s0);
+              const y1 = lerp(fyTop, tyTop, s1) + 4 * arcPeak * s1 * (1 - s1);
+              const fade = ((si + 1) / steps) * ribbonA;
+              lVerts = this._pushLine(
+                lVerts,
+                lerp(f.x, f.snap.tx, s0), y0, lerp(f.z, f.snap.tz, s0),
+                lerp(f.x, f.snap.tx, s1), y1, lerp(f.z, f.snap.tz, s1),
+                tr, tg, tb, fade
+              );
+            }
+          }
+          continue;
+        }
         if (f.type === "election" && t < 0.90) {
           const u = t / 0.90;
           const uTail = Math.max(0, u - 0.16);
@@ -7172,7 +7316,6 @@
         buf[o + 21] = p.fights?.injury > 0 && p._walkAmp > 0.1 ? -p.fights.injury : attentive;
       }
 
-      const HALL_SCALE = 46;
       const FINIAL_SCALE = 6.8;
       const hallInst = this.hallInstData;
 
@@ -7278,6 +7421,33 @@
           gl.uniform1f(this.hallLoc.time, nowSec);
           gl.bindBuffer(gl.ARRAY_BUFFER, this.hallInstVbo);
 
+          const nSpots = sim.hotspots.length;
+          const sendPulses = new Float32Array(nSpots);
+          const recvPulses = new Float32Array(nSpots);
+          const tribColors = new Array(nSpots);
+          for (let fi = 0; fi < sim.fx.length; fi++) {
+            const f = sim.fx[fi];
+            if (f.type !== "tribute") continue;
+            const ft = Math.min(1, f.age / Math.max(0.01, f.duration));
+            const sIdx = f.snap?.fromId >= 0 ? f.snap.fromId : -1;
+            const rIdx = f.snap?.toId >= 0 ? f.snap.toId : -1;
+            const rgb = hexToRgb01(f.color || "#fbbf24");
+            if (sIdx >= 0 && sIdx < nSpots && ft < 0.72) {
+              const sp = Math.sin((ft / 0.72) * Math.PI);
+              if (sp > sendPulses[sIdx]) {
+                sendPulses[sIdx] = sp;
+                tribColors[sIdx] = rgb;
+              }
+            }
+            if (rIdx >= 0 && rIdx < nSpots && ft >= 0.54) {
+              const rp = Math.sin(((ft - 0.54) / 0.46) * Math.PI);
+              if (rp > recvPulses[rIdx]) {
+                recvPulses[rIdx] = rp;
+                tribColors[rIdx] = rgb;
+              }
+            }
+          }
+
           for (let i = 0; i < sim.hotspots.length; i++) {
             const spot = sim.hotspots[i];
             const mesh = this.hallMeshes[i % this.hallMeshes.length];
@@ -7286,6 +7456,9 @@
             const polCol = this.hallPolRgb[i] || [0.7, 0.7, 0.75];
             const faithCol = this.hallFaithRgb[i] || [0.9, 0.8, 0.4];
             const hy = sim.getTerrainHeight ? sim.getTerrainHeight(spot.x, spot.z) : 0;
+            const sendP = sendPulses[i];
+            const recvP = recvPulses[i];
+            const tc = tribColors[i] || [1.0, 0.78, 0.24];
 
             if (spot.flag) {
               const {c1,c2,c3}=spot.flag;
@@ -7295,6 +7468,8 @@
             }
             gl.uniform3f(this.hallLoc.polCol, polCol[0], polCol[1], polCol[2]);
             gl.uniform3f(this.hallLoc.faithCol, faithCol[0], faithCol[1], faithCol[2]);
+            gl.uniform2f(this.hallLoc.tributePulse, sendP, recvP);
+            gl.uniform3f(this.hallLoc.tributeCol, tc[0], tc[1], tc[2]);
 
             hallInst[0] = spot.x;
             hallInst[1] = spot.z;
@@ -7306,12 +7481,14 @@
             gl.bindVertexArray(mesh.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
 
+            const finialBob = sendP * 2.2 * Math.sin(nowSec * 9.0) + recvP * 3.8 * Math.sin(nowSec * 7.0);
+            const finialSpinBoost = sendP * 2.6 + recvP * 4.2;
             hallInst[0] = spot.x + mesh.finialZ * Math.sin(facing) * HALL_SCALE;
             hallInst[1] = spot.z + mesh.finialZ * Math.cos(facing) * HALL_SCALE;
             hallInst[2] = FINIAL_SCALE;
             hallInst[3] = FINIAL_SCALE;
-            hallInst[8] = hy - 1.5 + mesh.topY * HALL_SCALE;
-            hallInst[10] = nowSec * 0.45 + i;
+            hallInst[8] = hy - 1.5 + mesh.topY * HALL_SCALE + finialBob;
+            hallInst[10] = nowSec * 0.45 + i + finialSpinBoost;
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, hallInst);
             gl.bindVertexArray(fMesh.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, fMesh.indexCount, gl.UNSIGNED_SHORT, 0, 1);
@@ -7322,16 +7499,105 @@
         gl.enable(gl.BLEND);
       }
 
-      // ---- Pass 4b: Deceased Ghosts/Souls & Joyful Descending Birth Hearts ----
+      // ---- Pass 4b: Deceased Ghosts/Souls, Birth Hearts & 3D Tribute Caravans ----
       let gIdxF = 0;
       let gIdxM = 0;
       let gIdxH = 0;
+      let oIdx = 0;
+      let oGlowIdx = 0;
+      let rIdx = 0;
       const instH = this.heartInstData;
+      const instOrb = this.tributeOrbInstData;
+      const instOrbGlow = this.tributeGlowInstData;
+      const instRing = this.tributeRingInstData;
+      const pushTribInst = (buf, idx, maxN, x, y, z, rad, h, r, g, b, sel, alphaNeg, yaw) => {
+        if (idx >= maxN) return idx;
+        const o = idx * this.figInstStride;
+        buf[o] = x; buf[o + 1] = z; buf[o + 2] = rad; buf[o + 3] = h;
+        buf[o + 4] = r; buf[o + 5] = g; buf[o + 6] = b; buf[o + 7] = 1.0;
+        buf[o + 8] = y; buf[o + 9] = sel; buf[o + 10] = yaw; buf[o + 11] = alphaNeg;
+        buf[o + 12] = 0; buf[o + 13] = 0; buf[o + 14] = 0; buf[o + 15] = 0;
+        return idx + 1;
+      };
       for (let i = 0; i < sim.fx.length; i++) {
         const f = sim.fx[i];
+        const t = Math.min(1, f.age / f.duration);
+        if (f.type === "tribute" && Number.isFinite(f.snap?.tx) && Number.isFinite(f.snap.tz)) {
+          const [tr, tg, tb] = hexToRgb01(f.color || "#fbbf24");
+          const fromY = sim.getTerrainHeight ? sim.getTerrainHeight(f.x, f.z) : 0;
+          const toY = sim.getTerrainHeight ? sim.getTerrainHeight(f.snap.tx, f.snap.tz) : 0;
+          const fromMesh = f.snap.fromId >= 0 ? this.hallMeshes[f.snap.fromId % this.hallMeshes.length] : null;
+          const toMesh = f.snap.toId >= 0 ? this.hallMeshes[f.snap.toId % this.hallMeshes.length] : null;
+          const fromTopY = fromY + (fromMesh ? fromMesh.topY * HALL_SCALE : 48) + 12;
+          const toTopY = toY + (toMesh ? toMesh.topY * HALL_SCALE : 48) + 12;
+
+          // Act 1: Sending temple extraction vortex (rising contracting 3D halo rings + spiraling gems)
+          if (t < 0.56) {
+            for (let ri = 0; ri < 2; ri++) {
+              const rp = clamp((t - ri * 0.14) / 0.42, 0, 1);
+              if (rp > 0 && rp < 1) {
+                const rad = 52 - 30 * rp;
+                const ry = lerp(fromY + 10, fromTopY - 2, rp);
+                const ra = Math.sin(rp * Math.PI) * 0.72;
+                rIdx = pushTribInst(instRing, rIdx, this.maxTributeRingInst, f.x, ry, f.z, rad, Math.max(22, rad * 0.65), tr, tg, tb, 3.0, -ra, nowSec * 1.6);
+              }
+            }
+            for (let gi = 0; gi < 6; gi++) {
+              const gp = clamp((t - gi * 0.045) / 0.34, 0, 1);
+              if (gp > 0 && gp < 1) {
+                const ang = (gi / 6) * Math.PI * 2 + gp * 3.8 + nowSec * 1.2;
+                const orbitR = (1 - gp * 0.75) * 44;
+                const gx = f.x + Math.cos(ang) * orbitR;
+                const gz = f.z + Math.sin(ang) * orbitR;
+                const gy = lerp(fromY + 12, fromTopY, gp * gp);
+                const sc = Math.sin(gp * Math.PI);
+                oIdx = pushTribInst(instOrb, oIdx, this.maxTributeOrbInst, gx, gy, gz, 5.2 * (0.65 + 0.35 * sc), 9.2 * (0.65 + 0.35 * sc), tr, tg, tb, 4.0, -1.0, nowSec * 3.0 + gi);
+              }
+            }
+          }
+
+          // Act 2: Graceful high 3D parabolic sky caravan of gems & luminous aura motes
+          for (let ci = 0; ci < 6; ci++) {
+            const cp = (t - 0.08 - ci * 0.045) / 0.54;
+            if (cp < 0 || cp > 1) continue;
+            const arcPeak = clamp(Math.hypot(f.snap.tx - f.x, f.snap.tz - f.z) * 0.22, 130, 270);
+            const cx = lerp(f.x, f.snap.tx, cp);
+            const cz = lerp(f.z, f.snap.tz, cp);
+            const cy = lerp(fromTopY, toTopY, cp) + 4 * arcPeak * cp * (1 - cp) + Math.sin(cp * Math.PI * 4 + ci) * 4;
+            const leader = ci === 0 ? 1.32 : (1.0 - ci * 0.09);
+            const gR = 7.4 * leader, gH = 12.8 * leader;
+            oIdx = pushTribInst(instOrb, oIdx, this.maxTributeOrbInst, cx, cy, cz, gR, gH, tr, tg, tb, 4.0, -1.0, nowSec * 3.4 + ci * 0.9);
+            const auraA = Math.sin(cp * Math.PI) * (ci === 0 ? 0.58 : 0.36);
+            oGlowIdx = pushTribInst(instOrbGlow, oGlowIdx, this.maxTributeOrbInst, cx, cy - 2.5, cz, gR * 1.65, gH * 1.45, tr, tg, tb, 3.0, -auraA, nowSec * 1.8);
+          }
+
+          // Act 3: Receiving temple coronation bloom (expanding halo rings + celebratory gem fountain)
+          if (t >= 0.58) {
+            for (let ri = 0; ri < 2; ri++) {
+              const rp = clamp((t - 0.58 - ri * 0.12) / 0.30, 0, 1);
+              if (rp > 0 && rp < 1) {
+                const rad = 16 + 68 * Math.pow(rp, 0.72);
+                const ry = lerp(toTopY + 4, toY + 26, rp);
+                const ra = Math.sin(rp * Math.PI) * 0.80;
+                rIdx = pushTribInst(instRing, rIdx, this.maxTributeRingInst, f.snap.tx, ry, f.snap.tz, rad, Math.max(24, rad * 0.58), tr, tg, tb, 3.0, -ra, -nowSec * 1.4);
+              }
+            }
+            for (let gi = 0; gi < 8; gi++) {
+              const gp = clamp((t - 0.60 - (gi % 2) * 0.05) / 0.35, 0, 1);
+              if (gp > 0 && gp < 1) {
+                const ang = (gi / 8) * Math.PI * 2 + gp * 1.6;
+                const rad = 12 + 46 * Math.pow(gp, 0.75);
+                const gy = toTopY + Math.sin(gp * Math.PI) * 32 - gp * gp * 38;
+                const sc = Math.sin(gp * Math.PI);
+                oIdx = pushTribInst(instOrb, oIdx, this.maxTributeOrbInst, f.snap.tx + Math.cos(ang) * rad, gy, f.snap.tz + Math.sin(ang) * rad, 5.8 * sc, 10.2 * sc, tr, tg, tb, 4.0, -1.0, nowSec * 3.8 + gi);
+                oGlowIdx = pushTribInst(instOrbGlow, oGlowIdx, this.maxTributeOrbInst, f.snap.tx + Math.cos(ang) * rad, gy - 2, f.snap.tz + Math.sin(ang) * rad, 8.8 * sc, 14.0 * sc, tr, tg, tb, 3.0, -(sc * 0.44), nowSec * 2.0);
+              }
+            }
+          }
+          continue;
+        }
         if (!f.snap || (f.type !== "death" && f.type !== "birth")) continue;
         const snap = f.snap;
-        const t = Math.min(1, f.age / f.duration);
         const isHero = selectedId !== null && f.personId === selectedId;
         const isFemale = snap.sex === "F";
         const buf = isFemale ? instF : instM;
@@ -7420,7 +7686,7 @@
         }
       }
 
-      if (gIdxH > 0 || gIdxF > 0 || gIdxM > 0) {
+      if (gIdxH > 0 || oIdx > 0 || oGlowIdx > 0 || rIdx > 0 || gIdxF > 0 || gIdxM > 0) {
         gl.useProgram(this.figProg);
         gl.uniformMatrix4fv(this.figLoc.vp, false, this.vp);
         gl.uniform3fv(this.figLoc.camPos, this.camPos);
@@ -7435,7 +7701,16 @@
           gl.drawElementsInstanced(gl.TRIANGLES, this.heartIndexCount, gl.UNSIGNED_SHORT, 0, gIdxH);
         }
 
-        if (gIdxF > 0 || gIdxM > 0) {
+        if (oIdx > 0) {
+          gl.disable(gl.BLEND);
+          gl.depthMask(true);
+          gl.bindVertexArray(this.tributeOrbVao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeOrbInstVbo);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instOrb.subarray(0, oIdx * this.figInstStride));
+          gl.drawElementsInstanced(gl.TRIANGLES, this.tributeOrbIndexCount, gl.UNSIGNED_SHORT, 0, oIdx);
+        }
+
+        if (gIdxF > 0 || gIdxM > 0 || oGlowIdx > 0 || rIdx > 0) {
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           gl.depthMask(false);
@@ -7452,6 +7727,20 @@
             gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, instM.subarray(0, gIdxM * this.figInstStride));
             gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleIndexCount, gl.UNSIGNED_SHORT, 0, gIdxM);
+          }
+
+          if (oGlowIdx > 0) {
+            gl.bindVertexArray(this.tributeGlowVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeGlowInstVbo);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, instOrbGlow.subarray(0, oGlowIdx * this.figInstStride));
+            gl.drawElementsInstanced(gl.TRIANGLES, this.tributeOrbIndexCount, gl.UNSIGNED_SHORT, 0, oGlowIdx);
+          }
+
+          if (rIdx > 0) {
+            gl.bindVertexArray(this.tributeRingVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeRingInstVbo);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, instRing.subarray(0, rIdx * this.figInstStride));
+            gl.drawElementsInstanced(gl.TRIANGLES, this.tributeRingIndexCount, gl.UNSIGNED_SHORT, 0, rIdx);
           }
         }
 
@@ -7774,7 +8063,7 @@
               duration: 7.6
             };
             this._ambientChats.push(openerObj);
-            if (sim.recordAmbientChat) sim.recordAmbientChat(msg.category);
+            if (sim.recordAmbientChat) sim.recordAmbientChat(msg.category,p.id);
             if (this.ambientChatCounts && msg.category) {
               this.ambientChatCounts[msg.category] = (this.ambientChatCounts[msg.category] || 0) + 1;
               this.ambientChatTotal = (this.ambientChatTotal || 0) + 1;
@@ -7850,7 +8139,8 @@
         const catKey = String(b.category || b.kind || "");
         const dramaFocus = Boolean(sim.isDramaChatFocusActive && sim.isDramaChatFocusActive());
         const isDramaBalloon = /^(drama_|shock_|moral_)/.test(catKey) ||
-          /^(battle|capture|flee|clash|election|coronation|decree|gift|outbreak)$/.test(catKey);
+          /^(battle|capture|liberation|flee|clash|election|coronation|decree|outbreak)$/.test(catKey) ||
+          (catKey === "gift" && sim.activePreset === "altruism");
         const dramaBonus = dramaFocus && isDramaBalloon ? 480 : 0;
         candidates.push({
           utterKey,
@@ -8216,7 +8506,7 @@
 
     _ensureCitySignTextures(sim) {
       const spots = sim.hotspots;
-      const key = spots.map((s) => `${s.id}:${s.name}`).join("|");
+      const key = spots.map((s) => `${s.id}:${s.name}:${s.flag?.id || ""}:${s.flag?.c1 || ""}:${s.flag?.c2 || ""}:${s.flag?.c3 || ""}`).join("|");
       if (this.citySignKey === key && this.citySignTextures.length === spots.length) return;
 
       const gl = this.gl;

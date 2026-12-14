@@ -5,6 +5,7 @@
   const separation = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
   // Importance, shot, camera distance, pitch in radians, typical hold in seconds.
   const shots = {
+    trend:[73,"Pan",840,0.19,9],
     revolutionWon:[100,"Reveal",455,0.20,11], capture:[95,"Reveal",470,0.21,10],
     victory:[95,"Crane",520,0.22,12], succession:[95,"Street",235,0.18,6],
     battle:[90,"Pan",520,0.22,16], revolution:[90,"Orbit",445,0.22,14],
@@ -29,6 +30,7 @@
     crisis:["famine","plague","revolutionWon","victory","capture","battle","revolution","siege","demonstration","epidemic","fight","march"]
   };
   const topic = c => {
+    if (c.kind==="trend") return c.report.type==="city" ? "migration" : c.report.type;
     const kind = c.cluster || c.kind;
     if (kind === "pair") return "bond";
     return category.births.includes(kind) ? "family" : kind;
@@ -47,6 +49,7 @@
       this.history = [];
       this.healthReports = [];
       this.lastReport = new Map();
+      this.lastTrend = -Infinity;
       this.lastHealthTime = -Infinity;
       this.elapsed = this.poll = this.beat = this.scenery = this.sinceScenic = 0;
       this.lastGeneration = this.sim.maxGen;
@@ -82,6 +85,16 @@
       const add = (kind, key, pos, label, extra) => {
         list.push({kind,key,x:pos.x,z:pos.z,label,...extra});
       };
+      if (s._civicTime-this.lastTrend>=18) {
+        for (const report of s.societyTrends || []) {
+          const key="trend:"+report.type;
+          if (s._civicTime-(this.lastReport.get(key) ?? -Infinity)<75) continue;
+          const city=s.hotspots[report.cityId];
+          const pos=city || s.getActionFocus("atlas");
+          add("trend",key+":"+Math.floor(s._civicTime/30),pos,report.title,
+            {report,cityId:report.cityId,distance:city?840:pos.distance,count:report.count});
+        }
+      }
       for (const event of s.directorEvents) {
         const age = s._civicTime - event.time;
         if (age > 13) continue;
@@ -279,74 +292,132 @@
       return a;
     }
 
+    why(c = null) {
+      const s = this.sim || {};
+      const shock = s.shock && (s.shock.remaining === undefined || s.shock.remaining > 0) ? s.shock.type : null;
+      if (shock === "plague") return "amid an ongoing plague outbreak";
+      if (shock === "famine") return "under severe famine and crop shortage";
+      if (shock === "boom") return "during an economic boom";
+      const city = c && c.cityId != null && s.hotspots ? s.hotspots[c.cityId] : null;
+      if (city && city.capturedByCityId >= 0) {
+        return `under occupation by ${city.capturedByLabel || "rival forces"}`;
+      }
+      if (city && (city.tributeBalance || 0) < -15) return `strained by tribute outflows from ${city.name}`;
+      if (c && c.kind === "revolutionWon") return "after popular grievance boiled over";
+      const pName = s.activePreset || "";
+      if (pName === "dictatorship" || pName === "martial_law") return "under strict authoritarian policing";
+      if (pName === "colonization") return "under metropole tariffs and colonial rule";
+      if (pName === "monarchy") return "amid royal succession and court politics";
+      if (pName === "theocracy") return "under strict clerical laws";
+      if (pName === "techno_lords") return "amid widening tech-elite inequality";
+      if (pName === "city_war" || pName === "holy_war") return "as rival factions mobilize";
+      if (pName === "full_chaos" || pName === "mad_max") return "as social order fractures";
+      if (pName === "socialism" || pName === "altruism" || pName === "ai_governance") return "supported by shared welfare policies";
+      if ((s.meanGrievance || 0) >= 0.45) return "driven by rising public grievance";
+      if ((s.socialTrust || 0) < 0.42) return "as trust across neighborhoods erodes";
+      const rules = s.groupRules || [];
+      if (rules.some((r) => r.action === "rival" || r.action === "segregate")) return "fueled by inter-group rivalry";
+      if (rules.some((r) => r.action === "tax")) return "driven by tax redistribution rules";
+      return "";
+    }
+
     societyNote(c) {
       const s=this.sim, now=s._civicTime;
       const available=key=>now-(this.lastReport.get(key) ?? -Infinity)>=60;
-      const report=(key,title,text)=>({key,title,text});
+      const report=(key,title,text,clip=key)=>({key,title,text,clip});
       const history=s.dramaHistory || [];
       const latest=history.at(-1);
       const before=latest && history.findLast(row=>row.time<=latest.time-30);
       const pct=value=>Math.round(value*100)+"%";
+      const reason=this.why(c);
+      const withWhy=text=>reason ? text.replace(/\.$/, "")+" ("+reason+")." : text;
       if (latest && before && available("unrest") &&
           Math.abs(latest.unrest-before.unrest)>=0.10) {
         const rising=latest.unrest>before.unrest;
+        const cause = rising
+          ? (reason || (s.socialClimate?.wealthGap > 0.65 ? "from widening wealth gaps" : "as local tensions boil over"))
+          : (reason || "as conditions stabilize");
         return report("unrest",rising && latest.unrest>=0.6 ? "Major unrest" : "Public mood",
-          "Unrest "+(rising ? "rose" : "fell")+" from "+pct(before.unrest)+" to "+pct(latest.unrest)+" across society.");
+          "Unrest "+(rising ? "rose" : "fell")+" from "+pct(before.unrest)+" to "+pct(latest.unrest)+" across society, "+cause+".",rising?"unrestUp":"unrestDown");
       }
       if (c.kind==="skyline" && available("city")) {
         const city=s.hotspots[c.cityId];
-        if (city?.pop>0) return report("city","City census",city.pop+" people live in and around "+city.name+".");
+        if (city?.pop>0) {
+          const cityWhy = city.capturedByCityId >= 0 ? `, currently under ${city.capturedByLabel || "occupier"} control` :
+            city.richness > 1.15 ? ", thriving as a prosperous trade hub" : (reason ? `, ${reason}` : "");
+          return report("city","City census",city.pop+" people live in and around "+city.name+cityWhy+".");
+        }
       }
       if (c.kind==="bond" && available("couples")) {
         let couples=0;
         for (const p of s.people) if (p.partner?.alive && p.id<p.partner.id) couples++;
-        if (couples>=5) return report("couples","Family life",couples+" couples live across the cities.");
+        if (couples>=5) return report("couples","Family life",withWhy(couples+" couples live across the cities."));
       }
       if (before && available("population")) {
         const delta=latest.population-before.population;
-        if (Math.abs(delta)>=5) return report("population","Population",
-          "Across all cities, the population "+(delta>0 ? "grew" : "fell")+" by "+Math.abs(delta)+" to "+latest.population+".");
+        if (Math.abs(delta)>=5) {
+          const popCause = delta > 0 ? "from steady births and recovery" : (reason || "from casualties and aging");
+          return report("population","Population",
+            "Across all cities, the population "+(delta>0 ? "grew" : "fell")+" by "+Math.abs(delta)+" to "+latest.population+" "+popCause+".",delta>0?"populationUp":"populationDown");
+        }
       }
-      if (before && available("trust") && Math.abs(latest.trust-before.trust)>=0.05)
-        return report("trust","Social trust","Trust "+(latest.trust>before.trust ? "rose" : "fell")+
-          " from "+pct(before.trust)+" to "+pct(latest.trust)+".");
+      if (before && available("trust") && Math.abs(latest.trust-before.trust)>=0.05) {
+        const up = latest.trust > before.trust;
+        const tCause = up ? "through cooperation and stable neighborhoods" : (reason || "as factional divide widens");
+        return report("trust","Social trust","Trust "+(up ? "rose" : "fell")+
+          " from "+pct(before.trust)+" to "+pct(latest.trust)+" "+tCause+".",up?"trustUp":"trustDown");
+      }
       return null;
     }
 
     // Snapshot the reason at selection time so changing crowd counts don't rewrite a caption.
     note(c) {
+      if (c.kind==="trend") {
+        const {type,title,text}=c.report;
+        return {key:"trend:"+type,title,text,clip:c.report.clip || "trend-"+type};
+      }
       if (personal.has(c.kind) || scenic.includes(c.kind)) return this.societyNote(c);
-      const city = this.sim.hotspots[c.cityId]?.name;
+      const hall = this.sim.hotspots[c.cityId];
+      const city = hall?.name;
       const name = c.person?.name;
       const group = c.mob?.label;
       const following = this.continuation(c);
       let title = following ? "Story continues" : "Society update";
       let text = c.label;
+      const reason = this.why(c);
       switch (c.kind) {
         case "siege": {
-          const hall = this.sim.hotspots[c.cityId];
+          const cause = hall?.capturedByCityId >= 0 ? " to liberate the hall" : (reason ? " " + reason : "");
           text = "At " + city + ", " + hall.attackers + " attackers " +
-            (hall.defenders ? "face " + hall.defenders + (hall.defenders === 1 ? " defender." : " defenders.") : "have reached an undefended hall.");
+            (hall.defenders ? "face " + hall.defenders + (hall.defenders === 1 ? " defender" : " defenders") : "have reached an undefended hall") + cause + ".";
           break;
         }
-        case "march": text = group + " has gathered " + c.count + " people for a march on " + city + "."; break;
-        case "demonstration": text = c.count + " residents have gathered to protest in " + city + "."; break;
-        case "revolution": text = "The protest in " + city + " has grown into a revolution."; break;
-        case "revolutionWon": text = "Revolutionaries have taken control of " + city + "."; break;
-        case "battle": text = c.mob ? group + " has joined the fighting near " + city + "." :
-          c.count + " fights have broken out in the same area."; break;
-        case "illness": title = "Local health"; text = c.count + " residents here are sick."; break;
-        case "epidemic": text = c.count + " residents are sick in this area."; break;
-        case "plague": text = "During the plague, " + c.count + " residents here are sick."; break;
-        case "famine": text = "Famine is affecting households across the cities."; break;
-        case "migration": text = c.count + " people in this area are moving to other cities."; break;
-        case "coronation": text = name + " has just been crowned sovereign."; break;
-        case "succession": text = c.label + ". The crown is changing hands."; break;
-        case "generation": text = "The first member of generation " + c.person.generation + " has been born."; break;
-        case "cluster": text = c.label + " in one area, all within moments of each other."; break;
+        case "march": text = group + " has gathered " + c.count + " people for a march on " + city + (reason ? " " + reason : "") + "."; break;
+        case "demonstration": {
+          const dWhy = (hall?.publicMood || 0) >= 0.25 ? "over local hardship and grievance" : (reason || "demanding reform");
+          text = c.count + " residents have gathered to protest in " + city + " " + dWhy + ".";
+          break;
+        }
+        case "revolution": text = "The protest in " + city + " has grown into a revolution" + (reason ? " " + reason : " as public anger boils over") + "."; break;
+        case "revolutionWon": text = "Revolutionaries have taken control of " + city + (c.liberated ? ", restoring its homeland banner" : " after defying local rulers") + "."; break;
+        case "capture": text = c.liberated ? `${city} has been liberated after driving out occupying forces.` : `${city} has fallen after defenders were overwhelmed${reason ? " " + reason : ""}.`; break;
+        case "victory": text = (c.label || `${city} prevailed`) + " as rival resistance collapsed."; break;
+        case "battle": text = c.mob ? group + " has joined the fighting near " + city + (reason ? " " + reason : "") + "." :
+          c.count + " fights have broken out in the same area" + (reason ? " " + reason : " from sudden local rivalries") + "."; break;
+        case "illness": title = "Local health"; text = c.count + " residents here are sick" + (reason ? " " + reason : " from local contagion") + "."; break;
+        case "epidemic": text = c.count + " residents are sick in this area as infection spreads through close crowds."; break;
+        case "plague": text = "During the plague, " + c.count + " residents here are sick because crowded plazas accelerate transmission."; break;
+        case "famine": text = "Famine is affecting households across the cities due to widespread food scarcity."; break;
+        case "migration": text = c.count + " people in this area are moving to other cities" + (reason ? " " + reason : " seeking better living conditions") + "."; break;
+        case "coronation": text = name + " has just been crowned sovereign to preserve the royal line."; break;
+        case "succession": text = c.label + ". The crown is changing hands following the sovereign's passing."; break;
+        case "generation": text = "The first member of generation " + c.person.generation + " has been born as families continue to grow."; break;
+        case "cluster": text = c.label + " in one area, all within moments of each other" + (reason ? " " + reason : "") + "."; break;
       }
       if (!following && (shots[c.kind][0] >= 80 || c.kind==="epidemic")) title = "Major event";
-      return {title,text};
+      const clip = c.kind==="cluster" ? c.cluster :
+        c.kind==="battle" && !c.mob && c.count===5 ? "battle5" : c.kind;
+      return {title,text,clip};
     }
 
     start(c) {
@@ -365,6 +436,7 @@
       const duration = c.quick ? 0.3 : this.duration(point);
       cam.flyTo({...frame,duration,directed:true});
       const note = this.note(c);
+      if (c.kind==="trend") this.lastTrend=this.sim._civicTime;
       if (note?.key) this.lastReport.set(note.key,this.sim._civicTime);
       this.current=c;
       if (c.cluster === "epidemic") {
