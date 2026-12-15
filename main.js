@@ -454,10 +454,11 @@
       btnVoices.setAttribute("aria-pressed", ui.chatVoices ? "true" : "false");
     }
     if (!ui.chatVoices) {
+      soundPrompt.hidden=true;
       stopCitizenVoice();
       syncCrowdAudioState();
     } else {
-      crowdAudio.ensureStarted();
+      unlockSound();
       syncCrowdAudioState();
       lastCitizenSpeechEndedAt = -10000;
       nextCitizenSpeechAt = 0;
@@ -467,9 +468,7 @@
 
   if (btnVoices) {
     btnVoices.addEventListener("click", () => {
-      userHasInteracted = true;
       setPlaybackAudioSession();
-      crowdAudio.ensureStarted();
       const willEnable = !ui.chatVoices;
       if (willEnable) primeSpeechSynthesis();
       setChatVoicesEnabled(willEnable);
@@ -479,6 +478,8 @@
   if (btnResetSim) btnResetSim.addEventListener("click", () => {
     cancelCardDismiss();
     resetMatrixHistory();
+    stopCitizenVoice();
+    pendingBulletin=null; lastBulletin="";
     sim.reset();
     pickDramaPreset();
     director.reset();
@@ -621,41 +622,12 @@
     return ranked[offset % ranked.length].spot;
   }
 
-  function startEventCamBeat(kind, excludePersonId = null) {
-    const cue = sim.cueUpcomingEvent(kind, excludePersonId);
-    if (!cue) {
-      const focus = sim.getActionFocus(kind, ui.eventBeat++);
-      ui.eventCam = { kind, cue: null, phase: "showing", timer: 0, lastPersonId: focus.personId || null, focusId: focus.personId || null, eventX: focus.x, eventZ: focus.z };
-      renderer.flyTo({
-        targetX: focus.x,
-        targetZ: focus.z,
-        yaw: renderer.yaw + (focus.yawOffset || 0.28),
-        pitch: Math.min(0.19, focus.pitch || 0.19),
-        distance: focus.distance || 340,
-        duration: 3.4
-      });
-      setCamNote(`Scanning · ${focus.label}`);
-      return;
-    }
-    ui.eventCam = {
-      kind,
-      cue,
-      phase: "gliding",
-      timer: 0,
-      lastPersonId: cue.personId,
-      focusId: cue.personId,
-      eventX: cue.x,
-      eventZ: cue.z
-    };
-    renderer.flyTo({
-      targetX: cue.x,
-      targetZ: cue.z,
-      yaw: renderer.yaw + (cue.yawOffset || 0.28),
-      pitch: Math.min(0.19, cue.pitch || 0.19),
-      distance: cue.distance || 260,
-      duration: 3.4
-    });
-    setCamNote(`Next · ${cue.label}`);
+  function startEventCamBeat(kind) {
+    const focus = sim.getActionFocus(kind, ui.eventBeat++);
+    ui.eventCam = {kind, timer:0, focusId:focus.personId};
+    renderer.flyTo({targetX:focus.x,targetZ:focus.z,yaw:renderer.yaw+(focus.yawOffset||0.28),
+      pitch:Math.min(0.19,focus.pitch||0.19),distance:focus.distance||340,duration:2.2});
+    setCamNote((focus.fresh ? "Live · " : "Scanning · ") + focus.label);
   }
 
   function applyCameraPreset(id) {
@@ -705,8 +677,7 @@
       setCamNote(`Skyline over ${spot.name || "plaza"}`);
     } else if (EVENT_CAM_KINDS.has(id)) {
       ui.followSelected = false;
-      const prevPid = ui.eventCam && ui.eventCam.kind === id ? ui.eventCam.lastPersonId : null;
-      startEventCamBeat(id, prevPid);
+      startEventCamBeat(id);
     } else {
       ui.eventCam = null;
       ui.followSelected = false;
@@ -1354,7 +1325,25 @@
   }
 
   let cachedCitizenVoicePools = null;
-  let userHasInteracted = false;
+  let audioReady = false;
+  const soundPrompt = document.getElementById("sound-prompt");
+  function refreshSoundState() {
+    const ctx=crowdAudio.getContext();
+    if(ctx) audioReady=ctx.state==="running";
+    const waiting=ui.chatVoices && !audioReady;
+    soundPrompt.hidden=!waiting;
+    btnVoices?.classList.toggle("active",ui.chatVoices && audioReady);
+    btnVoices?.setAttribute("aria-pressed",String(ui.chatVoices && audioReady));
+    if(audioReady) syncCrowdAudioState();
+  }
+  function unlockSound() {
+    if(!ui.chatVoices) return;
+    crowdAudio.ensureStarted();
+    const ctx=crowdAudio.getContext();
+    if(!ctx) audioReady=true; // Speech or HTML audio only.
+    else ctx.onstatechange=refreshSoundState;
+    refreshSoundState();
+  }
   let citizenVoiceBusy = false;
   let activeCitizenUtterance = null;
   let citizenVoiceTimer = null;
@@ -1748,19 +1737,17 @@
   }
 
   function tickCrowdAudio(nowMs) {
-    if (!userHasInteracted) return;
+    if (!audioReady) return;
     if (nowMs - lastCrowdAudioAt < 120) return;
     syncCrowdAudioState(nowMs);
   }
 
   if (typeof window !== "undefined" && window.addEventListener) {
     const markVoiceInteraction = (e) => {
-      userHasInteracted = true;
-      setPlaybackAudioSession();
-      crowdAudio.ensureStarted();
+      if (!audioReady) {setPlaybackAudioSession(); unlockSound();}
       const tgt = e && e.target && e.target.closest ? e.target : null;
       const isDemoTrigger = Boolean(tgt && tgt.closest("#demo-pill-btn, #demo-invite-tip"));
-      if (!isDemoTrigger && !demoState.running) {
+      if (!isDemoTrigger && !demoState.running && ui.chatVoices) {
         unlockDemoAudioEl();
         if (ui.chatVoices) primeSpeechSynthesis();
       }
@@ -1770,13 +1757,16 @@
         tickCitizenVoices(nowMs);
       }
     };
+    window.addEventListener("pointerdown", markVoiceInteraction, {capture:true,passive:true});
     window.addEventListener("touchend", markVoiceInteraction, { capture: true, passive: true });
     window.addEventListener("click", markVoiceInteraction, { capture: true, passive: true });
     window.addEventListener("keydown", markVoiceInteraction, { capture: true, passive: true });
   }
   if (typeof document !== "undefined" && document.addEventListener) {
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && readingBulletin) stopCitizenVoice();
+      lastNow=performance.now();
+      if (document.hidden && citizenVoiceBusy) stopCitizenVoice();
+      if (!document.hidden && ui.chatVoices) unlockSound();
       syncCrowdAudioState(performance.now());
     });
   }
@@ -1990,7 +1980,7 @@
     readingBulletin = false;
     if (bulletinSource) {
       bulletinSource.onended = bulletinSource.onerror = null;
-      if (bulletinSource.stop) bulletinSource.stop();
+      if (bulletinSource.stop) { try { bulletinSource.stop(); } catch {} }
       else bulletinSource.pause();
       bulletinSource = null;
     }
@@ -2027,7 +2017,7 @@
     const done = () => { if (current()) finishCitizenVoice(); };
     try {
       const ctx = crowdAudio.getContext();
-      if (ctx && location.protocol !== "file:") {
+      if (ctx?.state==="running" && location.protocol !== "file:") {
         const response = await fetch(url);
         if (!response.ok) throw new Error("Missing news clip");
         const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
@@ -2064,7 +2054,7 @@
       citizenVoiceTimer = setTimeout(stopCitizenVoice, 12000);
       playBulletinClip(clip, token);
     };
-    if (!synth || typeof SpeechSynthesisUtterance === "undefined") return fallback();
+    if (!synth || typeof SpeechSynthesisUtterance === "undefined" || !synth.getVoices().some(v=>/^en/i.test(v.lang))) return fallback();
     try {
       const utter = new SpeechSynthesisUtterance(text);
       const voice = getDemoSpeechVoice();
@@ -2146,7 +2136,7 @@
   const CITIZEN_VOICE_MAX_SPEAKER_D = 420;
 
   function tickCitizenVoices(nowMs) {
-    if (!ui.chatVoices || ui.paused || demoState.running || !userHasInteracted || document.hidden) return;
+    if (!ui.chatVoices || ui.paused || demoState.running || !audioReady || document.hidden) return;
     if (readingBulletin) {
       if (!renderer.directed || directorNote.hidden) stopCitizenVoice();
       return;
@@ -4156,7 +4146,19 @@
           ? `Current region: ${locText} (Held by ${locSpot.capturedByLabel || "occupier"})`
           : `Current region: ${locText}`;
         const patPct = Math.round((p.patriotism ?? 0.5) * 100);
+        const home=sim.hotspots[p.homeId];
+        const connections=(p.ties||[]).filter(t=>Math.abs(t.score)>=0.3);
+        const friends=connections.filter(t=>t.score>0);
+        const rivals=connections.filter(t=>t.score<0);
+        const names=ties=>ties.map(t=>sim.getPerson(t.id)?.name).filter(Boolean).join(", ");
+
         const kvItems = [
+          ["Home",home?.name||"Frontier","Verified residence"],
+          ["Work",p.job||"Pending",home?.sector||""],
+          ["Friends",String(friends.length),names(friends)],
+          ["Rivals",String(rivals.length),names(rivals)],
+          ["Roots",sim.hotspots[p.ancestryId]?.name||"Frontier","Family origin"],
+          ["Legacy",Math.round((p.inheritedStrain||0)*100)+"%","Stress inherited from family and community"],
           ["Born", `Yr ${bornYr}`, `Born in Year ${bornYr}`, "", null],
           ["Lifespan", `${Math.floor(p.lifespan)}y`, "Natural lifespan", "", null],
           ["Marital", maritalText, "", "", null],
@@ -4184,6 +4186,21 @@
           kv.appendChild(cell);
         }
         drawer.appendChild(kv);
+        if(p.decisions?.length) {
+          const changes=document.createElement("section");
+          changes.className="cid-fights";
+          const heading=document.createElement("strong");
+          heading.textContent="Recent changes";
+          changes.append(heading);
+          for(const event of p.decisions.slice(0,3)) {
+            const group=event.type==="faith"?sim.religions:event.type==="party"?sim.coalitions:sim.hotspots;
+            const row=document.createElement("div");
+            row.textContent="Yr "+event.year+" · "+group[event.from].name+" → "+group[event.to].name+
+              (event.reason?" · "+event.reason:"");
+            changes.append(row);
+          }
+          drawer.append(changes);
+        }
 
         const healthRow = document.createElement("div");
         healthRow.className = "cid-health-row";
@@ -5040,10 +5057,8 @@
   function updateChatStats(stats) {
     const evCounts = (stats && stats.chatCounts) || {};
     const evTotal = (stats && stats.chatTotal) || 0;
-    const ambFromSim = stats && stats.ambientChatCounts;
-    const ambFallback = !ambFromSim && renderer.getAmbientChatStats ? renderer.getAmbientChatStats() : null;
-    const ambCounts = ambFromSim || (ambFallback && ambFallback.counts) || {};
-    const ambTotal = ambFromSim ? (stats.ambientChatTotal || 0) : ((ambFallback && ambFallback.total) || 0);
+    const ambCounts=stats.ambientChatCounts || {};
+    const ambTotal=stats.ambientChatTotal || 0;
     const grandTotal = evTotal + ambTotal;
 
     if (chatTabCountEl) {
@@ -5133,7 +5148,8 @@
   let fpsLastNow = lastNow;
 
   function frame(now) {
-    const rawDt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+    const elapsed = Math.max(0,(now-lastNow)/1000);
+    const rawDt = Math.min(0.1,elapsed);
     lastNow = now;
 
     fpsFrames++;
@@ -5149,7 +5165,7 @@
     }
 
     if (!ui.paused) {
-      sim.step(rawDt);
+      if (!document.hidden) sim.advance(elapsed);
     }
 
     if (ui.selectedId !== null) {
@@ -5169,43 +5185,7 @@
 
     if (!ui.paused && ui.eventCam && EVENT_CAM_KINDS.has(ui.camPreset)) {
       const ec = ui.eventCam;
-      if (ec.phase === "gliding") {
-        if (renderer.camAnim) {
-          if (ec.cue) {
-            const pos = sim.getCuePosition(ec.cue);
-            if (pos.valid) {
-              renderer.camAnim.toX = pos.x;
-              renderer.camAnim.toZ = pos.z;
-            }
-          }
-        } else {
-          ec.phase = "anticipation";
-          ec.timer = 0;
-        }
-      } else if (ec.phase === "anticipation") {
-        ec.timer += rawDt;
-        const cuePos = ec.cue ? sim.getCuePosition(ec.cue) : null;
-        if (cuePos && cuePos.valid) {
-          renderer.trackTarget(cuePos.x, cuePos.z, rawDt, 5.5);
-        }
-        const isBirthCue = Boolean(ec.cue && ec.cue.kind === "births");
-        const canTrigger = isBirthCue
-          ? ((cuePos && cuePos.ready && ec.timer >= 0.9) || ec.timer >= 2.8)
-          : ec.timer >= 0.75;
-        if (canTrigger) {
-          const res = ec.cue ? sim.triggerCuedEvent(ec.cue) : { triggered: false };
-          if (res.triggered) {
-            ec.phase = "showing";
-            ec.timer = 0;
-            ec.eventX = res.x;
-            ec.eventZ = res.z;
-            ec.focusId = res.focusId;
-            setCamNote(`Live · ${res.label}`);
-          } else {
-            startEventCamBeat(ec.kind, ec.lastPersonId);
-          }
-        }
-      } else if (ec.phase === "showing") {
+      if (!renderer.camAnim) {
         ec.timer += rawDt;
         if (ec.kind !== "souls" && ec.focusId !== null && ec.focusId !== undefined) {
           const fp = sim.getPerson(ec.focusId);
@@ -5214,7 +5194,7 @@
           }
         }
         if (ec.timer >= 5.0) {
-          startEventCamBeat(ec.kind, ec.lastPersonId);
+          startEventCamBeat(ec.kind);
         }
       }
     }
@@ -5578,7 +5558,13 @@
     unrest:"Unrest", pressure:"Pressure", trust:"Trust", grievance:"Grievance", loyalty:"Loyalty",
     gratitude:"Gratitude", health:"Health", wealth:"Mean wealth", treasury:"Treasuries", population:"Population"
   };
+  const optionalMetrics={employment:"Employment",production:"Goods made / s",consumption:"Goods used / s"};
   const snapshots = [];
+  const refreshReplay=window.EthosReplay.install(()=>{
+    const a=snapshots[primarySelect.value], b=snapshots[compareSelect.value];
+    return [{name:a?.name||"Live",rows:a?.history||sim.dramaHistory},
+      {name:b?.name||"Saved",rows:b?.history||[]}];
+  });
   const labMessage = text => { labEl("scenario-message").textContent = text; };
 
   function refreshSnapshots(index = -1) {
@@ -5601,12 +5587,13 @@
     }
     snapshots.splice(0,snapshots.length,...next);
     refreshSnapshots(index);
+    refreshReplay();
     labMessage(message);
     updateDramaLab();
   }
 
   function initDramaLab() {
-    for (const [key,label] of Object.entries(metrics)) metricSelect.add(new Option(label,key));
+    for (const [key,label] of Object.entries({...metrics,...optionalMetrics})) metricSelect.add(new Option(label,key));
     try {
       const saved = JSON.parse(localStorage.getItem(snapshotKey) || "[]");
       for (const item of saved) {
@@ -5639,8 +5626,10 @@
       const index = Number(compareSelect.value);
       if (index >= 0) persistSnapshots(snapshots.filter((_,i) => i !== index), -1, "Snapshot removed.");
     };
-    primarySelect.onchange = metricSelect.onchange = updateDramaLab;
+    primarySelect.onchange = ()=>{refreshReplay();updateDramaLab();};
+    metricSelect.onchange = updateDramaLab;
     compareSelect.onchange = () => {
+      refreshReplay();
       labMessage("");
       labEl("load-scenario").disabled = labEl("delete-scenario").disabled = compareSelect.value === "-1";
       updateDramaLab();
@@ -5661,7 +5650,7 @@
 
   function updateDramaLab() {
     const pct = value => Math.round(value * 100) + "%";
-    const plain = ["population","treasury","wealth"];
+    const plain = ["population","treasury","wealth","production","consumption"];
     const format = (key,value) => !Number.isFinite(value) ? "-" :
       plain.includes(key) ? value.toLocaleString(undefined,{maximumFractionDigits:key === "wealth" ? 1 : 0}) : pct(value);
     trustMetaEl.textContent = "Trust " + pct(sim.socialTrust);
@@ -5681,7 +5670,7 @@
     const live = a?.history || sim.dramaHistory;
     const saved = b?.history || [];
     const key = metricSelect.value;
-    const peak = plain.includes(key) ? Math.max(1,...live.map(r => r[key]),...saved.map(r => r[key])) : 1;
+    const peak = plain.includes(key) ? Math.max(1,...live.map(r => r[key]??0),...saved.map(r => r[key]??0)) : 1;
     const canvas = labEl("drama-chart"), ctx = canvas.getContext("2d");
     ctx.clearRect(0,0,540,142);
     ctx.fillStyle = "#334155";
@@ -5691,6 +5680,7 @@
     function line(rows,color) {
       ctx.beginPath();
       rows.forEach((row,i) => {
+        if(!Number.isFinite(row[key])) return;
         const x = 534 - (rows.at(-1).time-row.time)*528/span, y = 135 - row[key]*128/peak;
         ctx.lineTo(x,y);
         if (i === rows.length-1) {
@@ -5716,13 +5706,18 @@
     labRow(results,"Economy",label(configA.economy),label(b?.config.economy));
     labRow(results,"Policies",configA.rules.length,b?.config.rules?.length ?? "-");
     labRow(results,"Samples",live.length,b ? saved.length : "-");
-    for (const [k,label] of Object.entries(metrics)) labRow(results,label,format(k,live.at(-1)?.[k]),format(k,saved.at(-1)?.[k]));
+    for (const [k,label] of Object.entries({...metrics,...optionalMetrics})) labRow(results,label,format(k,live.at(-1)?.[k]),format(k,saved.at(-1)?.[k]));
     const ledger = labEl("city-ledger");
     if (!ledger.parentElement.open) return;
     ledger.replaceChildren();
     labRow(ledger,"City","Reserves","Net tribute");
     for (const city of sim.hotspots) {
       labRow(ledger,city.name,Math.round(city.treasury),Math.round(city.tributeBalance));
+      labRow(ledger,city.sector,city.workers+" working",city.eligible-city.workers+" seeking");
+      labRow(ledger,"Goods",Math.round(city.output)+" made",Math.round(city.consumed)+" used");
+      labRow(ledger,"Supply",Math.round(city.stock)+" stored",pct(city.shortage)+" unmet");
+      labRow(ledger,"Trade",Math.round(city.netTrade)+" net imports",city.populationHome+" residents");
+      if(city.memories.length) labRow(ledger,"Memory",city.memories[0].kind,pct(city.trauma)+" strain");
       if (city.siegeProgress > 0 && city.attackers > 0) labRow(ledger,"Siege " + pct(city.siegeProgress),city.attackers + " attack",city.defenders + " defend");
       for (const m of sim.mobs) if (m.targetSpotId === city.id) labRow(ledger,m.label,m.memberCount,"nearby");
     }
@@ -5927,5 +5922,7 @@
   applyCameraPreset("director");
   camBootDone = true;
   updateSidebar(true);
+  if(window.AudioContext || window.webkitAudioContext) unlockSound();
+  else refreshSoundState();
   requestAnimationFrame(frame);
 })();

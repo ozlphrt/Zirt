@@ -596,6 +596,13 @@
         fragColor = vec4(v_color, a);
         return;
       }
+      if (v_kind == 5.0) {
+        // Filled fight marker with a narrow antialiased edge.
+        float radius = length(v_local);
+        float edge = max(fwidth(radius), 0.001);
+        fragColor = vec4(v_color, v_alpha * (1.0 - smoothstep(0.8 - edge, 0.8, radius)));
+        return;
+      }
       if (v_kind >= 3.5) {
         float d = length(v_local);
         if (d > 1.0) discard;
@@ -717,10 +724,46 @@
       n.z = nz * ct - ny * st;
     }
 
-    void applyWalkPoseIso(inout vec3 pIso, inout vec3 nIso, float rawPart, vec2 walk, float r, float h, out float matPart) {
+    void applyWalkPoseIso(inout vec3 pIso, inout vec3 nIso, float rawPart, vec2 walk, float r, float h, float mode, out float matPart) {
       float limbId = floor((rawPart + 0.5) / 10.0);
       matPart = rawPart - limbId * 10.0;
       float amp = walk.y;
+      // Both the main and shadow passes use the same post-fight pose.
+      if (abs(mode) > 3.0) {
+        float t = 4.0 - abs(mode);
+        float weight = smoothstep(0.0, 0.17, t) * (1.0 - smoothstep(0.73, 1.0, t));
+        bool won = mode > 0.0;
+        bool arm = limbId > 2.5 && limbId < 4.5;
+        float pump = 0.5 + 0.5*cos(15.708*(t-0.22));
+        if (arm) {
+          float elbow = 1.0 - smoothstep(0.47*h, 0.52*h, pIso.y);
+          float bend = won ? 1.35-1.22*pump : 2.05;
+          float lift = won ? 1.42+1.52*pump : 0.14;
+          float shoulderX = pIso.x;
+          rotYZ(pIso,nIso,0.495*h,0.0,bend*elbow*weight);
+          rotYZ(pIso,nIso,0.625*h,0.0,lift*weight);
+          if (won) {
+            // Spread both raised arms into a V about their shoulders.
+            float angle = -sign(shoulderX)*0.64*weight*pump;
+            mat2 spread = mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
+            vec2 pivot = vec2(sign(shoulderX)*0.46*r,0.625*h);
+            pIso.xy = pivot + spread*(pIso.xy-pivot);
+            nIso.xy = spread*nIso.xy;
+          }
+          amp *= 1.0-weight;
+        }
+        if (arm || limbId < 0.5) {
+          float upper = arm ? 1.0 : smoothstep(0.40*h,0.56*h,pIso.y);
+          float lean = won ? 0.24*pump : -0.89-0.18*sin(15.0*t-1.6);
+          rotYZ(pIso,nIso,0.42*h,0.0,lean*weight*upper);
+        }
+        if (won) {
+          // Two short ballistic hops timed to the arm extensions.
+          float hop = clamp((t-0.10)/0.24,0.0,1.0);
+          float encore = clamp((t-0.52)/0.20,0.0,1.0);
+          pIso.y += h*(0.84*hop*(1.0-hop)+0.56*encore*(1.0-encore));
+        }
+      }
       if (amp < -0.001) {
         float fAmp = clamp(-amp, 0.0, 1.0);
         float fPhase = walk.x;
@@ -915,7 +958,7 @@
     }
 
     void applyIdleSocialPose(inout vec3 pIso, inout vec3 nIso, float rawPart, float r, float h, vec2 walk, vec4 look, vec4 pose, float time) {
-      if (look.w < 0.5 || walk.y < -0.001) return;
+      if (look.w < 0.5 || walk.y < -0.001 || abs(pose.z) > 3.0) return;
       float limbId = floor((rawPart + 0.5) / 10.0);
       float seed = look.x;
       float phase = seed * 37.0;
@@ -1095,7 +1138,7 @@
       vec3 nIso = normalize(vec3(a_nrm.x / max(1.0, r), a_nrm.y / max(1.0, h), a_nrm.z / max(1.0, r)));
       float matPart = a_part;
       bool bareLeg = applyOutfit(pIso, a_pos, a_part, a_iLook, r, h);
-      applyWalkPoseIso(pIso, nIso, a_part, a_iWalk, r, h, matPart);
+      applyWalkPoseIso(pIso, nIso, a_part, a_iWalk, r, h, a_iPose.z, matPart);
       // Negative attention encodes injury during movement.
       if (a_iPose.w < 0.0 && a_iWalk.y > 0.0) {
         float limp = -a_iPose.w * max(0.0, sin(a_iWalk.x)) * min(1.0, a_iWalk.y);
@@ -1105,8 +1148,14 @@
       applyIdleSocialPose(pIso, nIso, a_part, r, h, a_iWalk, a_iLook, a_iPose, u_time);
       applyBodyLook(pIso, a_part, r, h, a_iLook, a_pos);
 
-      // Rotate around vertical Y axis by citizen walking direction
+      // Coins tumble about a horizontal axle. Instance phase advances in simulation time.
       float ang = a_iMeta.z;
+      if (a_iMeta.y > 4.5) {
+        float flip=a_iWalk.x;
+        mat2 turn=mat2(cos(flip),sin(flip),-sin(flip),cos(flip));
+        pIso.yz=turn*pIso.yz;
+        nIso.yz=turn*nIso.yz;
+      }
       float ca = cos(ang);
       float sa = sin(ang);
       vec3 rotPos = vec3(
@@ -1216,6 +1265,33 @@
       vec3 N = normalize(v_nrm);
       vec3 V = normalize(u_camPos - v_worldPos);
 
+      if (v_sel > 4.5) {
+        vec2 face=v_local.xz;
+        float radius=length(face);
+        float aa=max(0.012,fwidth(radius));
+        float rim=smoothstep(0.83-aa,0.89+aa,radius);
+        float groove=1.0-smoothstep(0.018,0.018+aa,abs(radius-0.78));
+        // Minted numeral with a serif and a shaded bevel.
+        vec2 p=face;
+        p.y*=-sign(v_local.y);
+        float stem=max(abs(p.x-0.04)-0.095,abs(p.y)-0.48);
+        float base=max(abs(p.x-0.025)-0.29,abs(p.y+0.43)-0.075);
+        vec2 d=p-vec2(-0.22,0.25);
+        vec2 serif=vec2(0.26,0.16);
+        float tip=length(d-serif*clamp(dot(d,serif)/dot(serif,serif),0.,1.))-0.077;
+        float dist=min(stem,min(base,tip));
+        float stamp=1.-smoothstep(-aa,aa,dist);
+        float bevel=1.-smoothstep(0.,0.04+aa,abs(dist));
+        float light=dot(N,normalize(vec3(-0.48,0.82,0.31)));
+        float glint=pow(max(0.0,dot(reflect(-V,N),normalize(vec3(0.3,0.8,-0.4)))),12.0);
+        vec3 gold=mix(vec3(0.96,0.76,0.16),vec3(1.,0.96,0.65),max(stamp,rim));
+        gold*=0.96+0.16*light-0.36*groove-0.32*bevel+0.12*sin(5.0*(face.x+face.y)+light*4.0);
+        if(radius>0.98 && abs(v_local.y)<0.067) {
+          gold=vec3(0.76,0.56,0.09)*(1.0+0.16*cos(32.0*atan(face.y,face.x)));
+        }
+        fragColor=vec4(gold+vec3(1.,0.93,0.59)*glint*0.7,1.);
+        return;
+      }
       vec3 baseCol = v_color;
       float matSkin = 0.0;
       float matHair = 0.0;
@@ -1343,6 +1419,7 @@
     layout(location = 5) in vec4 a_iMeta;
     layout(location = 6) in vec2 a_iWalk;
     layout(location = 7) in vec4 a_iLook;
+    layout(location = 8) in vec4 a_iPose;
 
     uniform mat4 u_vp;
     ${TERRAIN_SAMPLE_GLSL}
@@ -1359,7 +1436,7 @@
       vec3 dummyNrm = vec3(0.0, 1.0, 0.0);
       float dummyMat = 0.0;
       applyOutfit(pIso, a_pos, a_part, a_iLook, r, h);
-      applyWalkPoseIso(pIso, dummyNrm, a_part, a_iWalk, r, h, dummyMat);
+      applyWalkPoseIso(pIso, dummyNrm, a_part, a_iWalk, r, h, a_iPose.z, dummyMat);
       applyBodyLook(pIso, a_part, r, h, a_iLook, a_pos);
 
       float ang = a_iMeta.z;
@@ -3121,17 +3198,13 @@
     return finalizeMesh(mb);
   }
 
-  function buildTributeOrbGeometry() {
-    const mb = createMeshBuilder();
-    const seg = 8;
-    const rings = [
-      [0.0, 0.0, 0.0],
-      [0.24, 0.42, 0.42],
-      [0.52, 0.62, 0.62],
-      [0.78, 0.44, 0.44],
-      [1.0, 0.0, 0.0]
-    ];
-    addLathe(mb, rings, seg, 0, 0, 0.0);
+  function buildTributeCoinGeometry() {
+    const mb=createMeshBuilder();
+    // Recessed faces and raised, bevelled rims around a thin milled edge.
+    const profile=[[0,0.082],[0.83,0.082],[0.89,0.12],[0.94,0.12],[1,0.065]];
+    const rings=profile.map(([radius,y])=>[-y,radius,radius]);
+    for(const [radius,y] of profile.reverse()) rings.push([y,radius,radius]);
+    addLathe(mb,rings,32,0,0,0);
     return finalizeMesh(mb);
   }
 
@@ -3565,8 +3638,10 @@
     return data;
   }
 
-  class SocietyRenderer {
+  const Overlay=typeof module!=="undefined"?require("./balloons"):globalScope.ConversationOverlay;
+  class SocietyRenderer extends Overlay {
     constructor(canvas, sim) {
+      super();
       this.canvas = canvas;
       this.labelCanvas = document.getElementById("label-canvas");
       this.labelCtx = this.labelCanvas ? this.labelCanvas.getContext("2d") : null;
@@ -3632,1136 +3707,10 @@
     }
 
     resetChatStats() {
-      this._ambientChats = [];
-      this._ambientChatNextSec = 0;
       this.visibleChatBalloons = [];
       this.speakingChatKey = null;
       this._recentAmbByCat = Object.create(null);
       this._recentlyShownTexts = [];
-      this.ambientChatCounts = {
-        couple: 0,
-        toddler: 0,
-        youth: 0,
-        courting: 0,
-        debate: 0,
-        coalition: 0,
-        interfaith: 0,
-        elder: 0,
-        struggle: 0,
-        affluent: 0,
-        civic: 0,
-        moral_dilemma: 0,
-        shock_boom: 0,
-        shock_famine: 0,
-        shock_plague: 0,
-        drama_gilded: 0,
-        drama_revival: 0,
-        drama_culture: 0,
-        drama_riot: 0,
-        drama_war: 0,
-        drama_crusade: 0,
-        drama_revolution: 0,
-        drama_martial: 0,
-        drama_democracy: 0,
-        drama_monarchy: 0,
-        drama_theocracy: 0,
-        drama_oligarchy: 0,
-        drama_dictatorship: 0,
-        drama_colonization: 0,
-        drama_ai: 0,
-        drama_capitalism: 0,
-        drama_socialism: 0,
-        drama_communism: 0,
-        drama_altruism: 0,
-        drama_secularism: 0,
-        drama_techno: 0,
-        drama_madmax: 0,
-        drama_chaos: 0
-      };
-      this.ambientChatTotal = 0;
-    }
-
-    getAmbientChatStats() {
-      return {
-        counts: this.ambientChatCounts ? { ...this.ambientChatCounts } : {},
-        total: this.ambientChatTotal || 0
-      };
-    }
-
-    _pickFreshAmbient(pool, cat = "general") {
-      if (!pool || !pool.length) return "";
-      const byCat = this._recentAmbByCat || (this._recentAmbByCat = Object.create(null));
-      const recent = byCat[cat] || (byCat[cat] = []);
-      const fresh = pool.filter((s) => !recent.includes(s));
-      const src = fresh.length ? fresh : pool;
-      const chosen = src[Math.floor(Math.random() * src.length)];
-      const maxKeep = Math.min(Math.max(1, pool.length - 1), 11);
-      recent.push(chosen);
-      while (recent.length > maxKeep) recent.shift();
-      return chosen;
-    }
-
-    _pickFreshPair(pairs, cat = "general") {
-      if (!pairs || !pairs.length) return { text: "", reply: "" };
-      const byCat = this._recentAmbByCat || (this._recentAmbByCat = Object.create(null));
-      const recent = byCat[cat] || (byCat[cat] = []);
-      const fresh = pairs.filter((pair) => !recent.includes(pair[0]));
-      const src = fresh.length ? fresh : pairs;
-      const chosen = src[Math.floor(Math.random() * src.length)];
-      const maxKeep = Math.min(Math.max(1, pairs.length - 1), 9);
-      recent.push(chosen[0]);
-      while (recent.length > maxKeep) recent.shift();
-      return { text: chosen[0], reply: chosen[1] };
-    }
-
-    _nearestCityName(p, sim) {
-      const spots = sim && sim.hotspots;
-      if (!spots || !spots.length) return "the basin";
-      let best = spots[0];
-      let bestD2 = Infinity;
-      for (let i = 0; i < spots.length; i++) {
-        const s = spots[i];
-        const dx = p.x - s.x;
-        const dz = p.z - s.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          best = s;
-        }
-      }
-      return best && best.name ? best.name : "the square";
-    }
-
-    _buildAmbientLine(p, other, relation, sim) {
-      const pol = sim.coalitions[p.politics];
-      const rel = sim.religions[p.religion];
-      const otherFirst = other && other.name ? other.name.split(" ")[0] : "";
-      const city = this._nearestCityName(p, sim);
-      const shockType = (sim.shock && sim.shock.remaining > 0) ? sim.shock.type : null;
-
-      if (shockType && Math.random() < 0.45) {
-        if (shockType === "boom") {
-          const picked = this._pickFreshPair([
-            [`Man, business in ${city} is flying right now!`, "Right? Every shop on the street is packed."],
-            ["Have you seen the docks today? Crazy busy.", "Oh yeah, boats have been unloading since dawn."],
-            ["My orders literally doubled overnight.", "Same here—can barely keep up with it all."],
-            ["Feels like everybody's hiring this year.", "Even the corner bakery took on two extra hands."],
-            ["Best paychecks we've seen in years, honestly.", "Makes the walk home feel a whole lot lighter."],
-            [`${city} has such a buzz to it tonight.`, "Whole square feels alive right now."],
-            ["Even the little stalls are doing great.", "About time hard work paid off around here."],
-            ["What a season we're having across the valley.", "Hope it keeps rolling straight through autumn."]
-          ], "shock_boom");
-          return { category: "shock_boom", text: picked.text, reply: picked.reply, accent: "#4ade80", icon: "✦" };
-        }
-        if (shockType === "famine") {
-          const picked = this._pickFreshPair([
-            ["Grain supplies are getting pretty tight.", "Yeah, we've been stretching every loaf all week."],
-            ["Did the supply wagons arrive half-empty again?", "Half-empty, yep. Whole street's rationing now."],
-            [`Tough winter we're having out near ${city}.`, "We'll make it if we look out for each other."],
-            ["Really hoping the harvest turns around soon.", "Same—everyone's still saving seeds for spring."],
-            ["Shelves look pretty bare down at the market.", "Even the bigger houses are cutting portions."],
-            ["Got enough in the pot for supper tonight?", "Barely, though let's pool whatever we've got."],
-            [`That cold wind through ${city} isn't helping.`, "No kidding. Let's go check on the older folks."],
-            ["Strange rationing every crust like this.", "At least the neighbors are pulling together."]
-          ], "shock_famine");
-          return { category: "shock_famine", text: picked.text, reply: picked.reply, accent: "#fb923c", icon: "•" };
-        }
-        if (shockType === "plague") {
-          const picked = this._pickFreshPair([
-            ["Be careful—people are still catching that fever.", "Got it, I've been steering clear of packed lanes."],
-            [`Heard the healers in ${city} are totally swamped.`, "Let's drop fresh herbs on their doorstep later."],
-            ["Just checking how everyone's holding up over here.", "Half our block's staying inside tonight."],
-            [`The streets near ${city} feel so empty tonight.`, "Better safe indoors till this whole thing blows over."],
-            ["Clinic's running out of clean cloth again.", "I've got spare linen—I'll bring a bundle over."],
-            ["Staying out of the big crowds, I hope?", "Definitely. Just stepped out for fresh water."],
-            ["How are the folks down your road doing?", "Tired mostly, though nobody's taking silly risks."],
-            ["Left a warm lantern out for sick neighbors.", "Small things help a ton on nights like this."]
-          ], "shock_plague");
-          return { category: "shock_plague", text: picked.text, reply: picked.reply, accent: "#f87171", icon: "✚" };
-        }
-      }
-
-      const dramaThemes = sim.getActiveDramaChatThemes ? sim.getActiveDramaChatThemes() : [];
-      if (dramaThemes.length > 0 && Math.random() < 0.82) {
-        const theme = (other && other.moral !== p.moral && Math.random() < 0.15)
-          ? "moral_dilemma"
-          : dramaThemes[(Math.random() * dramaThemes.length) | 0];
-        if (theme === "drama_gilded") {
-          const pairs = p.wealth >= 75
-            ? [
-                ["Honestly, the hilltop lanes ought to stay private.", "Right? Keep the noise down in the lower valleys."],
-                ["Rents doubled again—best return we've seen in years.", "And the finest estates stay in proper hands."],
-                ["Only investors belong on this ridge, don't you think?", "Agreed. Too many cramped stalls crowding the view."],
-                [`Notice how clean ${city}'s upper terrace is lately?`, "Worth every coin to keep it exclusive."],
-                ["Lower-lane wages are none of my ledger's concern.", "Exactly—everyone earns what their station demands."],
-                ["Let's keep our trade deals inside our own circle.", "Good call. Trust stays much stronger up here."]
-              ]
-            : [
-                ["Half this town's coin sits locked up on that ridge!", "While the rest of us pull double shifts for scraps."],
-                ["Did they really hike stall rents again this morning?", "Yeah—rules only squeeze folks working down here."],
-                ["Up on the hill they're feasting while bread jumps twice.", "Wait till the lower quarters finally push back."],
-                ["Tired of getting pushed out of every decent plaza!", "Funny how our pockets shrink while theirs grow fatter."],
-                [`Walked past the velvet halls near ${city}—must be nice.`, "Feels like two completely different worlds now."],
-                ["Tax breaks for the rich and higher fees for us?", "Nobody down here forgets who wrote these terms."]
-              ];
-          const picked = this._pickFreshPair(pairs, "drama_gilded");
-          return { category: "drama_gilded", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "◈" };
-        }
-        if (theme === "drama_revival") {
-          const rName = rel ? rel.name : "Solari";
-          const pairs = p.religion !== 4
-            ? [
-                [`The ${rName} bells are ringing across every single hill!`, `About time the whole valley remembered its faith.`],
-                [`More folks joined our ${rName} vigil tonight!`, `You can feel a real awakening sweeping through ${city}.`],
-                ["Secular pride has blinded half the square for years.", `Keep speaking out—every quarter needs the truth!`],
-                [`Don't compromise with folks who reject ${rName}!`, "Not a step back! Our halls are packed to the doors."],
-                ["Walk with faithful neighbors, not skeptics.", "Right—our devotion is turning this whole city around."],
-                [`Even outsiders are asking about ${rName} now.`, "The revival's only getting stronger every sunset!"]
-              ]
-            : [
-                ["They're preaching on every single corner lately!", "Seriously—can't even cross the square without a sermon."],
-                [`Feels like ${city} council meetings turned into revival halls.`, "I just want civic peace without constant pressure."],
-                ["Tried telling them I don't want to convert.", "And they followed you all the way down the lane?"],
-                ["Miss when all five quarters respected private conscience.", "Now everything feels like an argument over belief."],
-                ["Half the banners got swapped out overnight!", "Keep your head down—it's tense by the fountain."],
-                ["Can't even grab bread without getting lectured!", "Wish folks would just leave neighbors alone."]
-              ];
-          const picked = this._pickFreshPair(pairs, "drama_revival");
-          return { category: "drama_revival", text: picked.text, reply: picked.reply, accent: "#c084fc", icon: "✧" };
-        }
-        if (theme === "drama_culture") {
-          const pName = pol ? pol.name : "our side";
-          const picked = this._pickFreshPair([
-            ["Did you see that heated march outside the hall?", "Yeah, nobody even talks across the aisle anymore."],
-            ["Half the block boycotted rival stalls this week.", "Wait till the next cycle—it's only getting louder."],
-            [`You're either backing ${pName} or standing in our way!`, "Whoa, calm down—that's why neighbors stopped speaking!"],
-            ["Even old friends are splitting over politics now.", "I know—mixed couples on our lane argue nonstop."],
-            [`Keep ${pName} strong and push the rivals out!`, "Everyone's picking corners across the whole basin."],
-            [`${city} won't hold together if this feud keeps climbing.`, "Tell that to the crowds shouting by the gate!"],
-            ["Honestly, I avoid crossing through their quarter now.", "Same here—feels like one spark starts a shouting match."],
-            ["Never seen the town this sharply divided.", "Flags, banners, arguments—every single street feels wired."]
-          ], "drama_culture");
-          return { category: "drama_culture", text: picked.text, reply: picked.reply, accent: "#fb7185", icon: "⚡" };
-        }
-        if (theme === "drama_riot") {
-          const picked = this._pickFreshPair([
-            ["Bread prices just doubled again—marching uphill now!", "Count me in! Nobody starves while the ridge feasts."],
-            ["Everyone grab your banners near the lower square!", "Straight up to the richest hall—no more squeezing us!"],
-            ["They're boarding up the upper terraces right now!", "Won't stop the crowd pouring up the slope."],
-            [`Lower quarters at ${city} are boiling over tonight!`, "About time those velvet halls heard our boots!"]
-          ], "drama_riot");
-          return { category: "drama_riot", text: picked.text, reply: picked.reply, accent: "#f97316", icon: "🔥" };
-        }
-        if (theme === "drama_war") {
-          const picked = this._pickFreshPair([
-            ["Rival banners spotted crossing the central basin!", "Sound the bells—form up in front of the hall!"],
-            [`Our scouts say ${city}'s hill column is already marching!`, "Meet them on the ridge before they reach the plaza!"],
-            ["Get the children and elders clear of the lower valley!", "Hurry—two warbands are closing in right down there!"],
-            ["Hold the terrace! If our hall falls, the whole hill flips!", "Not giving up a single stone—stay beside me!"]
-          ], "drama_war");
-          return { category: "drama_war", text: picked.text, reply: picked.reply, accent: "#38bdf8", icon: "⚔" };
-        }
-        if (theme === "drama_crusade") {
-          const picked = this._pickFreshPair([
-            ["Our sacred banners are marching on the rival hill!", "No compromise—the valley will kneel to true faith!"],
-            ["Look at the hillside—two rival crusades are colliding!", "Stay together, they're converting anyone stranded outside!"],
-            [`Protect the ${city} sanctuary before they breach the gates!`, "Lock arms along the steps—stand fast!"],
-            ["Even neighbors of decades are glaring across the plaza.", "Belief turned to steel overnight across every hill."]
-          ], "drama_crusade");
-          return { category: "drama_crusade", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "✦" };
-        }
-        if (theme === "drama_revolution") {
-          const picked = this._pickFreshPair([
-            ["Every square is rising tonight—bring down the old order!", "To the upper halls! Time to turn the whole city upside down!"],
-            ["Half the guard just threw off their coats and joined us!", "Keep pushing! The plaza belongs to the crowd now!"],
-            [`They're storming ${city} City Hall as we speak!`, "Won't be long till every banner switches sides!"],
-            ["Loyalists are rallying up on the wealthier ridges!", "Then we march right up there and meet them head-on!"]
-          ], "drama_revolution");
-          return { category: "drama_revolution", text: picked.text, reply: picked.reply, accent: "#f43f5e", icon: "⚑" };
-        }
-        if (theme === "drama_martial") {
-          const picked = this._pickFreshPair([
-            ["Keep moving—patrols are clearing minorities off the square!", "Duck toward the side lanes till they pass!"],
-            ["Curfew orders just posted outside the City Hall doors.", "Heard resistance cells are planning an ambush down south."],
-            [`${city} feels like a fortress under lockdown tonight.`, "One wrong word and a squad shuts the whole block down."],
-            ["Meet after dusk near the lower ridge—stay off the main terrace.", "Copy that. Nobody wants to cross a state patrol alone."]
-          ], "drama_martial");
-          return { category: "drama_martial", text: picked.text, reply: picked.reply, accent: "#a855f7", icon: "🛡" };
-        }
-        if (theme === "drama_democracy") {
-          const picked = this._pickFreshPair([
-            ["Did you cast your ballot at the hall already?", "Yes! Every coalition's making a huge push this cycle."],
-            ["Wonder which bloc wins the plaza by sundown?", "Feels wide open—two coalitions are basically neck-and-neck."],
-            ["Love how power shifts smoothly when votes are tallied.", "Makes every single debate on this terrace matter."],
-            [`Turnout at ${city} looks stronger than last election!`, "Folks actually feel heard when the hall flips peacefully."]
-          ], "drama_democracy");
-          return { category: "drama_democracy", text: picked.text, reply: picked.reply, accent: "#38bdf8", icon: "✓" };
-        }
-        if (theme === "drama_oligarchy") {
-          const picked = this._pickFreshPair([
-            ["Another rent hike passed by the hilltop board!", "Only the top estates ever get a vote in that chamber."],
-            [`Notice the inner circle at ${city} dining behind velvet gates?`, "While lower-lane stalls carry half the district tax."],
-            ["Wealth buys longevity, health, and the council keys here.", "Keep working—maybe one day someone breaks their lock."],
-            ["Three richest families run every basin permit now.", "That's why folks are muttering down by the docks."]
-          ], "drama_oligarchy");
-          return { category: "drama_oligarchy", text: picked.text, reply: picked.reply, accent: "#eab308", icon: "♛" };
-        }
-        if (theme === "drama_dictatorship") {
-          const picked = this._pickFreshPair([
-            ["Lower your voice—the Supreme Capital expects obedience.", "Head down and keep moving; patrols are watching the steps."],
-            [`All tribute carts from ${city} rolled toward Aurelia tonight.`, "Every hill feeds the capital while our benches sit silent."],
-            ["Did they replace the third banner on the plaza already?", "Yes—only one party symbol flies over all six hills now."],
-            ["Saw two dissenters scattered near the fountain.", "Nobody dares gather without regime clearance anymore."]
-          ], "drama_dictatorship");
-          return { category: "drama_dictatorship", text: picked.text, reply: picked.reply, accent: "#a855f7", icon: "★" };
-        }
-        if (theme === "drama_colonization") {
-          const picked = this._pickFreshPair([
-            ["Imperial ships and caravans are heading straight up our ridge!", "They're taxing the outer hills to build gold on the metropole."],
-            [`Look at the new governor's banners going up over ${city}.`, "Next they'll try forcing everyone to drop local customs."],
-            ["Metropole coffers swell every single sunset!", "Frontier folks are organizing a pushback along the slope."],
-            ["Every shipment of grain leaves the valley for the high city.", "Won't stay quiet under imperial tariffs forever."]
-          ], "drama_colonization");
-          return { category: "drama_colonization", text: picked.text, reply: picked.reply, accent: "#eab308", icon: "⚑" };
-        }
-        if (theme === "drama_ai") {
-          const picked = this._pickFreshPair([
-            ["Did you get your AI route and health directive this morning?", "Yes! It cleared three fever pockets overnight—uncanny accuracy."],
-            [`Every council seat at ${city} runs on algorithmic arbitration now.`, "Zero gridlock, clean air, and no street brawls since launch."],
-            ["My Universal Compute Dividend landed right on schedule.", "Still feels wild letting a neutral core steer six whole cities."],
-            ["Are we citizens anymore, or optimized variables in peace?", "Honestly? Best night's sleep our block's had all decade."]
-          ], "drama_ai");
-          return { category: "drama_ai", text: picked.text, reply: picked.reply, accent: "#22d3ee", icon: "◈" };
-        }
-        if (theme === "drama_capitalism") {
-          const picked = this._pickFreshPair([
-            ["Every corner stall in town is booming with fresh credit!", "Work hard, reinvest fast, and climb right up that hill!"],
-            [`Did you see ${city}'s markets double trade volume this week?`, "Booming for founders—though rents up top aren't cheap."],
-            ["No caps, free trade, pure hustle from dawn till dusk.", "Survival of the sharpest ledger—let the market run!"],
-            ["Saved enough to back a caravan across the basin!", "That's the spirit—make your coin work while you sleep."]
-          ], "drama_capitalism");
-          return { category: "drama_capitalism", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "$" };
-        }
-        if (theme === "drama_socialism") {
-          const picked = this._pickFreshPair([
-            ["The new progressive clinic program opened on every hill!", "Already noticed even lower-lane elders looking healthier."],
-            ["Top bracket taxes funded the whole grain guarantee today.", "Quiet peace of mind knowing nobody drops through the floor."],
-            [`How's ${city} looking since the social safety dividend passed?`, "Wealth spread tightened fast and clinics aren't swamped anymore."],
-            ["Some merchants grumble at the top tax bracket.", "Fair tradeoff when the whole valley actually thrives together."]
-          ], "drama_socialism");
-          return { category: "drama_socialism", text: picked.text, reply: picked.reply, accent: "#fb7185", icon: "✚" };
-        }
-        if (theme === "drama_communism") {
-          const picked = this._pickFreshPair([
-            ["Every household holds the exact same ration share now.", "No mansions on the ridge—all surpluses pooled into the commons."],
-            ["Only one collective banner rises across all six plazas.", "Commissars are auditing anyone hoarding private coin."],
-            [`Notice how flat the wealth ledger looks in ${city}?`, "Uniform, orderly—though anyone whispering dissent stays quiet."],
-            ["From each lane to the collective pot!", "And steady rationing back to every block."]
-          ], "drama_communism");
-          return { category: "drama_communism", text: picked.text, reply: picked.reply, accent: "#ef4444", icon: "★" };
-        }
-        if (theme === "drama_altruism") {
-          const picked = this._pickFreshPair([
-            ["Left half my harvest credits with the folks down by the square.", "Saw them healing travelers near the fountain too—pure kindness."],
-            ["Nobody asks for repayment around here anymore!", "Funny how sharing freely lifts the entire city twice as fast."],
-            [`Everyone in ${city} feels like one big extended family tonight.`, "Look after the sick, gift what you can spare—simple."],
-            ["Need an extra hand or warm supper for the kids?", "You're too generous—our whole lane looks out for yours too."]
-          ], "drama_altruism");
-          return { category: "drama_altruism", text: picked.text, reply: picked.reply, accent: "#34d399", icon: "♥" };
-        }
-        if (theme === "drama_techno") {
-          const picked = this._pickFreshPair([
-            ["The Tech Barons automated every workshop and locked the ridge!", "And raised platform tolls on everyone working the valley below."],
-            ["Cyan cyber-sec patrols just swept past our market stalls.", "They own the network, the wealth, and every sensor on the hill."],
-            [`Rumor says gig workers down in ${city} are disconnecting tonight!`, "About time somebody disrupted the Lords on their gilded spires."],
-            ["Secular science up top, razor-thin wages down here.", "Hold fast—the uprising's gathering by the lower terrace."]
-          ], "drama_techno");
-          return { category: "drama_techno", text: picked.text, reply: picked.reply, accent: "#22d3ee", icon: "⚡" };
-        }
-        if (theme === "drama_madmax") {
-          const picked = this._pickFreshPair([
-            ["Water and grain only last inside the first oasis hill now!", "Raider warbands are tearing across the dust basins!"],
-            ["Keep running—Chrome Marauders just hit the ridge caravan!", "Loot every spare credit or starve out in the scrub!"],
-            [`The sky over ${city} looks choked in scorched amber dust.`, "Nobody steps outside without fighting for survival."],
-            ["Hold the oasis perimeter—don't let raiders breach the water!", "Every street's a battleground out beyond the terrace!"]
-          ], "drama_madmax");
-          return { category: "drama_madmax", text: picked.text, reply: picked.reply, accent: "#ea580c", icon: "☠" };
-        }
-        if (theme === "drama_chaos") {
-          const picked = this._pickFreshPair([
-            ["Every faction just declared war on every other group!", "Nobody trusts a single neighbor—total pandemonium!"],
-            ["Four mobs clashing at once across the valley!", "Grab the kids and get clear of the square right now!"],
-            [`All order in ${city} vanished in half a sunset!`, "Sparks, looting, banners tearing down—pure anarchy!"],
-            ["Wait—is there anyone NOT fighting right now?!", "Stay down! Every street's erupting at once!"]
-          ], "drama_chaos");
-          return { category: "drama_chaos", text: picked.text, reply: picked.reply, accent: "#ef4444", icon: "💥" };
-        }
-        if (theme === "drama_monarchy") {
-          const m = sim.monarchId >= 0 ? sim.getPerson(sim.monarchId) : null;
-          const mFirst = m && m.name ? m.name.split(" ")[0] : "the Sovereign";
-          const picked = this._pickFreshPair(
-            p.moral === 2
-              ? [
-                  [`Why does ${mFirst} rule just by birthright?!`, "Careful—royal guards don't enjoy crown criticism."],
-                  ["No bloodline should own a city hall forever.", "Half the hill loves stability; the other wants freedom."],
-                  [`More royal tithes heading up to ${city}?`, "Every coronation costs the frontier stalls dear."]
-                ]
-              : [
-                  [`Long live Sovereign ${mFirst} over ${city}!`, "The Crown holds all six hills in steady peace."],
-                  ["Royal banners look magnificent along the avenue!", "Loyalty to the house keeps faction strife out."],
-                  [`Did you see the royal procession pass ${city}?`, "Gives the whole valley continuity and pride."]
-                ],
-            "drama_monarchy"
-          );
-          return { category: "drama_monarchy", text: picked.text, reply: picked.reply, accent: "#f59e0b", icon: "♛" };
-        }
-        if (theme === "drama_theocracy") {
-          const picked = this._pickFreshPair(
-            p.moral === 2 || p.religion === 4
-              ? [
-                  ["Sacred law shouldn't police private conscience!", "Whisper lower—clerical wardens are watching the square."],
-                  ["Another sanctum decree closing free debates?", "Devout neighbors cheer, yet half of us feel cornered."],
-                  [`Even council stalls in ${city} bow to temple elders now.`, "Hard to breathe when orthodoxy writes every statute."]
-                ]
-              : [
-                  [`The Sacred Synod guides ${city} toward righteous order!`, "Every decree keeps the valley pure and united."],
-                  ["May Solari's covenant bless every family on the hill!", "Faith and law as one—zero drift, zero chaos."],
-                  ["Honoring the Clerics' fast brings harmony to all.", "Better moral discipline than endless street brawls."]
-                ],
-            "drama_theocracy"
-          );
-          return { category: "drama_theocracy", text: picked.text, reply: picked.reply, accent: "#c084fc", icon: "✧" };
-        }
-        if (theme === "drama_secularism") {
-          const picked = this._pickFreshPair([
-            [`Reason and civic law belong in ${city} Hall—not dogma!`, "Open inquiry lifted clinic health across the whole valley!"],
-            ["Every faith is free privately, none rules the public square.", "Notice how calm neighborhoods feel under civic science?"],
-            ["Libraries and guild workshops are packed all evening!", "When curiosity leads, folks talk instead of fighting."],
-            ["Glad schools teach ethics without forcing any creed.", "Respect for conscience keeps trust climbing every year."]
-          ], "drama_secularism");
-          return { category: "drama_secularism", text: picked.text, reply: picked.reply, accent: "#38bdf8", icon: "◎" };
-        }
-        if (theme === "moral_dilemma") {
-          const mA = sim.morals && sim.morals[p.moral] ? sim.morals[p.moral].name : "Compassion";
-          const mB = other && sim.morals && sim.morals[other.moral] ? sim.morals[other.moral].name : "Order";
-          const picked = this._pickFreshPair([
-            [`You really put ${mB} ahead of ${mA} right now?`, `Wait—without ${mB}, how does ${city} hold together?`],
-            [`Look at this town: we need more ${mA}, not slogans!`, `Honestly, both ${mA} and ${mB} matter under pressure.`],
-            [`Would you still defend ${mB} if decrees hurt neighbors?`, `Every ethic gets tested when times tighten like this.`],
-            [`I'd rather trust ${mA} than blindly follow any faction.`, "Good debate—most fights start over which value comes first."]
-          ], "moral_dilemma");
-          return { category: "moral_dilemma", text: picked.text, reply: picked.reply, accent: "#34d399", icon: "⚖" };
-        }
-      }
-
-      const options = [];
-
-      if (relation === "couple") {
-        options.push({
-          category: "couple",
-          build: () => {
-            const picked = this._pickFreshPair([
-              [otherFirst ? `${otherFirst}, what a gorgeous evening.` : "What a gorgeous evening out.", "Isn't it? Best walk we've had all week."],
-              [`Want to wander toward ${city} for a bit?`, "Sure! Let's take the upper path."],
-              [otherFirst ? `Hey ${otherFirst}, how are you holding up today?` : "How are you holding up today?", "Much better now that we're off the clock."],
-              ["Look at how warm those lanterns glow on the hill.", "Makes the whole town look golden."],
-              ["Still love just walking slow like this together.", "Yeah, I wouldn't trade these quiet miles."],
-              ["Wanna grab hot tea down by the square?", "Oh, tea sounds amazing right now."],
-              [otherFirst ? `${otherFirst}, you look pretty thoughtful today.` : "Hey, what's got you so quiet?", "Nothing bad—just enjoying the peace with you."],
-              ["Notice how nice that breeze feels tonight?", "Oh yeah, warm evening air makes everything calmer."],
-              ["Wait—should we pick up supper on the way home?", "Yes please, I'm starving after today!"]
-            ], "couple");
-            return { category: "couple", text: picked.text, reply: picked.reply, accent: "#f4b860", icon: "♥" };
-          }
-        });
-      }
-
-      if (relation === "child") {
-        const isToddler = Boolean(other && other.age < 4);
-        const childCat = isToddler ? "toddler" : "youth";
-        const pairs = isToddler
-          ? [
-              [otherFirst ? `${otherFirst}, easy steps now!` : "Easy steps on the hill!", "I'm holding right on!"],
-              [otherFirst ? `Hey ${otherFirst}, watch those stones.` : "Watch those stones right there.", "Whoa—careful! I got it!"],
-              [otherFirst ? `${otherFirst}, take my hand going up.` : "Take my hand going uphill.", "Okay! Walking super slow."],
-              ["Not too fast on the slope, okay buddy?", "Look how huge those towers are!"],
-              [otherFirst ? `${otherFirst}, see the bright flags up there?` : "Can you spot the flags up high?", "Yeah! Look at the colors!"],
-              ["Hear the town bells ringing right now?", "Ding dong, ding dong!"],
-              [otherFirst ? `${otherFirst}, stick right beside me.` : "Stick right beside me on the path.", "Right next to you!"],
-              ["Look who's walking all big today!", "Me! Watch how steady I go!"]
-            ]
-          : [
-              [otherFirst ? `Hey ${otherFirst}, stick close in the crowd.` : "Stick close through the crowd.", "Right behind you, don't worry!"],
-              ["So, how'd lessons go today?", "Pretty good! Wait till I tell you what happened."],
-              ["Careful of the folks coming down the hill.", "Got it, slowing down!"],
-              ["Remember to be polite to your elders today.", "Always am! Can we cut past the square later?"],
-              [otherFirst ? `Hey ${otherFirst}, help me with this bag?` : "Mind helping with this bag a second?", "Sure, toss it over—easy!"],
-              ["Who'd you end up walking home with at noon?", "Just friends from down by the bakery."],
-              ["We're almost home past this next ridge.", "Bet I beat you to that lantern!"],
-              ["Don't fill up before we cut warm bread tonight.", "Oh no chance—I can smell it from here!"]
-            ];
-        options.push({
-          category: childCat,
-          build: () => {
-            const picked = this._pickFreshPair(pairs, childCat);
-            return { category: childCat, text: picked.text, reply: picked.reply, accent: "#fde047", icon: "✦" };
-          }
-        });
-      }
-
-      if (relation === "courting") {
-        options.push({
-          category: "courting",
-          build: () => {
-            const picked = this._pickFreshPair([
-              [otherFirst ? `Oh hey ${otherFirst}! Good bumping into you.` : "Oh hey! Funny bumping into you here.", "Hey! Always nice running into a friendly face."],
-              ["Want to take a slow walk past the square?", "Sure, I'd love some company!"],
-              [`Did you move down from ${city} too?`, "Just got here this season—still figuring out the streets."],
-              ["What's got you out walking so late?", "Honestly just catching the evening breeze."],
-              [otherFirst ? `Hey ${otherFirst}, mind if I walk with you?` : "Mind if I tag along for a bit?", "Not at all! Evening just got a lot better."],
-              ["Wait—do I know you from up on the hill?", "Maybe! Were you at the market earlier?"],
-              ["Know any good tea places near the plaza?", "I know a tiny cozy spot right behind the fountain."],
-              ["The sunset view from this ridge is unreal.", "Let's check it out—no rush tonight."],
-              ["Don't think we've actually met yet, have we?", "I don't think so! Nice finally catching you."]
-            ], "courting");
-            return { category: "courting", text: picked.text, reply: picked.reply, accent: "#38bdf8", icon: "♥" };
-          }
-        });
-      }
-
-      if (other) {
-        const oPol = sim.coalitions[other.politics];
-        const oRel = sim.religions[other.religion];
-
-        if (other.politics !== p.politics && pol && oPol) {
-          options.push({
-            category: "debate",
-            build: () => {
-              const picked = this._pickFreshPair([
-                [`Wait, why'd you go with ${oPol.name} this time?`, `Honestly, ${oPol.name} kept things steady over here.`],
-                [`${pol.name} vs ${oPol.name}—we really need to debate this.`, "Alright, let's compare actual results, not slogans."],
-                [`I still think ${pol.name} makes way more sense.`, `I get your side, though ${oPol.name} is right on taxes.`],
-                [`Show me where ${oPol.name} actually delivered.`, "Check the trade lanes on the hill—doing pretty well."],
-                [`Town's healthier with both ${pol.name} and ${oPol.name} talking.`, "Agreed. Better when everyone speaks up."],
-                [`Honestly, ${city} runs smoother under ${pol.name}.`, "Let's see how people vote next cycle!"],
-                ["Alright, that's a surprisingly fair point.", "Haha, maybe I'll change your mind before dark."],
-                ["Looks like we're agreeing to disagree tonight.", "Fair enough! Always fun sparring with you."]
-              ], "debate");
-              return { category: "debate", text: picked.text, reply: picked.reply, accent: pol.color, icon: "▲" };
-            }
-          });
-        } else if (other.politics === p.politics && pol) {
-          options.push({
-            category: "coalition",
-            build: () => {
-              const picked = this._pickFreshPair([
-                [`${pol.name} has serious momentum right now, huh?`, "Totally—pretty much my whole street is on board."],
-                [`Did you see how packed ${pol.name} hall was?`, "Huge crowd compared to last year."],
-                [`Zero doubt I'm voting ${pol.name} again.`, "Same here—earned my vote completely."],
-                [`${pol.name} really gets what ${city} needs.`, "That's what I've been saying all week."],
-                [`Catch that ${pol.name} speech earlier today?`, "Yeah! Solid plan, zero fluff."],
-                ["Awesome seeing more neighbors backing us.", "About time people tuned in!"],
-                [`Think ${pol.name} actually wins this cycle?`, "Feels like it, as long as everyone shows up."],
-                [`Sign the ${pol.name} sheet over in the square yet?`, "Did on my way up!"]
-              ], "coalition");
-              return { category: "coalition", text: picked.text, reply: picked.reply, accent: pol.color, icon: "▲" };
-            }
-          });
-        }
-
-        if (other.religion !== p.religion && rel && oRel) {
-          options.push({
-            category: "interfaith",
-            build: () => {
-              const picked = this._pickFreshPair([
-                [`Glad our streets keep good peace with ${oRel.name} folks.`, `Right back at you—everyone in ${oRel.name} appreciates it.`],
-                [`How's ${oRel.name} celebrating tonight's dusk?`, "Come by our gathering sometime, you'd love it."],
-                [`Your ${oRel.name} lanterns look awesome from down here.`, `Thanks! Your ${rel.name} bells sounded really peaceful.`],
-                [`Cool how ${rel.name} and ${oRel.name} get along so well.`, "Different songs, same warmth underneath."],
-                [`${city} feels way richer with different faiths mingling.`, "Makes the whole hillside feel welcoming."],
-                ["Always feel welcome walking past your quarter.", "Same here—neighbors look out for neighbors."],
-                [`Think ${rel.name} and ${oRel.name} actually overlap a lot.`, "Way more than most people realize."],
-                [`Have a peaceful night with your ${oRel.name} family!`, "Thanks—warm evening to yours too!"]
-              ], "interfaith");
-              return { category: "interfaith", text: picked.text, reply: picked.reply, accent: rel.color, icon: "✧" };
-            }
-          });
-        }
-      }
-
-      if (p.age >= 68) {
-        options.push({
-          category: "elder",
-          build: () => {
-            const picked = this._pickFreshPair([
-              [`Man, ${city} sure has changed since I was a kid.`, "Haha, love hearing your stories about the old square."],
-              ["Watched three whole generations pass this corner.", "Crazy how fast the years stack up here."],
-              ["Back in my day, those halls were canvas tents.", "No way! Hard to even picture that now."],
-              ["No need to rush—life already flies fast enough.", "True that. Gotta enjoy an easy walk."],
-              ["I helped plant the trees along this lower ridge.", "Oh really? Thank you—we love sitting under them."],
-              ["Trust me, good boots matter a lot past seventy.", "Haha, I'm taking notes right now."],
-              ["Young folks sprint everywhere while I take my time.", "You've earned the relaxed pace!"],
-              ["Every bell chime still brings back old memories.", "Guess old places hold the best stories."]
-            ], "elder");
-            return { category: "elder", text: picked.text, reply: picked.reply, accent: "#cbd5e1", icon: "•" };
-          }
-        });
-      }
-
-      if (p.wealth < 15) {
-        options.push({
-          category: "struggle",
-          build: () => {
-            const picked = this._pickFreshPair([
-              [`Still hunting for steady shifts in ${city}.`, "Hang in there—I saw openings down by the harbor!"],
-              ["Rent near the plaza just keeps creeping up.", "Tell me about it. Same headache on our block."],
-              ["Flour went up again this week, seriously?", "Hit the baker at dawn—sometimes they discount loaves."],
-              ["Grabbing evening shifts wherever I can find them.", "Tomorrow's caravan usually needs extra hands."],
-              ["Really wish the guild would hire more helpers.", "I'll keep my ears open and tell you first."],
-              ["Need new boots soon—these are paper thin.", "Rough month, yeah. We'll scrape through it."],
-              ["Stretching every single coin till payday.", "Hey, happy to split bread if you need any tonight."],
-              ["Just waiting on one lucky break, you know?", "Sending good luck your way—tide'll turn soon."]
-            ], "struggle");
-            return { category: "struggle", text: picked.text, reply: picked.reply, accent: "#fbbf24", icon: "•" };
-          }
-        });
-      }
-
-      if (p.wealth > 180) {
-        options.push({
-          category: "affluent",
-          build: () => {
-            const picked = this._pickFreshPair([
-              [`${city} trade's moving really fast this season, huh?`, "Biggest margins I've seen at the bazaar in years."],
-              ["Thinking of backing a new caravan east this month.", "Smart play—coastal demand practically doubled."],
-              ["Adding two more wagons to the morning run.", "Nice! Let me know if you need drivers."],
-              ["Quality at the craft stalls really jumped lately.", "Right? I might even sponsor the fall festival."],
-              ["Finally wrapped up the wool ledgers tonight.", "Finishing accounts before dusk is the secret!"],
-              ["Might put some money into the hillside hall.", "Folks around town would really appreciate that."],
-              [`Looks like ${city} granaries need more room soon.`, "Perfect time to invest while things boom."],
-              ["Tried that vintage up on the upper terrace yet?", "Yes! Worth every single coin."]
-            ], "affluent");
-            return { category: "affluent", text: picked.text, reply: picked.reply, accent: "#34d399", icon: "✦" };
-          }
-        });
-      }
-
-      if ((relation === "neighbor" && dramaThemes.length === 0) || options.length === 0) {
-        options.push({
-          category: "civic",
-          build: () => {
-            const picked = this._pickFreshPair([
-              [`Such a calm evening over ${city}, isn't it?`, "Feels super peaceful. Everybody's out walking."],
-              [`Want to meet down at ${city} plaza later?`, "Sure! Give me an hour and I'll head over."],
-              ["Hey, did you hear the council bells earlier?", "I did—wonder what they're voting on tomorrow."],
-              ["How's your place holding up this week?", "Doing pretty good! Busy mornings, chill nights."],
-              ["Headed uphill or walking down toward the stalls?", "Just looping the square before calling it a night."],
-              [`Smells like fresh baked bread near ${city}!`, "Oh, that's the stone oven by the north gate."],
-              ["That breeze off the ridge feels amazing.", "Wait till you see the new lanterns lit up there."],
-              [pol ? `Anything new going on with ${pol.name}?` : "Couldn't ask for nicer walking weather.", "Pretty quiet—mostly just catching up with folks."],
-              ["See you at tomorrow's market gathering!", "For sure! Have a great night!"]
-            ], "civic");
-            return {
-              category: "civic",
-              text: picked.text,
-              reply: picked.reply,
-              accent: rel ? rel.color : (pol ? pol.color : "#93c5d8"),
-              icon: rel ? "✧" : "•"
-            };
-          }
-        });
-      }
-
-      const activeCats = new Set((this._ambientChats || []).map((a) => a.category));
-      const freshOpts = options.filter((o) => !activeCats.has(o.category));
-      const pool = freshOpts.length ? freshOpts : options;
-      return pool[Math.floor(Math.random() * pool.length)].build();
-    }
-
-    _buildAmbientReply(category, speaker, listener, sim) {
-      const spFirst = speaker && speaker.name ? speaker.name.split(" ")[0] : "";
-      const pol = sim.coalitions[listener ? listener.politics : 2];
-      const rel = sim.religions[listener ? listener.religion : 4];
-      switch (category) {
-        case "couple":
-          return {
-            text: this._pickFreshAmbient([
-              spFirst ? `${spFirst}, I'm right beside you.` : "Right beside you!",
-              "Wouldn't miss this walk for anything.",
-              "Look at the lantern glow tonight!",
-              "Same here, completely.",
-              "Let's take the scenic path home.",
-              "Everything feels easier with you around.",
-              "Best hour of my week, honestly.",
-              spFirst ? `${spFirst}, you lead the way.` : "You lead the way!",
-              "Warm air tonight, isn't it?",
-              "Tea sounds amazing right now."
-            ], "r_couple"),
-            accent: "#f4b860",
-            icon: "♥"
-          };
-        case "youth":
-          return {
-            text: this._pickFreshAmbient([
-              "I'm right behind you!",
-              "Okay, slowing down!",
-              "Look how tall the hall looks!",
-              "Can we walk past the square?",
-              "I'm keeping right up!",
-              "Lessons went great today!",
-              "Wait till I tell you what happened!",
-              "Race you to that lantern!"
-            ], "r_youth"),
-            accent: "#facc15",
-            icon: "✦"
-          };
-        case "courting":
-          return {
-            text: this._pickFreshAmbient([
-              spFirst ? `Hey ${spFirst}, glad I joined you!` : "So glad I joined you!",
-              "Actually, I just got to town recently.",
-              "I'd really love some company!",
-              "The hill breeze feels so nice.",
-              "Tell me more on the walk!",
-              spFirst ? `Hey ${spFirst}, really nice meeting you.` : "Really nice meeting you!",
-              "Sure, I know a quiet shortcut!",
-              "My evening just got a lot brighter."
-            ], "r_courting"),
-            accent: "#38bdf8",
-            icon: "♥"
-          };
-        case "debate":
-          return {
-            text: this._pickFreshAmbient([
-              pol ? `Hear ${pol.name} out first!` : "Hear my side out first!",
-              "Fair point, though I differ",
-              "Wait till the next vote!",
-              pol ? `${pol.name} built this district` : "Results speak louder!",
-              "Good debate, neighbor",
-              "Let's check the numbers first",
-              "That argument's got teeth",
-              "You might shift my view yet",
-              "Town needs honest disagreement",
-              "Still backing our platform!",
-              "We'll see next council session"
-            ], "r_debate"),
-            accent: pol ? pol.color : "#60a5fa",
-            icon: "▲"
-          };
-        case "coalition":
-          return {
-            text: this._pickFreshAmbient([
-              pol ? `Count me in for ${pol.name}!` : "Count me in too!",
-              "Exactly what I've been saying",
-              "Hope our turnout stays high",
-              "You nailed it, neighbor!",
-              "Whole street agrees with us",
-              `Saw ${pol ? pol.name : "our"} posters everywhere`,
-              "Steady hands keep us strong",
-              "Ready for next council vote!",
-              "Couldn't agree more tonight",
-              "Our voice is growing louder"
-            ], "r_coalition"),
-            accent: pol ? pol.color : "#818cf8",
-            icon: "▲"
-          };
-        case "interfaith":
-          return {
-            text: this._pickFreshAmbient([
-              rel ? `Warm wishes from ${rel.name}` : "Warm wishes to you",
-              "Our traditions overlap a lot",
-              "Happy to show you sometime!",
-              "Peace between neighbors first",
-              "I admired your lanterns too",
-              "Kindness speaks every tongue",
-              "Stop by our gathering sometime",
-              "Harmony makes the hill bright",
-              "Respect runs both ways here",
-              "Good hearing another tradition"
-            ], "r_interfaith"),
-            accent: rel ? rel.color : "#c084fc",
-            icon: "✧"
-          };
-        case "elder":
-          return {
-            text: this._pickFreshAmbient([
-              "How true, times fly fast",
-              "Tell me how the basin looked",
-              "Wise words to remember",
-              "Always good hearing your stories",
-              "Walk gently on these stones",
-              "You've seen so much change here",
-              "Glad you're out this evening",
-              "That bench still has your name!",
-              "Old songs still hold truth",
-              "Respect to your long years"
-            ], "r_elder"),
-            accent: "#cbd5e1",
-            icon: "•"
-          };
-        case "struggle":
-          return {
-            text: this._pickFreshAmbient([
-              "Hang in there, neighbor",
-              "Saw openings near the harbor!",
-              "Same boat this month...",
-              "Let's look out for each other",
-              "Tomorrow's caravan brings work",
-              "Happy to split what bread I have",
-              "Keep pushing, tide will turn",
-              "Try the baker's stall at dawn",
-              "Rough stretch, we'll endure",
-              "Sending good luck your way"
-            ], "r_struggle"),
-            accent: "#fbbf24",
-            icon: "•"
-          };
-        case "affluent":
-          return {
-            text: this._pickFreshAmbient([
-              "Count my guild interested",
-              "Let's review the ledger tonight",
-              "Splendid year for commerce",
-              "A wise investment indeed",
-              "Send word to my counting house",
-              "Margins on grain look solid",
-              "Harbor routes never looked better",
-              "Backing that venture sounds smart",
-              "Meet at the upper salon later",
-              "Prosperity lifts the whole quarter"
-            ], "r_affluent"),
-            accent: "#34d399",
-            icon: "✦"
-          };
-        case "shock_boom":
-          return {
-            text: this._pickFreshAmbient([
-              "Stalls are packed today!",
-              "Best harvest wages in years",
-              "Everyone's spirits are lifted!",
-              "Coins jingling down every lane!",
-              "Guild halls are hiring nonstop!",
-              "Wait till you see the bazaar!",
-              "What a time to open a shop!",
-              "Caravans rolling in all evening",
-              "Never seen the plaza livelier"
-            ], "r_boom"),
-            accent: "#4ade80",
-            icon: "✦"
-          };
-        case "shock_famine":
-          return {
-            text: this._pickFreshAmbient([
-              "We'll share our pantry too",
-              "Praying rain breaks soon...",
-              "Holding together gets us by",
-              "Every neighbor counts right now",
-              "Bringing soup over later",
-              "Hope the south wagons make it",
-              "Stretching stores till spring",
-              "Lean days, stay strong friend",
-              "Keep hope, clouds are gathering"
-            ], "r_famine"),
-            accent: "#fb923c",
-            icon: "•"
-          };
-        case "shock_plague":
-          return {
-            text: this._pickFreshAmbient([
-              "Keeping windows open for air",
-              "Left broth at their doorstep",
-              "Stay safe out there!",
-              "Check on the elders nearby",
-              "Stepping wide around crowds",
-              "Healers are doing all they can",
-              "Wash up and get plenty rest",
-              "We'll outlast this wave too",
-              "Sending herbs to your house"
-            ], "r_plague"),
-            accent: "#f87171",
-            icon: "✚"
-          };
-        case "drama_gilded":
-          return {
-            text: this._pickFreshAmbient([
-              "The gap keeps growing wider.",
-              "Lower streets are fed up!",
-              "Rents up there are sky high.",
-              "Two cities on one hillside now.",
-              "Keep the upper lanes quiet."
-            ], "r_gilded"),
-            accent: "#fbbf24",
-            icon: "◈"
-          };
-        case "drama_revival":
-          return {
-            text: this._pickFreshAmbient([
-              "Bells have rung all evening!",
-              "Every corner's debating faith!",
-              "The revival's sweeping town.",
-              "Leave private belief alone!",
-              "Halls are packed tonight."
-            ], "r_revival"),
-            accent: "#c084fc",
-            icon: "✧"
-          };
-        case "drama_culture":
-          return {
-            text: this._pickFreshAmbient([
-              "Everyone's picking sides now!",
-              "Crowds are loud near the hall!",
-              "Hard to stay neutral anymore.",
-              "Streets feel sharply split.",
-              "Hope tempers cool down soon."
-            ], "r_culture"),
-            accent: "#fb7185",
-            icon: "⚡"
-          };
-        case "drama_riot":
-          return {
-            text: this._pickFreshAmbient([
-              "Lower streets are marching!",
-              "Lock the gates on the hill!",
-              "We demand fair bread now!",
-              "Crowds are surging uphill!"
-            ], "r_riot"),
-            accent: "#f97316",
-            icon: "🔥"
-          };
-        case "drama_war":
-          return {
-            text: this._pickFreshAmbient([
-              "Warbands are on the slope!",
-              "Hold the City Hall plaza!",
-              "Move civilians out of reach!",
-              "Clashes across the valley!"
-            ], "r_war"),
-            accent: "#38bdf8",
-            icon: "⚔"
-          };
-        case "drama_crusade":
-          return {
-            text: this._pickFreshAmbient([
-              "Sacred columns are advancing!",
-              "Guard our temple hill!",
-              "Faiths clashing in the basin!",
-              "Banners rising on the ridge!"
-            ], "r_crusade"),
-            accent: "#fbbf24",
-            icon: "✦"
-          };
-        case "drama_revolution":
-          return {
-            text: this._pickFreshAmbient([
-              "Topple the old elites!",
-              "The uprising is spreading!",
-              "Every square is flipping red!",
-              "No turning back now!"
-            ], "r_revolution"),
-            accent: "#f43f5e",
-            icon: "⚑"
-          };
-        case "drama_martial":
-          return {
-            text: this._pickFreshAmbient([
-              "Stay clear of the patrols!",
-              "Curfew on the upper hill!",
-              "Watch the outer alleyways!",
-              "Quiet—they're sweeping the square!"
-            ], "r_martial"),
-            accent: "#a855f7",
-            icon: "🛡"
-          };
-        case "drama_democracy":
-          return {
-            text: this._pickFreshAmbient([
-              "Did you vote at the hall?",
-              "Close race this cycle!",
-              "Peaceful ballot count tonight.",
-              "New coalition takes the plaza!"
-            ], "r_democracy"),
-            accent: "#38bdf8",
-            icon: "✓"
-          };
-        case "drama_oligarchy":
-          return {
-            text: this._pickFreshAmbient([
-              "Upper estates hold all keys!",
-              "Rents raised on the valley again.",
-              "Three families steer everything.",
-              "Hard breaking into the inner circle."
-            ], "r_oligarchy"),
-            accent: "#eab308",
-            icon: "♛"
-          };
-        case "drama_dictatorship":
-          return {
-            text: this._pickFreshAmbient([
-              "Tribute rolls to the Capital.",
-              "Keep your voice low near patrols.",
-              "One regime banner on every hill.",
-              "No unauthorized gatherings!"
-            ], "r_dictatorship"),
-            accent: "#a855f7",
-            icon: "★"
-          };
-        case "drama_colonization":
-          return {
-            text: this._pickFreshAmbient([
-              "Imperial tribute leaves tonight.",
-              "Frontier hills pushing back!",
-              "Metropole banners on our square!",
-              "New tariffs squeezing the basin."
-            ], "r_colonization"),
-            accent: "#eab308",
-            icon: "⚑"
-          };
-        case "drama_ai":
-          return {
-            text: this._pickFreshAmbient([
-              "AI directive stabilized the plaza.",
-              "Clinics balanced automatically!",
-              "Compute dividend arrived on time.",
-              "Zero clashes under core routing."
-            ], "r_ai"),
-            accent: "#22d3ee",
-            icon: "◈"
-          };
-        case "drama_capitalism":
-          return {
-            text: this._pickFreshAmbient([
-              "Trade volume surging today!",
-              "Invest fast while margins soar!",
-              "Booming stalls across the hill!",
-              "Open markets, fierce hustle!"
-            ], "r_capitalism"),
-            accent: "#fbbf24",
-            icon: "$"
-          };
-        case "drama_socialism":
-          return {
-            text: this._pickFreshAmbient([
-              "Universal clinics keeping all well!",
-              "Progressive tax funded the square.",
-              "Gini's shrinking smoothly now.",
-              "Solid floor under every household."
-            ], "r_socialism"),
-            accent: "#fb7185",
-            icon: "✚"
-          };
-        case "drama_communism":
-          return {
-            text: this._pickFreshAmbient([
-              "Wealth pooled to the commons.",
-              "Equal ration across every block.",
-              "Collective banners over all halls.",
-              "Hoarding stays strictly banned!"
-            ], "r_communism"),
-            accent: "#ef4444",
-            icon: "★"
-          };
-        case "drama_altruism":
-          return {
-            text: this._pickFreshAmbient([
-              "Neighbors sharing freely tonight!",
-              "Every hand helps whoever's sick.",
-              "No coin hoarded—gift it onward!",
-              "Warmest season our town's known."
-            ], "r_altruism"),
-            accent: "#34d399",
-            icon: "♥"
-          };
-        case "drama_techno":
-          return {
-            text: this._pickFreshAmbient([
-              "Tech Barons own the whole ridge!",
-              "Platform tolls climbing fast.",
-              "Cyber-sec drones on the terrace!",
-              "Workers organizing down below!"
-            ], "r_techno"),
-            accent: "#22d3ee",
-            icon: "⚡"
-          };
-        case "drama_madmax":
-          return {
-            text: this._pickFreshAmbient([
-              "Raiders spotted in the dust!",
-              "Guard the last oasis water!",
-              "Every scrap counts out here!",
-              "Scavenge fast or move!"
-            ], "r_madmax"),
-            accent: "#ea580c",
-            icon: "☠"
-          };
-        case "drama_chaos":
-          return {
-            text: this._pickFreshAmbient([
-              "Total anarchy on every hill!",
-              "Every camp fighting everyone!",
-              "Take cover—mobs everywhere!",
-              "Civil order completely shattered!"
-            ], "r_chaos"),
-            accent: "#ef4444",
-            icon: "💥"
-          };
-        case "drama_monarchy":
-          return {
-            text: this._pickFreshAmbient([
-              "Long live the Royal Crown!",
-              "Royal banners fill the square.",
-              "Another tithe to the Palace...",
-              "Heirs gather near the Capital!"
-            ], "r_monarchy"),
-            accent: "#f59e0b",
-            icon: "♛"
-          };
-        case "drama_theocracy":
-          return {
-            text: this._pickFreshAmbient([
-              "Sacred decree across the hill!",
-              "Bells call the faithful to prayer.",
-              "Leave private conscience free!",
-              "Sanctum elders hold the hall."
-            ], "r_theocracy"),
-            accent: "#c084fc",
-            icon: "✧"
-          };
-        case "drama_secularism":
-          return {
-            text: this._pickFreshAmbient([
-              "Reason guides the civic square.",
-              "Open inquiry, zero dogma!",
-              "Schools and guilds thriving.",
-              "Free conscience for all neighbors."
-            ], "r_secularism"),
-            accent: "#38bdf8",
-            icon: "◎"
-          };
-        case "moral_dilemma":
-          return {
-            text: this._pickFreshAmbient([
-              "Principles come before factions!",
-              "Wait—both values have merit.",
-              "Compassion or Order? Tough call.",
-              "Watch how character shows here."
-            ], "r_moral"),
-            accent: "#34d399",
-            icon: "⚖"
-          };
-        default:
-          return {
-            text: this._pickFreshAmbient([
-              "Sure, see you down at the plaza!",
-              spFirst ? `Hey ${spFirst}, have a great evening!` : "Have a great evening!",
-              "Super calm night tonight, huh?",
-              "Couldn't ask for nicer weather.",
-              "Save me a spot at the gathering!",
-              "Catch you tomorrow morning!"
-            ], "r_civic"),
-            accent: rel ? rel.color : (pol ? pol.color : "#93c5d8"),
-            icon: "•"
-          };
-      }
     }
 
     _compile(type, src) {
@@ -4977,14 +3926,14 @@
       const femShadowGeo = buildShadowFigurineGeometry(true);
       const maleShadowGeo = buildShadowFigurineGeometry(false);
       const heartGeo = buildHeartGeometry();
-      const tributeOrbGeo = buildTributeOrbGeometry();
+      const tributeCoinGeo = buildTributeCoinGeometry();
       const tributeRingGeo = buildTributeRingGeometry();
       this.figFemaleIndexCount = femGeo.indexCount;
       this.figMaleIndexCount = maleGeo.indexCount;
       this.figFemaleShadowIndexCount = femShadowGeo.indexCount;
       this.figMaleShadowIndexCount = maleShadowGeo.indexCount;
       this.heartIndexCount = heartGeo.indexCount;
-      this.tributeOrbIndexCount = tributeOrbGeo.indexCount;
+      this.tributeCoinIndexCount = tributeCoinGeo.indexCount;
       this.tributeRingIndexCount = tributeRingGeo.indexCount;
 
       this.figInstVboF = gl.createBuffer();
@@ -5008,17 +3957,12 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, this.heartInstVbo);
       gl.bufferData(gl.ARRAY_BUFFER, this.heartInstData.byteLength, gl.DYNAMIC_DRAW);
       this.heartVao = this._createFigVao(heartGeo, this.heartInstVbo);
-      this.maxTributeOrbInst = 384;
-      this.tributeOrbInstData = new Float32Array(this.maxTributeOrbInst * this.figInstStride);
-      this.tributeGlowInstData = new Float32Array(this.maxTributeOrbInst * this.figInstStride);
-      this.tributeOrbInstVbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeOrbInstVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, this.tributeOrbInstData.byteLength, gl.DYNAMIC_DRAW);
-      this.tributeOrbVao = this._createFigVao(tributeOrbGeo, this.tributeOrbInstVbo);
-      this.tributeGlowInstVbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeGlowInstVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, this.tributeGlowInstData.byteLength, gl.DYNAMIC_DRAW);
-      this.tributeGlowVao = this._createFigVao(tributeOrbGeo, this.tributeGlowInstVbo);
+      this.maxTributeCoinInst = 384;
+      this.tributeCoinInstData = new Float32Array(this.maxTributeCoinInst * this.figInstStride);
+      this.tributeCoinInstVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeCoinInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, this.tributeCoinInstData.byteLength, gl.DYNAMIC_DRAW);
+      this.tributeCoinVao = this._createFigVao(tributeCoinGeo, this.tributeCoinInstVbo);
       this.maxTributeRingInst = 96;
       this.tributeRingInstData = new Float32Array(this.maxTributeRingInst * this.figInstStride);
       this.tributeRingInstVbo = gl.createBuffer();
@@ -6097,6 +5041,12 @@
       gl.drawArrays(gl.LINES, 0, vertCount);
     }
 
+    // Perspective at head depth, gently compressed for extreme close-ups.
+    _markerScale(depth) {
+      const px = 22 * this.focalPx / Math.max(1, depth);
+      return px / Math.hypot(80, px / 2.4);
+    }
+
     _healthAnchor(p) {
       const gy = this.sim.getTerrainHeight?.(p.x, p.z) ?? 0;
       const h = (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97);
@@ -6104,52 +5054,58 @@
       return this.worldToScreen(p.x, gy + h * crown, p.z);
     }
 
-    _drawHealthPackage(lctx, x, y, sc, pulse, health, alpha = 1) {
-      sc *= 1.18;
-      // Leave one screen pixel between the pointer and the crown at any zoom.
-      y -= 6.6 * sc + 1;
-      const r = 5.0 * sc;
-      const ptrY = y + r + 1.6 * sc;
+    _drawHealthPackage(ctx, x, y, sc, pulse, health, alpha = 1) {
+      ctx.save();
+      ctx.translate(x, y - 1);
+      ctx.scale(sc, sc);
+      ctx.globalAlpha = alpha * (0.86 + 0.14 * pulse);
+      ctx.lineJoin = "round";
 
-      lctx.save();
-      lctx.globalAlpha = alpha * (0.86 + 0.14 * pulse);
-      lctx.shadowColor = "rgba(4, 8, 20, 0.32)";
-      lctx.shadowBlur = 4 * sc;
+      // Open carry handle with a leather grip.
+      ctx.beginPath();
+      ctx.moveTo(-3, -10);
+      ctx.lineTo(-2.4, -13.6);
+      ctx.lineTo(2.4, -13.6);
+      ctx.lineTo(3, -10);
+      ctx.strokeStyle = "#391d25";
+      ctx.lineWidth = 1.65;
+      ctx.stroke();
+      ctx.fillStyle = "#c58a54";
+      ctx.fillRect(-2, -14, 4, 0.65);
 
-      // Subtle white pointer nib
-      lctx.fillStyle = "#f1f5f9";
-      lctx.beginPath();
-      lctx.moveTo(x - 1.8 * sc, y + r - 0.5 * sc);
-      lctx.lineTo(x + 1.8 * sc, y + r - 0.5 * sc);
-      lctx.lineTo(x, ptrY);
-      lctx.closePath();
-      lctx.fill();
+      // Soft shoulders, flared sides and a reinforced base.
+      ctx.beginPath();
+      ctx.moveTo(-4.7, -11);
+      ctx.lineTo(4.7, -11);
+      ctx.quadraticCurveTo(6.8, -11, 7, -8.6);
+      ctx.lineTo(7.6, -2.6);
+      ctx.quadraticCurveTo(7.8, -0.5, 5.5, -0.5);
+      ctx.lineTo(-5.5, -0.5);
+      ctx.quadraticCurveTo(-7.8, -0.5, -7.6, -2.6);
+      ctx.lineTo(-7, -8.6);
+      ctx.quadraticCurveTo(-6.8, -11, -4.7, -11);
+      ctx.closePath();
+      const fabric = ctx.createLinearGradient(0, -11, 0, 0);
+      fabric.addColorStop(0, "#ffffff");
+      fabric.addColorStop(0.25, "#ffffff");
+      fabric.addColorStop(0.82, "#edf2f7");
+      fabric.addColorStop(0.84, "#bac6d3");
+      ctx.fillStyle = fabric;
+      ctx.fill();
+      ctx.strokeStyle = "#465363";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
 
-      // Clean white circular badge with hairline rose rim
-      const bgGrad = lctx.createLinearGradient(x, y - r, x, y + r);
-      bgGrad.addColorStop(0, "#ffffff");
-      bgGrad.addColorStop(1, "#f1f5f9");
-      lctx.fillStyle = bgGrad;
-      lctx.strokeStyle = "rgba(220, 38, 38, 0.34)";
-      lctx.lineWidth = Math.max(0.75, 0.85 * sc);
-      lctx.beginPath();
-      lctx.arc(x, y, r, 0, Math.PI * 2);
-      lctx.fill();
-      lctx.stroke();
-      lctx.shadowBlur = 0;
-
-      // Crisp thin red medical cross
-      const arm = 2.35 * sc;
-      lctx.strokeStyle = "#dc2626";
-      lctx.lineWidth = Math.max(1.2, 1.5 * sc);
-      lctx.lineCap = "butt";
-      lctx.beginPath();
-      lctx.moveTo(x - arm, y);
-      lctx.lineTo(x + arm, y);
-      lctx.moveTo(x, y - arm);
-      lctx.lineTo(x, y + arm);
-      lctx.stroke();
-      lctx.restore();
+      ctx.fillStyle = "#a5b2c1";
+      ctx.fillRect(-5.6, -10, 1.3, 8.8);
+      ctx.fillRect(4.3, -10, 1.3, 8.8);
+      ctx.fillStyle = "#ffda91";
+      ctx.fillRect(-5.8, -8.5, 1.7, 1);
+      ctx.fillRect(4.1, -8.5, 1.7, 1);
+      ctx.fillStyle = "#dc1628";
+      ctx.fillRect(-1.1, -9, 2.2, 6.4);
+      ctx.fillRect(-3.2, -6.9, 6.4, 2.2);
+      ctx.restore();
     }
 
     _updateHeatmapField(sim, lens, nowSec) {
@@ -6594,8 +5550,7 @@
           this._pushGroundQuad(qCount++, p.x, 0.94, p.z, r * 1.45, 0.96, 0.65, 0.14, 0.24, 0);
         }
         if (p._fightTimer > 0) {
-          const fPulse = 0.5 + 0.5 * Math.sin(nowSec * 18 + p.id);
-          this._pushGroundQuad(qCount++, p.x, 0.94, p.z, r * (1.85 + 0.45 * fPulse), 1.0, 0.42, 0.18, 0.72, 2);
+          this._pushGroundQuad(qCount++, p.x, 0.94, p.z, r * 2.05, 0.92, 0.08, 0.10, 0.3, 5);
         }
         if (p.infected > 0) {
           const pulse = 0.5 + 0.5 * Math.sin(nowSec * 9 + p.id);
@@ -7138,8 +6093,12 @@
       const marginY = 1 + 2 * this.focalPx / this.viewH;
       let idxF = 0;
       let idxM = 0;
-      const motionDt = sim.elapsedSeconds - (this._lastMotionTime ?? 0);
-      this._lastMotionTime = sim.elapsedSeconds;
+      const fraction=sim.renderFraction ?? 1;
+      const fightLabels = this._fightLabels || (this._fightLabels=[]);
+      fightLabels.length=0;
+      const renderTime=sim.elapsedSeconds-(1-fraction)*(sim.fixedStep||0);
+      const motionDt=renderTime-(this._lastMotionTime ?? 0);
+      this._lastMotionTime=renderTime;
 
       // Social animation targets: speakers gesture & face listeners; listeners face speakers & nod
       const talkMap = this._talkMap || (this._talkMap = new Map());
@@ -7159,7 +6118,7 @@
         };
         const evChats = sim.chatBalloons || [];
         for (let ci = 0; ci < evChats.length; ci++) regTalk(evChats[ci]);
-        const ambChats = this._ambientChats || [];
+        const ambChats = sim.conversations?.active || [];
         for (let ci = 0; ci < ambChats.length; ci++) regTalk(ambChats[ci]);
       }
 
@@ -7178,11 +6137,13 @@
 
         // Physical displacement-locked walking cycle calibrated to citizen height (freezes mid-stride when paused)
         const baseH = p.height || 22;
-        const prevX = p._wx !== undefined ? p._wx : p.x;
-        const prevZ = p._wz !== undefined ? p._wz : p.z;
-        const stepDist = Math.hypot(p.x - prevX, p.z - prevZ);
-        p._wx = p.x;
-        p._wz = p.z;
+        const drawX=lerp(p.prevX??p.x,p.x,fraction);
+        const drawZ=lerp(p.prevZ??p.z,p.z,fraction);
+        const prevX = p._wx !== undefined ? p._wx : drawX;
+        const prevZ = p._wz !== undefined ? p._wz : drawZ;
+        const stepDist = Math.hypot(drawX - prevX, drawZ - prevZ);
+        p._wx = drawX;
+        p._wz = drawZ;
         const isFighting = p._fightTimer > 0 && sim.inFightRange(p);
         if (motionDt > 0) {
           // Measure actual motion, including collision corrections and family movement.
@@ -7199,15 +6160,24 @@
         }
 
         // Keep walking phase current off screen. Cull before packing GPU data.
-        const ground = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
+        const ground = sim.getTerrainHeight ? sim.getTerrainHeight(drawX, drawZ) : 0;
         const cy = ground + baseH * 0.5;
-        const depth = camera[3]*p.x + camera[7]*cy + camera[11]*p.z + camera[15];
+        const depth = camera[3]*drawX + camera[7]*cy + camera[11]*drawZ + camera[15];
         const radius = baseH * 1.6; // allow for shadows and the birth animation
         if (depth < -radius) continue;
-        const cx = camera[0]*p.x + camera[4]*cy + camera[8]*p.z + camera[12];
-        const clipY = camera[1]*p.x + camera[5]*cy + camera[9]*p.z + camera[13];
+        const cx = camera[0]*drawX + camera[4]*cy + camera[8]*drawZ + camera[12];
+        const clipY = camera[1]*drawX + camera[5]*cy + camera[9]*drawZ + camera[13];
         if (Math.abs(cx) > depth + radius*marginX || Math.abs(clipY) > depth + radius*marginY) continue;
         const pixels = baseH * this.focalPx / Math.max(1, depth);
+        if (isFighting && pixels>=34 && p.id<p._fightTargetId && this.distance<820) {
+          const foe=sim.getPerson(p._fightTargetId);
+          const beat=Math.min(p._fightPhase,foe._fightPhase)/Math.PI;
+          const progress=(beat%1.5)/1.15;
+          if (progress>0 && progress<1) {
+            const turn=Math.floor(beat/1.5);
+            fightLabels.push({speaker:turn%2?foe:p,progress,turn,depth});
+          }
+        }
         const rgb = getAgentRgb(p, lens);
         const isSel = selected && selected.id === p.id;
         const fightPhase = p._fightPhase || 0;
@@ -7228,8 +6198,8 @@
         }
         const o = slot * this.figInstStride;
 
-        buf[o] = p.x;
-        buf[o + 1] = p.z;
+        buf[o] = drawX;
+        buf[o + 1] = drawZ;
         buf[o + 2] = (p.r || 6.5) * popScale;
         buf[o + 3] = baseH * (isFemale ? 0.97 : 1.06) * popScale;
         buf[o + 4] = rgb[0] / 255;
@@ -7312,7 +6282,9 @@
         p._headYaw = lerp(p._headYaw || 0, headTarget, 0.16);
         buf[o + 18] = p._headYaw;
         buf[o + 19] = talkAmt;
-        buf[o + 20] = armMode;
+        // Reserve ±(3,4] for victory and recovery, leaving social modes intact.
+        const reaction = p._fightTimer > 0 ? 0 : p._fightReaction;
+        buf[o + 20] = reaction ? Math.sign(reaction) * 3 + reaction : armMode;
         buf[o + 21] = p.fights?.injury > 0 && p._walkAmp > 0.1 ? -p.fights.injury : attentive;
       }
 
@@ -7504,11 +6476,9 @@
       let gIdxM = 0;
       let gIdxH = 0;
       let oIdx = 0;
-      let oGlowIdx = 0;
       let rIdx = 0;
       const instH = this.heartInstData;
-      const instOrb = this.tributeOrbInstData;
-      const instOrbGlow = this.tributeGlowInstData;
+      const instCoin = this.tributeCoinInstData;
       const instRing = this.tributeRingInstData;
       const pushTribInst = (buf, idx, maxN, x, y, z, rad, h, r, g, b, sel, alphaNeg, yaw) => {
         if (idx >= maxN) return idx;
@@ -7518,6 +6488,12 @@
         buf[o + 8] = y; buf[o + 9] = sel; buf[o + 10] = yaw; buf[o + 11] = alphaNeg;
         buf[o + 12] = 0; buf[o + 13] = 0; buf[o + 14] = 0; buf[o + 15] = 0;
         return idx + 1;
+      };
+      const coin=(x,y,z,radius,phase)=>{
+        if(oIdx>=this.maxTributeCoinInst) return;
+        const offset=oIdx*this.figInstStride;
+        oIdx=pushTribInst(instCoin,oIdx,this.maxTributeCoinInst,x,y,z,radius,radius,1,0.72,0.1,5,-1,this.yaw+0.2*Math.sin(phase*0.43));
+        instCoin[offset+12]=phase;
       };
       for (let i = 0; i < sim.fx.length; i++) {
         const f = sim.fx[i];
@@ -7531,7 +6507,7 @@
           const fromTopY = fromY + (fromMesh ? fromMesh.topY * HALL_SCALE : 48) + 12;
           const toTopY = toY + (toMesh ? toMesh.topY * HALL_SCALE : 48) + 12;
 
-          // Act 1: Sending temple extraction vortex (rising contracting 3D halo rings + spiraling gems)
+          // Act 1: Sending temple extraction vortex (rising contracting 3D halo rings + spiraling coins)
           if (t < 0.56) {
             for (let ri = 0; ri < 2; ri++) {
               const rp = clamp((t - ri * 0.14) / 0.42, 0, 1);
@@ -7545,18 +6521,18 @@
             for (let gi = 0; gi < 6; gi++) {
               const gp = clamp((t - gi * 0.045) / 0.34, 0, 1);
               if (gp > 0 && gp < 1) {
-                const ang = (gi / 6) * Math.PI * 2 + gp * 3.8 + nowSec * 1.2;
+                const ang = (gi / 6) * Math.PI * 2 + gp * 3.8 + t * 4.56;
                 const orbitR = (1 - gp * 0.75) * 44;
                 const gx = f.x + Math.cos(ang) * orbitR;
                 const gz = f.z + Math.sin(ang) * orbitR;
                 const gy = lerp(fromY + 12, fromTopY, gp * gp);
                 const sc = Math.sin(gp * Math.PI);
-                oIdx = pushTribInst(instOrb, oIdx, this.maxTributeOrbInst, gx, gy, gz, 5.2 * (0.65 + 0.35 * sc), 9.2 * (0.65 + 0.35 * sc), tr, tg, tb, 4.0, -1.0, nowSec * 3.0 + gi);
+                coin(gx,gy,gz,5.6*(0.65+0.35*sc),t*28.9+gi*1.4);
               }
             }
           }
 
-          // Act 2: Graceful high 3D parabolic sky caravan of gems & luminous aura motes
+          // Act 2: Graceful high 3D parabolic sky stream of flipping coins
           for (let ci = 0; ci < 6; ci++) {
             const cp = (t - 0.08 - ci * 0.045) / 0.54;
             if (cp < 0 || cp > 1) continue;
@@ -7565,13 +6541,10 @@
             const cz = lerp(f.z, f.snap.tz, cp);
             const cy = lerp(fromTopY, toTopY, cp) + 4 * arcPeak * cp * (1 - cp) + Math.sin(cp * Math.PI * 4 + ci) * 4;
             const leader = ci === 0 ? 1.32 : (1.0 - ci * 0.09);
-            const gR = 7.4 * leader, gH = 12.8 * leader;
-            oIdx = pushTribInst(instOrb, oIdx, this.maxTributeOrbInst, cx, cy, cz, gR, gH, tr, tg, tb, 4.0, -1.0, nowSec * 3.4 + ci * 0.9);
-            const auraA = Math.sin(cp * Math.PI) * (ci === 0 ? 0.58 : 0.36);
-            oGlowIdx = pushTribInst(instOrbGlow, oGlowIdx, this.maxTributeOrbInst, cx, cy - 2.5, cz, gR * 1.65, gH * 1.45, tr, tg, tb, 3.0, -auraA, nowSec * 1.8);
+            coin(cx,cy,cz,7.6*leader,t*28.9+ci*1.4);
           }
 
-          // Act 3: Receiving temple coronation bloom (expanding halo rings + celebratory gem fountain)
+          // Act 3: Receiving temple coronation bloom (expanding halo rings + celebratory coin fountain)
           if (t >= 0.58) {
             for (let ri = 0; ri < 2; ri++) {
               const rp = clamp((t - 0.58 - ri * 0.12) / 0.30, 0, 1);
@@ -7589,8 +6562,7 @@
                 const rad = 12 + 46 * Math.pow(gp, 0.75);
                 const gy = toTopY + Math.sin(gp * Math.PI) * 32 - gp * gp * 38;
                 const sc = Math.sin(gp * Math.PI);
-                oIdx = pushTribInst(instOrb, oIdx, this.maxTributeOrbInst, f.snap.tx + Math.cos(ang) * rad, gy, f.snap.tz + Math.sin(ang) * rad, 5.8 * sc, 10.2 * sc, tr, tg, tb, 4.0, -1.0, nowSec * 3.8 + gi);
-                oGlowIdx = pushTribInst(instOrbGlow, oGlowIdx, this.maxTributeOrbInst, f.snap.tx + Math.cos(ang) * rad, gy - 2, f.snap.tz + Math.sin(ang) * rad, 8.8 * sc, 14.0 * sc, tr, tg, tb, 3.0, -(sc * 0.44), nowSec * 2.0);
+                coin(f.snap.tx+Math.cos(ang)*rad,gy,f.snap.tz+Math.sin(ang)*rad,6.5*sc,t*28.9+gi*1.4);
               }
             }
           }
@@ -7686,7 +6658,7 @@
         }
       }
 
-      if (gIdxH > 0 || oIdx > 0 || oGlowIdx > 0 || rIdx > 0 || gIdxF > 0 || gIdxM > 0) {
+      if (gIdxH > 0 || oIdx > 0 || rIdx > 0 || gIdxF > 0 || gIdxM > 0) {
         gl.useProgram(this.figProg);
         gl.uniformMatrix4fv(this.figLoc.vp, false, this.vp);
         gl.uniform3fv(this.figLoc.camPos, this.camPos);
@@ -7704,13 +6676,13 @@
         if (oIdx > 0) {
           gl.disable(gl.BLEND);
           gl.depthMask(true);
-          gl.bindVertexArray(this.tributeOrbVao);
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeOrbInstVbo);
-          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instOrb.subarray(0, oIdx * this.figInstStride));
-          gl.drawElementsInstanced(gl.TRIANGLES, this.tributeOrbIndexCount, gl.UNSIGNED_SHORT, 0, oIdx);
+          gl.bindVertexArray(this.tributeCoinVao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeCoinInstVbo);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, instCoin.subarray(0, oIdx * this.figInstStride));
+          gl.drawElementsInstanced(gl.TRIANGLES, this.tributeCoinIndexCount, gl.UNSIGNED_SHORT, 0, oIdx);
         }
 
-        if (gIdxF > 0 || gIdxM > 0 || oGlowIdx > 0 || rIdx > 0) {
+        if (gIdxF > 0 || gIdxM > 0 || rIdx > 0) {
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           gl.depthMask(false);
@@ -7727,13 +6699,6 @@
             gl.bindBuffer(gl.ARRAY_BUFFER, this.figInstVboM);
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, instM.subarray(0, gIdxM * this.figInstStride));
             gl.drawElementsInstanced(gl.TRIANGLES, this.figMaleIndexCount, gl.UNSIGNED_SHORT, 0, gIdxM);
-          }
-
-          if (oGlowIdx > 0) {
-            gl.bindVertexArray(this.tributeGlowVao);
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.tributeGlowInstVbo);
-            gl.bufferSubData(gl.ARRAY_BUFFER, 0, instOrbGlow.subarray(0, oGlowIdx * this.figInstStride));
-            gl.drawElementsInstanced(gl.TRIANGLES, this.tributeOrbIndexCount, gl.UNSIGNED_SHORT, 0, oGlowIdx);
           }
 
           if (rIdx > 0) {
@@ -7756,14 +6721,15 @@
         lctx.clearRect(0, 0, this.viewW, this.viewH);
 
         // Zoom-proportional subtle medical micro-badge (hidden in distant views except for selected citizen)
+        const reserved=[];
         let badgeCount = 0;
         if (selected && selected.alive && selected.health < 0.28) {
           const pt = this._healthAnchor(selected);
           if (pt.visible && pt.x >= -24 && pt.x <= this.viewW + 24 && pt.y >= -24 && pt.y <= this.viewH + 24) {
-            const pxR = 6.5 * this.focalPx / Math.max(20, pt.depth);
-            const sc = clamp(pxR / 9.5, 0.48, 1.0);
+            const sc = 1.95 * this._markerScale(pt.depth);
             const pulse = 0.5 + 0.5 * Math.sin(nowSec * (selected.health < 0.18 ? 9.5 : 5.5) + selected.id);
             this._drawHealthPackage(lctx, pt.x, pt.y, sc, pulse, selected.health, 0.92);
+            reserved.push({x:pt.x-9*sc,y:pt.y-17*sc-1,w:18*sc,h:19*sc+1});
             badgeCount++;
           }
         }
@@ -7775,9 +6741,10 @@
           const pxR = 6.5 * this.focalPx / Math.max(20, pt.depth);
           if (pxR < 3.6) continue;
           const fade = clamp((pxR - 3.6) / 3.8, 0, 1) * 0.82;
-          const sc = clamp(pxR / 11.5, 0.36, 0.90);
+          const sc = 1.68 * this._markerScale(pt.depth);
           const pulse = 0.5 + 0.5 * Math.sin(nowSec * (p.health < 0.18 ? 9.5 : 5.5) + p.id);
           this._drawHealthPackage(lctx, pt.x, pt.y, sc, pulse, p.health, fade);
+          reserved.push({x:pt.x-9*sc,y:pt.y-17*sc-1,w:18*sc,h:19*sc+1});
           badgeCount++;
         }
 
@@ -7904,6 +6871,7 @@
 
         // Camera-proximity conversation speech balloons (one speaker at a time)
         this._drawConversationBalloons(lctx, sim, selectedId, nowSec);
+        if(fightLabels.length || this._grawlixActive?.size) this._drawGrawlix(lctx,sim,fightLabels,reserved,nowSec);
       }
     }
 
@@ -7951,553 +6919,6 @@
         }
       }
       return false;
-    }
-
-    _drawConversationBalloons(lctx, sim, selectedId, nowSec) {
-      if (this.distance > 960 || !sim || !sim.people) {
-        this._visibleChatIds.clear();
-        this.visibleChatBalloons = [];
-        return;
-      }
-      const people = sim.people;
-      const n = people.length;
-
-      // Prune expired ambient banter (keep active voice-over alive while speaking)
-      for (let i = this._ambientChats.length - 1; i >= 0; i--) {
-        const ac = this._ambientChats[i];
-        const owner = sim.getPerson(ac.personId);
-        const isSpeakingAc = Boolean(this.speakingChatKey && `${ac.personId}:${ac.text}` === this.speakingChatKey);
-        if (isSpeakingAc && owner && owner.alive) {
-          ac.expiresAt = Math.max(ac.expiresAt, nowSec + 0.6);
-          continue;
-        }
-        if (!owner || !owner.alive || nowSec >= ac.expiresAt) {
-          this._ambientChats.splice(i, 1);
-        }
-      }
-
-      const activeIds = new Set();
-      const eventChats = sim.chatBalloons || [];
-      for (let i = 0; i < eventChats.length; i++) {
-        activeIds.add(eventChats[i].personId);
-      }
-      for (let i = 0; i < this._ambientChats.length; i++) {
-        activeIds.add(this._ambientChats[i].personId);
-      }
-
-      // Gently spawn diverse ambient conversations & paired replies whenever zoomed near citizens
-      if (this._ambientChats.length < 3 && nowSec >= this._ambientChatNextSec) {
-        this._ambientChatNextSec = nowSec + 3.2 + Math.random() * 1.6;
-        const closePool = [];
-        for (let i = 0; i < n; i++) {
-          const p = people[i];
-          if (!p || !p.alive || p.id === selectedId || activeIds.has(p.id) || (p._chatCooldownUntil || 0) > nowSec) continue;
-          const gy = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
-          const camD = Math.hypot(p.x - this.camPos[0], gy - this.camPos[1], p.z - this.camPos[2]);
-          if (camD > 600) continue;
-          const topY = gy + (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97) + 4;
-          const pxR = this.worldRadiusToScreen(p.x, topY, p.z, 6.5);
-          if (pxR < 4.8) continue;
-          if (this._isOccludedByHall(p.x, topY, p.z, sim)) continue;
-          closePool.push({ p, camD });
-        }
-        closePool.sort((a, b) => a.camD - b.camD);
-
-        let spawned = 0;
-        for (let c = 0; c < closePool.length && spawned < 1 && this._ambientChats.length < 3; c++) {
-          const { p } = closePool[c];
-          if (activeIds.has(p.id)) continue;
-          let msg = null;
-          let listener = null;
-
-          // 1) Bonded couple or parent-child interactions (balanced so neighbors/elders also speak often)
-          if (p.partner && p.partner.alive && Math.hypot(p.x - p.partner.x, p.z - p.partner.z) < 48 && Math.random() < 0.38) {
-            listener = p.partner;
-            msg = this._buildAmbientLine(p, listener, "couple", sim);
-          } else if (p.age >= 18 && p.childrenIds && p.childrenIds.length > 0 && Math.random() < 0.52) {
-            for (let k = 0; k < p.childrenIds.length; k++) {
-              const ch = sim.getPerson(p.childrenIds[k]);
-              if (ch && ch.alive && ch.age < 16 && Math.hypot(p.x - ch.x, p.z - ch.z) < 42) {
-                listener = ch;
-                msg = this._buildAmbientLine(p, listener, "child", sim);
-                break;
-              }
-            }
-          }
-
-          // 2) Nearby socializing neighbors or courting singles
-          if (!msg) {
-            for (let j = 0; j < closePool.length; j++) {
-              const other = closePool[j].p;
-              if (other.id === p.id || activeIds.has(other.id)) continue;
-              const d = Math.hypot(p.x - other.x, p.z - other.z);
-              if (d < 52) {
-                const relKind = (p.partner === null && other.partner === null && p.sex !== other.sex && p.age >= 18 && other.age >= 18)
-                  ? "courting"
-                  : "neighbor";
-                listener = other;
-                msg = this._buildAmbientLine(p, listener, relKind, sim);
-                break;
-              }
-            }
-          }
-
-          // 3) Solo elder, struggling/affluent, or active-shock commentary near camera
-          if (!msg && (p.age >= 68 || p.wealth < 15 || p.wealth > 180 || (sim.shock && sim.shock.remaining > 0))) {
-            msg = this._buildAmbientLine(p, null, "neighbor", sim);
-          }
-
-          if (msg) {
-            const openerObj = {
-              kind: "ambient",
-              category: msg.category,
-              personId: p.id,
-              listenerId: listener ? listener.id : null,
-              hasReply: false,
-              text: msg.text,
-              accent: msg.accent,
-              icon: msg.icon,
-              priority: 1,
-              createdAt: nowSec,
-              expiresAt: nowSec + 7.6,
-              duration: 7.6
-            };
-            this._ambientChats.push(openerObj);
-            if (sim.recordAmbientChat) sim.recordAmbientChat(msg.category,p.id);
-            if (this.ambientChatCounts && msg.category) {
-              this.ambientChatCounts[msg.category] = (this.ambientChatCounts[msg.category] || 0) + 1;
-              this.ambientChatTotal = (this.ambientChatTotal || 0) + 1;
-            }
-            activeIds.add(p.id);
-            p._chatCooldownUntil = nowSec + 20;
-            spawned++;
-
-            // Natural 2-person back-and-forth reply 2.0s later from listener
-            if (
-              listener &&
-              listener.alive &&
-              listener.age >= 6 &&
-              listener.id !== selectedId &&
-              !activeIds.has(listener.id) &&
-              (listener._chatCooldownUntil || 0) <= nowSec &&
-              this._ambientChats.length < 4 &&
-              Math.random() < 0.85
-            ) {
-              const replyObj = msg.reply
-                ? { text: msg.reply, accent: msg.accent, icon: msg.icon }
-                : this._buildAmbientReply(msg.category, p, listener, sim);
-              openerObj.hasReply = true;
-              this._ambientChats.push({
-                kind: "ambient",
-                category: msg.category,
-                personId: listener.id,
-                listenerId: p.id,
-                replyToId: p.id,
-                text: replyObj.text,
-                accent: replyObj.accent || msg.accent,
-                icon: replyObj.icon || msg.icon,
-                priority: 2,
-                createdAt: nowSec + 1.25,
-                expiresAt: nowSec + 8.45,
-                duration: 7.2
-              });
-              activeIds.add(listener.id);
-              listener._chatCooldownUntil = nowSec + 20;
-            }
-          }
-        }
-      }
-
-      // Score and filter all live event + close ambient balloons (wall-clock reading lifetime + stickiness)
-      const candidates = [];
-      const pushCandidate = (b, lifeT) => {
-        if (lifeT >= 1.0) return;
-        const p = sim.getPerson(b.personId);
-        if (!p || !p.alive || p.id === selectedId) return;
-        const gy = sim.getTerrainHeight ? sim.getTerrainHeight(p.x, p.z) : 0;
-        const camD = Math.hypot(p.x - this.camPos[0], gy - this.camPos[1], p.z - this.camPos[2]);
-        if (camD > 760) return;
-        const topY = gy + (p.height || 22) * (p.sex === "M" ? 1.06 : 0.97) + 4.5;
-        const pt = this.worldToScreen(p.x, topY, p.z);
-        if (!pt.visible || pt.x < 72 || pt.x > this.viewW - 72 || pt.y < 52 || pt.y > this.viewH - 96) return;
-        const pxR = this.worldRadiusToScreen(p.x, topY, p.z, 6.5);
-        if (pxR < 4.2) return;
-        if (this._isOccludedByHall(p.x, topY, p.z, sim)) return;
-
-        const utterKey = `${b.personId}:${b.text}`;
-        const isSpeaking = Boolean(this.speakingChatKey && utterKey === this.speakingChatKey);
-        const fadeIn = Math.min(1, lifeT / 0.08);
-        const fadeOut = lifeT > 0.84 ? Math.max(0, 1 - (lifeT - 0.84) / 0.16) : 1;
-        const distFade = clamp(1 - (camD - 540) / 220, 0, 1);
-        const rawAlpha = fadeIn * fadeOut * distFade;
-        const alpha = isSpeaking ? Math.max(rawAlpha, 0.98) : rawAlpha;
-        if (alpha <= 0.04) return;
-
-        const isAlreadyShown = this._visibleChatIds.has(b.personId);
-        const stickyBonus = isAlreadyShown ? 160 : 0;
-        const recentPenalty = (!isAlreadyShown && this._recentlyShownTexts && this._recentlyShownTexts.includes(b.text)) ? -240 : 0;
-        const catKey = String(b.category || b.kind || "");
-        const dramaFocus = Boolean(sim.isDramaChatFocusActive && sim.isDramaChatFocusActive());
-        const isDramaBalloon = /^(drama_|shock_|moral_)/.test(catKey) ||
-          /^(battle|capture|liberation|flee|clash|election|coronation|decree|outbreak)$/.test(catKey) ||
-          (catKey === "gift" && sim.activePreset === "altruism");
-        const dramaBonus = dramaFocus && isDramaBalloon ? 480 : 0;
-        candidates.push({
-          utterKey,
-          isSpeaking,
-          personId: b.personId,
-          listenerId: b.listenerId || null,
-          replyToId: b.replyToId || null,
-          hasReply: Boolean(b.hasReply),
-          isAmbient: b.kind === "ambient",
-          isDramaBalloon,
-          kind: b.kind,
-          cat: catKey,
-          text: b.text,
-          accent: b.accent,
-          icon: b.icon,
-          camD,
-          sex: p.sex,
-          age: p.age,
-          priority: b.priority || 1,
-          ptX: pt.x,
-          ptY: pt.y,
-          lifeT,
-          alpha,
-          score: (b.priority || 1) * 220 + (isSpeaking ? 1400 : 0) + dramaBonus + stickyBonus + recentPenalty - camD * 0.45
-        });
-      };
-
-      for (let i = 0; i < eventChats.length; i++) {
-        const b = eventChats[i];
-        if (b._seenSec === undefined) b._seenSec = nowSec;
-        const wallElapsed = nowSec - b._seenSec;
-        const isSpeakingEv = Boolean(this.speakingChatKey && `${b.personId}:${b.text}` === this.speakingChatKey);
-        if (!isSpeakingEv && wallElapsed >= 8.0) continue;
-        const life = clamp(wallElapsed / 8.0, 0, 1);
-        pushCandidate(b, isSpeakingEv ? Math.min(0.65, life) : life);
-      }
-      for (let i = 0; i < this._ambientChats.length; i++) {
-        const b = this._ambientChats[i];
-        if (nowSec < b.createdAt) continue;
-        const isSpeakingAmb = Boolean(this.speakingChatKey && `${b.personId}:${b.text}` === this.speakingChatKey);
-        const life = clamp((nowSec - b.createdAt) / Math.max(0.1, b.duration), 0, 1);
-        pushCandidate(b, isSpeakingAmb ? Math.min(0.65, life) : life);
-      }
-      if (candidates.length === 0) {
-        this._visibleChatIds.clear();
-        this.visibleChatBalloons = [];
-        return;
-      }
-
-      candidates.sort((a, b) => b.score - a.score);
-      const hasActiveSpeaker = Boolean(this.speakingChatKey && candidates.some((c) => c.isSpeaking));
-
-      const MAX_BALLOONS = 1;
-      const placed = [];
-      const visiblePlaced = [];
-      const nextVisibleIds = new Set();
-      const placedCands = new Set();
-      const placedTexts = new Set();
-      const drawnLinks = new Set();
-      lctx.save();
-      lctx.font = "600 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-
-      const boxOverlaps = (bx, by, boxW, boxH) => {
-        for (let k = 0; k < placed.length; k++) {
-          const r = placed[k];
-          if (bx < r.x + r.w + 10 && bx + boxW + 10 > r.x && by < r.y + r.h + 10 && by + boxH + 10 > r.y) {
-            return true;
-          }
-        }
-        return false;
-      };
-
-      const tryPlace = (c) => {
-        if (placed.length >= MAX_BALLOONS || placedCands.has(c) || placedTexts.has(c.text)) return false;
-        const isSpeaking = Boolean(c.isSpeaking);
-        lctx.font = isSpeaking
-          ? "700 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
-          : "600 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-        const lines = this._wrapBalloonLines(lctx, c.text, 185);
-        let maxTw = 0;
-        for (let i = 0; i < lines.length; i++) {
-          const w = lctx.measureText(lines[i]).width;
-          if (w > maxTw) maxTw = w;
-        }
-        const lineH = 17;
-        const eqPad = isSpeaking ? 20 : 0;
-        const boxW = Math.ceil(maxTw + 38 + eqPad);
-        const boxH = lines.length > 1 ? Math.ceil(lines.length * lineH + 14) : 30;
-        const driftY = (1 - Math.pow(1 - c.lifeT, 2)) * 6;
-        const bx = clamp(Math.round(c.ptX - boxW * 0.5), 10, Math.max(10, this.viewW - boxW - 10));
-        let by = Math.max(10, Math.round(c.ptY - 34 - driftY - boxH));
-
-        if (boxOverlaps(bx, by, boxW, boxH)) {
-          const byAlt = Math.max(10, by - boxH - 8);
-          if (byAlt === by || boxOverlaps(bx, byAlt, boxW, boxH)) {
-            return false;
-          }
-          by = byAlt;
-        }
-
-        const drawAlpha = hasActiveSpeaker && !isSpeaking ? c.alpha * 0.78 : c.alpha;
-
-        if (c.listenerId) {
-          const listener = sim.getPerson(c.listenerId);
-          if (listener && listener.alive && listener.id !== selectedId) {
-            const pairKey = `${Math.min(c.personId, c.listenerId)}:${Math.max(c.personId, c.listenerId)}`;
-            if (!drawnLinks.has(pairKey)) {
-              const lgy = sim.getTerrainHeight ? sim.getTerrainHeight(listener.x, listener.z) : 0;
-              const lTopY = lgy + (listener.height || 22) * (listener.sex === "M" ? 1.06 : 0.97) + 4.5;
-              const lPt = this.worldToScreen(listener.x, lTopY, listener.z);
-              if (lPt.visible && !this._isOccludedByHall(listener.x, lTopY, listener.z, sim)) {
-                this._drawConversationLink(lctx, c.ptX, c.ptY + 4, lPt.x, lPt.y + 4, c.accent, drawAlpha);
-                drawnLinks.add(pairKey);
-              }
-            }
-          }
-        }
-
-        const popScale = 0.88 + 0.12 * Math.min(1, c.lifeT / 0.10);
-        this._drawSpeechBalloon(lctx, c.ptX, c.ptY, bx, by, boxW, boxH, lines, c.accent, c.icon, drawAlpha, popScale, isSpeaking, nowSec);
-        placed.push({ x: bx, y: by, w: boxW, h: boxH });
-        visiblePlaced.push({
-          key: c.utterKey,
-          personId: c.personId,
-          replyToId: c.replyToId,
-          hasReply: c.hasReply,
-          cat: c.cat || "",
-          kind: c.kind || "",
-          text: c.text,
-          sex: c.sex,
-          age: c.age,
-          camD: c.camD,
-          lifeT: c.lifeT,
-          isAmbient: c.isAmbient,
-          priority: c.priority,
-          score: c.score
-        });
-        nextVisibleIds.add(c.personId);
-        placedCands.add(c);
-        placedTexts.add(c.text);
-        if (!this._visibleChatIds.has(c.personId)) {
-          const rec = this._recentlyShownTexts || (this._recentlyShownTexts = []);
-          rec.push(c.text);
-          if (rec.length > 24) rec.shift();
-        }
-        return true;
-      };
-
-      // Prefer the current voice, then the highest-ranked readable conversation.
-      if (hasActiveSpeaker) candidates.some(c=>c.isSpeaking && tryPlace(c));
-      if (!placed.length) candidates.some(tryPlace);
-      this._visibleChatIds = nextVisibleIds;
-      this.visibleChatBalloons = visiblePlaced;
-      lctx.restore();
-    }
-
-    _drawConversationLink(lctx, ax, ay, bx, by, accent, alpha) {
-      const dx = bx - ax;
-      const dy = by - ay;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 14 || dist > 340) return;
-
-      const midX = (ax + bx) * 0.5;
-      const midY = (ay + by) * 0.5 - Math.min(24, dist * 0.16);
-      const col = accent || "#93c5d8";
-
-      lctx.save();
-      lctx.globalAlpha = alpha * 0.44;
-      lctx.lineCap = "round";
-      lctx.strokeStyle = col;
-      lctx.lineWidth = 1.25;
-      lctx.setLineDash([3, 4]);
-      lctx.beginPath();
-      lctx.moveTo(ax, ay);
-      lctx.quadraticCurveTo(midX, midY, bx, by);
-      lctx.stroke();
-
-      lctx.setLineDash([]);
-      lctx.fillStyle = col;
-      lctx.beginPath();
-      lctx.arc(bx, by, 2.0, 0, Math.PI * 2);
-      lctx.fill();
-      lctx.restore();
-    }
-
-    _wrapBalloonLines(lctx, text, maxLinePx = 145) {
-      const clean = String(text || "").trim();
-      if (!clean) return [""];
-      const fullW = lctx.measureText(clean).width;
-      if (fullW <= maxLinePx) return [clean];
-      const words = clean.split(/\s+/);
-      if (words.length < 2) return [clean];
-
-      let bestL1 = clean;
-      let bestL2 = "";
-      let bestMax = Infinity;
-      let bestDiff = Infinity;
-      for (let k = 1; k < words.length; k++) {
-        const l1 = words.slice(0, k).join(" ");
-        const l2 = words.slice(k).join(" ");
-        const w1 = lctx.measureText(l1).width;
-        const w2 = lctx.measureText(l2).width;
-        const mx = Math.max(w1, w2);
-        const df = Math.abs(w1 - w2);
-        if (mx < bestMax - 0.5 || (Math.abs(mx - bestMax) <= 0.5 && df < bestDiff)) {
-          bestMax = mx;
-          bestDiff = df;
-          bestL1 = l1;
-          bestL2 = l2;
-        }
-      }
-      return bestL2 ? [bestL1, bestL2] : [bestL1];
-    }
-
-    _drawSpeechBalloon(lctx, headX, headY, bx, by, bw, bh, textOrLines, accent, icon, alpha, scale, isSpeaking = false, nowSec = 0) {
-      const lines = Array.isArray(textOrLines) ? textOrLines : [String(textOrLines || "")];
-      const cx = bx + bw * 0.5;
-      const cy = by + bh * 0.5;
-      const lineCol = accent || "#93c5d8";
-      const tx = clamp(headX, bx + 12, bx + bw - 12);
-      const ty = by + bh;
-
-      lctx.save();
-      lctx.globalAlpha = alpha;
-
-      // Callout connector line linking speaker head anchor directly to balloon pill
-      lctx.lineCap = "round";
-      lctx.strokeStyle = "rgba(4, 8, 20, 0.68)";
-      lctx.lineWidth = isSpeaking ? 3.4 : 2.8;
-      lctx.beginPath();
-      lctx.moveTo(tx, ty);
-      lctx.lineTo(headX, headY);
-      lctx.stroke();
-
-      lctx.strokeStyle = lineCol;
-      lctx.lineWidth = isSpeaking ? 2.1 : 1.35;
-      lctx.beginPath();
-      lctx.moveTo(tx, ty);
-      lctx.lineTo(headX, headY);
-      lctx.stroke();
-
-      // Speaker head anchor halo & center dot
-      const haloR = isSpeaking ? 6.2 + Math.sin(nowSec * 8) * 1.6 : 4.6;
-      lctx.fillStyle = lineCol;
-      lctx.globalAlpha = alpha * (isSpeaking ? 0.45 : 0.35);
-      lctx.beginPath();
-      lctx.arc(headX, headY, haloR, 0, Math.PI * 2);
-      lctx.fill();
-
-      lctx.globalAlpha = alpha;
-      lctx.fillStyle = "rgba(9, 14, 28, 0.92)";
-      lctx.beginPath();
-      lctx.arc(headX, headY, isSpeaking ? 4.0 : 3.2, 0, Math.PI * 2);
-      lctx.fill();
-
-      lctx.fillStyle = lineCol;
-      lctx.beginPath();
-      lctx.arc(headX, headY, isSpeaking ? 3.0 : 2.2, 0, Math.PI * 2);
-      lctx.fill();
-
-      // Attachment dot on balloon bottom edge
-      lctx.beginPath();
-      lctx.arc(tx, ty, isSpeaking ? 2.6 : 2.0, 0, Math.PI * 2);
-      lctx.fill();
-
-      // Pop-scaled frosted obsidian-glass pill body
-      const effScale = isSpeaking ? scale * 1.06 : scale;
-      lctx.translate(cx, cy);
-      lctx.scale(effScale, effScale);
-      lctx.translate(-cx, -cy);
-
-      const r = Math.min(13, bh * 0.46);
-      if (isSpeaking) {
-        lctx.save();
-        lctx.globalAlpha = alpha * 0.28;
-        lctx.strokeStyle = lineCol;
-        lctx.lineWidth = 5.5;
-        lctx.beginPath();
-        if (lctx.roundRect) lctx.roundRect(bx, by, bw, bh, r);
-        else lctx.rect(bx, by, bw, bh);
-        lctx.stroke();
-        lctx.restore();
-
-        lctx.shadowColor = lineCol;
-        lctx.shadowBlur = 22;
-        lctx.shadowOffsetY = 0;
-        lctx.fillStyle = "rgba(16, 27, 52, 0.97)";
-      } else {
-        lctx.shadowColor = "rgba(2, 6, 18, 0.58)";
-        lctx.shadowBlur = 12;
-        lctx.shadowOffsetY = 3;
-        lctx.fillStyle = "rgba(9, 14, 28, 0.90)";
-      }
-      lctx.beginPath();
-      if (lctx.roundRect) {
-        lctx.roundRect(bx, by, bw, bh, r);
-      } else {
-        lctx.rect(bx, by, bw, bh);
-      }
-      lctx.fill();
-      lctx.shadowColor = "transparent";
-
-      if (isSpeaking) {
-        lctx.save();
-        lctx.globalAlpha = alpha * 0.08;
-        lctx.fillStyle = lineCol;
-        lctx.beginPath();
-        if (lctx.roundRect) lctx.roundRect(bx, by, bw, bh, r);
-        else lctx.rect(bx, by, bw, bh);
-        lctx.fill();
-        lctx.restore();
-      }
-
-      // Crisp accent-tinted glass border
-      lctx.strokeStyle = isSpeaking ? lineCol : (accent || "rgba(148, 163, 184, 0.55)");
-      lctx.lineWidth = isSpeaking ? 2.4 : 1.15;
-      lctx.beginPath();
-      if (lctx.roundRect) {
-        lctx.roundRect(bx, by, bw, bh, r);
-      } else {
-        lctx.rect(bx, by, bw, bh);
-      }
-      lctx.stroke();
-
-      // Event glyph on left + crisp larger label
-      lctx.textBaseline = "middle";
-      lctx.textAlign = "center";
-      lctx.font = "700 13px system-ui, sans-serif";
-      lctx.fillStyle = lineCol;
-      lctx.fillText(icon || "•", bx + 15, cy + 0.5);
-
-      lctx.textAlign = "left";
-      lctx.font = isSpeaking
-        ? "700 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
-        : "600 13.5px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-      lctx.fillStyle = isSpeaking ? "#ffffff" : "#f1f5f9";
-      const lineH = 17;
-      const startY = cy - ((lines.length - 1) * lineH) * 0.5 + 0.5;
-      for (let i = 0; i < lines.length; i++) {
-        lctx.fillText(lines[i], bx + 26, startY + i * lineH);
-      }
-
-      if (isSpeaking) {
-        const eqX = bx + bw - 16;
-        lctx.fillStyle = lineCol;
-        for (let b = 0; b < 3; b++) {
-          const wave = 0.5 + 0.5 * Math.sin(nowSec * 10 + b * 2.1);
-          const barH = 4 + wave * 9;
-          const barX = eqX + b * 3.6;
-          const barY = cy - barH * 0.5;
-          lctx.beginPath();
-          if (lctx.roundRect) lctx.roundRect(barX, barY, 2.2, barH, 1.1);
-          else lctx.rect(barX, barY, 2.2, barH);
-          lctx.fill();
-        }
-      }
-      lctx.restore();
     }
 
     _getHallFacing(i) {

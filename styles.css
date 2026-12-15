@@ -3707,3 +3707,10 @@ body:has(#cam-menu:not(.hidden), #drama-menu:not(.hidden),
   #drama-pill-label { max-width:49px; }
   .hud-pill { padding:7px 8px; gap:5px; }
 }
+
+#sound-prompt {
+  position:fixed; right:var(--dock-edge,16px); top:78px; z-index:45;
+  padding:8px 14px; border:1px solid #5eead48c; border-radius:22px;
+  background:#0b1726ea; color:#acf6e8; font:600 12px system-ui; cursor:pointer;
+}
+#sound-prompt[hidden] { display:none; }

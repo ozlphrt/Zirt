@@ -24,7 +24,11 @@ scenario("all shipped scenarios initialize with valid rules and finite metrics",
     sim.applySocialPreset(id);
     sim.step(0.05);
     assert.equal(sim.ruleError, "", id);
-    assert.ok(Object.values(sim.dramaHistory.at(-1)).every(Number.isFinite), id);
+    const {cities,headline,...metrics}=sim.dramaHistory.at(-1);
+    assert.ok(Object.values(metrics).every(Number.isFinite), id);
+    assert.equal(cities.length,sim.hotspots.length);
+    assert.ok(cities.every(c=>[c.x,c.z,c.pop].every(Number.isFinite)),id);
+    assert.ok(headline==null || typeof headline==="string");
     assert.ok(sim.people.every(p => Number.isFinite(p.wealth) && p.wealth >= 0), id);
   }
 });

@@ -1,6 +1,8 @@
 (function (globalScope) {
   "use strict";
 
+  const Community = typeof module !== "undefined" ? require("./community") : globalScope.EthosCommunity;
+  const Conversations = typeof module !== "undefined" ? require("./conversations") : globalScope.EthosConversations;
   const WORLD_W = 4200;
   const WORLD_H = 0;
   const WORLD_D = 2900;
@@ -130,16 +132,8 @@
     return v < lo ? lo : v > hi ? hi : v;
   }
 
-  function randRange(lo, hi) {
-    return lo + Math.random() * (hi - lo);
-  }
-
   function lerp(a, b, t) {
     return a + (b - a) * t;
-  }
-
-  function pick(arr) {
-    return arr[(Math.random() * arr.length) | 0];
   }
 
   function agentRadius(age) {
@@ -451,7 +445,24 @@
       this.reset(dims);
     }
 
+    random() {
+      let n = this.randomState = (this.randomState + 0x6D2B79F5) >>> 0;
+      n = Math.imul(n ^ (n >>> 15), n | 1);
+      n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
+      return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+    }
+
+    randRange(lo,hi) { return lo + this.random()*(hi-lo); }
+    pick(items) { return items[Math.floor(this.random()*items.length)]; }
+
     reset(dims) {
+      this.seed = (dims?.seed ?? Math.floor(Math.random()*4294967296)) >>> 0;
+      this.randomState = this.seed;
+      this.fixedStep=1/20;
+      this._stepDebt = 0;
+      this.renderFraction = 1;
+      this.conversations = new Conversations(this);
+
       if (dims && dims.worldW && dims.worldD) {
         this.worldW = Math.max(1200, Math.round(dims.worldW));
         this.worldD = Math.max(900, Math.round(dims.worldD));
@@ -494,7 +505,10 @@
       };
       this.chatTotal = 0;
       this.newsChats = [];
+      this._previousHeadline=null;
       this.newsChanges = [];
+      this.trendWindows=new Map();
+      this.nextBaseline=30;
       this.nextNewsSample = 0;
       this.societyTrends = [];
       this._dramaEmitted = 0;
@@ -577,6 +591,8 @@
       this.electionCycles = 0;
       this.altruismGifts = 0;
       this.tributePulses = 0;
+      this._nextTributeVisual = 0;
+      this._tributeRoute = 0;
       this.aiDirectives = 0;
       this.coronations = 0;
       this.clericalDecrees = 0;
@@ -591,10 +607,10 @@
       // Cultural & political era waves
       this.polWave = new Float32Array(COALITIONS.length);
       this.faithWave = new Float32Array(RELIGIONS.length);
-      this.activePolEra = (Math.random() * COALITIONS.length) | 0;
-      this.activeFaithEra = (Math.random() * RELIGIONS.length) | 0;
-      this.polEraTimer = randRange(10, 18);
-      this.faithEraTimer = randRange(14, 24);
+      this.activePolEra = (this.random() * COALITIONS.length) | 0;
+      this.activeFaithEra = (this.random() * RELIGIONS.length) | 0;
+      this.polEraTimer = this.randRange(10, 18);
+      this.faithEraTimer = this.randRange(14, 24);
       this.polWave[this.activePolEra] = 0.9;
       this.faithWave[this.activeFaithEra] = 0.85;
 
@@ -612,6 +628,7 @@
 
       this.hotspots = this._createHotspots();
       this._buildTerrain();
+      this.community=new Community(this);
       this._seedPopulation();
       this._recordHistory();
     }
@@ -622,7 +639,7 @@
       const W = this.worldW;
       const D = this.worldD;
       const grid = this.terrainGrid;
-      const baseSeed = ((Math.random() * 0x7fffffff) | 0) ^ 0x9e3779b9;
+      const baseSeed = ((this.random() * 0x7fffffff) | 0) ^ 0x9e3779b9;
 
       this.watershed = makeWatershed(this, baseSeed);
       this._spacePlazas();
@@ -705,8 +722,8 @@
         const len = Math.hypot(dxS, dzS) || 1;
         const tx = dxS / len;
         const tz = dzS / len;
-        const width = randRange(95, 165);
-        const bend = randRange(-0.22, 0.22) * len;
+        const width = this.randRange(95, 165);
+        const bend = this.randRange(-0.22, 0.22) * len;
         const pad = Math.abs(bend) + width * 2.8;
         shoulders.push({
           ax: A.x,
@@ -718,7 +735,7 @@
           len,
           bend,
           width,
-          saddleH: randRange(24, 38),
+          saddleH: this.randRange(24, 38),
           seed: baseSeed + 1009 + shoulders.length * 61,
           minX: Math.min(A.x, B.x) - pad,
           maxX: Math.max(A.x, B.x) + pad,
@@ -732,8 +749,8 @@
       let fAttempts = 0;
       while (features.length < 68 && fAttempts < 420) {
         fAttempts++;
-        const fx = randRange(90, W - 90);
-        const fz = randRange(90, D - 90);
+        const fx = this.randRange(90, W - 90);
+        const fz = this.randRange(90, D - 90);
         let clear = true;
         for (let h = 0; h < this.hotspots.length; h++) {
           const s = this.hotspots[h];
@@ -744,22 +761,22 @@
         }
         if (!clear) continue;
         const idxF = features.length;
-        const rot = randRange(0, Math.PI);
+        const rot = this.randRange(0, Math.PI);
         let sigmaX, sigmaZ, amp;
         if (idxF < 14) {
-          sigmaX = randRange(110, 210);
-          sigmaZ = sigmaX * randRange(0.35, 0.70);
-          amp = -randRange(16, 32);
+          sigmaX = this.randRange(110, 210);
+          sigmaZ = sigmaX * this.randRange(0.35, 0.70);
+          amp = -this.randRange(16, 32);
         } else if (idxF < 32) {
-          sigmaX = randRange(85, 175);
-          sigmaZ = sigmaX * randRange(0.45, 0.80);
-          amp = randRange(14, 30);
+          sigmaX = this.randRange(85, 175);
+          sigmaZ = sigmaX * this.randRange(0.45, 0.80);
+          amp = this.randRange(14, 30);
         } else {
-          sigmaX = randRange(34, 78);
-          sigmaZ = sigmaX * randRange(0.45, 0.90);
-          amp = (idxF % 2 === 0 ? 1 : -1) * randRange(9, 18);
+          sigmaX = this.randRange(34, 78);
+          sigmaZ = sigmaX * this.randRange(0.45, 0.90);
+          amp = (idxF % 2 === 0 ? 1 : -1) * this.randRange(9, 18);
         }
-        const lobeAmp = randRange(0.14, 0.30);
+        const lobeAmp = this.randRange(0.14, 0.30);
         features.push({
           x: fx,
           z: fz,
@@ -767,9 +784,9 @@
           sa: Math.sin(rot),
           sigmaX,
           sigmaZ,
-          lobeFreq: Math.random() < 0.5 ? 2 : 3,
+          lobeFreq: this.random() < 0.5 ? 2 : 3,
           lobeAmp,
-          lobePhase: randRange(0, Math.PI * 2),
+          lobePhase: this.randRange(0, Math.PI * 2),
           maxR: sigmaX * (1 + lobeAmp) * 2.8,
           amp
         });
@@ -778,29 +795,29 @@
       const hillShapes = [];
       for (let i = 0; i < this.hotspots.length; i++) {
         const s = this.hotspots[i];
-        s.hillHeight = randRange(58, 76);
-        const rot = randRange(0, Math.PI);
+        s.hillHeight = this.randRange(58, 76);
+        const rot = this.randRange(0, Math.PI);
         const ca = Math.cos(rot);
         const sa = Math.sin(rot);
         const toCx = W * 0.5 - s.x;
         const toCz = D * 0.5 - s.z;
         const lcx = toCx * ca + toCz * sa;
         const lcz = -toCx * sa + toCz * ca;
-        const rampA = Math.atan2(lcz, lcx) + randRange(-0.45, 0.45);
-        const rampB = rampA + randRange(Math.PI * 0.72, Math.PI * 1.28);
+        const rampA = Math.atan2(lcz, lcx) + this.randRange(-0.45, 0.45);
+        const rampB = rampA + this.randRange(Math.PI * 0.72, Math.PI * 1.28);
         hillShapes.push({
           ca,
           sa,
           rampA,
           rampB,
-          aspectX: randRange(0.74, 1.34),
-          aspectZ: randRange(0.72, 1.30),
-          a2: randRange(0.12, 0.24),
-          a3: randRange(0.08, 0.19),
-          a5: randRange(0.04, 0.11),
-          p2: randRange(0, Math.PI * 2),
-          p3: randRange(0, Math.PI * 2),
-          p5: randRange(0, Math.PI * 2)
+          aspectX: this.randRange(0.74, 1.34),
+          aspectZ: this.randRange(0.72, 1.30),
+          a2: this.randRange(0.12, 0.24),
+          a3: this.randRange(0.08, 0.19),
+          a5: this.randRange(0.04, 0.11),
+          p2: this.randRange(0, Math.PI * 2),
+          p3: this.randRange(0, Math.PI * 2),
+          p5: this.randRange(0, Math.PI * 2)
         });
       }
 
@@ -1103,10 +1120,12 @@
     _avoidProps(p,steer) {
       const nearby=this.propCells[(Math.floor(p.z/48)+1)*this.propCols+Math.floor(p.x/48)+1];
       if(!nearby) return;
-      for(const o of nearby) {
+      for(let i=0;i<nearby.length;i++) {
+        const o=nearby[i];
         const dx=p.x-o.x,dz=p.z-o.z,rr=o.r+(p.r||6.5)+1;
         const d2=dx*dx+dz*dz;
-        if(d2>(rr+18)**2) continue;
+        const reach=steer?rr+18:rr;
+        if(d2>=reach*reach) continue;
         const d=Math.sqrt(d2),nx=d?dx/d:1,nz=d?dz/d:0;
         const inward=-(p.vx*nx+p.vz*nz);
         if(!steer && d<rr) {
@@ -1188,11 +1207,11 @@
       const polBiases = [0, 1, 2, 3, 4];
       const faithBiases = [0, 1, 2, 3, 4];
       for (let i = polBiases.length - 1; i > 0; i--) {
-        const j = (Math.random() * (i + 1)) | 0;
+        const j = (this.random() * (i + 1)) | 0;
         const t = polBiases[i]; polBiases[i] = polBiases[j]; polBiases[j] = t;
       }
       for (let i = faithBiases.length - 1; i > 0; i--) {
-        const j = (Math.random() * (i + 1)) | 0;
+        const j = (this.random() * (i + 1)) | 0;
         const t = faithBiases[i]; faithBiases[i] = faithBiases[j]; faithBiases[j] = t;
       }
 
@@ -1208,8 +1227,8 @@
           let best = null;
           let bestD = -1;
           for (let t = 0; t < 48; t++) {
-            const cx = randRange(marginX, this.worldW - marginX);
-            const cz = randRange(marginZ, this.worldD - marginZ);
+            const cx = this.randRange(marginX, this.worldW - marginX);
+            const cz = this.randRange(marginZ, this.worldD - marginZ);
             let nearest = Infinity;
             for (let k = 0; k < placed.length; k++) {
               const d = Math.hypot(cx - placed[k][0], cz - placed[k][1]);
@@ -1222,7 +1241,7 @@
             }
           }
           if (valid.length > 0) {
-            chosen = valid[(Math.random() * valid.length) | 0];
+            chosen = valid[(this.random() * valid.length) | 0];
           } else if (round === 5) {
             chosen = best;
           } else {
@@ -1243,18 +1262,18 @@
           z,
           vx: 0,
           vz: 0,
-          radius: randRange(390, 460),
+          radius: this.randRange(390, 460),
           hallRadius: 58,
-          baseRichness: randRange(1.0, 1.38),
+          baseRichness: this.randRange(1.0, 1.38),
           richness: 1.0,
           crowdMult: 1.0,
           pop: 0,
           polCounts: new Int32Array(COALITIONS.length),
           relCounts: new Int32Array(RELIGIONS.length),
-          phase: randRange(0, Math.PI * 2),
-          polBias: i < 5 ? polBiases[i] : (Math.random() * COALITIONS.length) | 0,
+          phase: this.randRange(0, Math.PI * 2),
+          polBias: i < 5 ? polBiases[i] : (this.random() * COALITIONS.length) | 0,
           homePolBias: 0,
-          faithBias: i < 5 ? faithBiases[i] : (Math.random() * RELIGIONS.length) | 0,
+          faithBias: i < 5 ? faithBiases[i] : (this.random() * RELIGIONS.length) | 0,
           alliance: i < 3 ? 0 : 1,
           homeAlliance: i < 3 ? 0 : 1,
           homeFlag: null,
@@ -1278,21 +1297,21 @@
     _seedPopulation() {
       for (let i = 0; i < START_POP; i++) {
         const spot = this.hotspots[i % this.hotspots.length];
-        const nearHotspot = Math.random() < 0.65;
+        const nearHotspot = this.random() < 0.65;
         let x = 0;
         let z = 0;
         let bestS = Infinity;
         for (let attempt = 0; attempt < 18; attempt++) {
           let cx, cz;
           if (nearHotspot) {
-            const g = Math.sqrt(-2 * Math.log(Math.max(1e-4, Math.random())));
+            const g = Math.sqrt(-2 * Math.log(Math.max(1e-4, this.random())));
             const r = g * spot.radius * 0.56;
-            const a = randRange(0, Math.PI * 2);
+            const a = this.randRange(0, Math.PI * 2);
             cx = clamp(spot.x + Math.cos(a) * r, 24, this.worldW - 24);
             cz = clamp(spot.z + Math.sin(a) * r, 24, this.worldD - 24);
           } else {
-            cx = randRange(24, this.worldW - 24);
-            cz = randRange(24, this.worldD - 24);
+            cx = this.randRange(24, this.worldW - 24);
+            cz = this.randRange(24, this.worldD - 24);
           }
           for (let h = 0; h < this.hotspots.length; h++) {
             const s = this.hotspots[h];
@@ -1300,8 +1319,8 @@
             const dz = cz - s.z;
             const dist = Math.hypot(dx, dz);
             if (dist < s.hallRadius + 12) {
-              const ang = dist > 1e-3 ? Math.atan2(dz, dx) : randRange(0, Math.PI * 2);
-              const pushR = s.hallRadius + randRange(14, 34);
+              const ang = dist > 1e-3 ? Math.atan2(dz, dx) : this.randRange(0, Math.PI * 2);
+              const pushR = s.hallRadius + this.randRange(14, 34);
               cx = clamp(s.x + Math.cos(ang) * pushR, 24, this.worldW - 24);
               cz = clamp(s.z + Math.sin(ang) * pushR, 24, this.worldD - 24);
             }
@@ -1317,22 +1336,22 @@
           if (sl <= SLOPE_OK) break;
         }
 
-        const sex = Math.random() < 0.5 ? "F" : "M";
-        const age = randRange(2, 68);
-        const lifespan = randRange(74, 98);
-        const wealth = Math.exp(randRange(1.3, 4.1));
+        const sex = this.random() < 0.5 ? "F" : "M";
+        const age = this.randRange(2, 68);
+        const lifespan = this.randRange(74, 98);
+        const wealth = Math.exp(this.randRange(1.3, 4.1));
         const initLifeFrac = age / Math.max(1, lifespan);
         const initVit = clamp((lifespan - 70) / 32, 0, 1);
         const initWealthAdj = wealth < 12 ? -0.14 : wealth > 45 ? 0.06 : 0;
         const initAgeWear = Math.max(0, initLifeFrac - 0.32) * 0.45 + (age < 4 ? 0.06 : 0);
-        const health = clamp(0.84 + initVit * 0.14 + initWealthAdj - initAgeWear + randRange(-0.10, 0.08), 0.32, 0.99);
+        const health = clamp(0.84 + initVit * 0.14 + initWealthAdj - initAgeWear + this.randRange(-0.10, 0.08), 0.32, 0.99);
         const religion =
-          nearHotspot && Math.random() < 0.35
+          nearHotspot && this.random() < 0.35
             ? spot.faithBias
-            : (Math.random() * RELIGIONS.length) | 0;
+            : (this.random() * RELIGIONS.length) | 0;
         const politics = this._pickInitialCoalition(wealth, age, religion, nearHotspot ? spot.polBias : -1);
         const moral = this._pickInitialMoral(politics, religion, wealth);
-        const surname = pick(LAST_NAMES);
+        const surname = this.pick(LAST_NAMES);
 
         let originSpot = null;
         let bestOriginD2 = Infinity;
@@ -1382,8 +1401,8 @@
     }
 
     _pickInitialMoral(politics, religion, wealth) {
-      if (Math.random() < 0.42) {
-        return (Math.random() * MORALS.length) | 0;
+      if (this.random() < 0.42) {
+        return (this.random() * MORALS.length) | 0;
       }
       const w = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
       if (politics === 0) { w[1] += 1.2; w[0] += 0.9; }
@@ -1397,36 +1416,36 @@
       else if (wealth > 55) w[3] += 0.4;
       let sum = 0;
       for (let i = 0; i < w.length; i++) sum += w[i];
-      let r = Math.random() * sum;
+      let r = this.random() * sum;
       for (let i = 0; i < w.length; i++) {
         r -= w[i];
         if (r <= 0) return i;
       }
-      return (Math.random() * MORALS.length) | 0;
+      return (this.random() * MORALS.length) | 0;
     }
 
     _pickChildMoral(mother, father) {
-      if (Math.random() < 0.75) {
-        return Math.random() < 0.5 ? (mother.moral | 0) : (father.moral | 0);
+      if (this.random() < 0.75) {
+        return this.random() < 0.5 ? (mother.moral | 0) : (father.moral | 0);
       }
       const p = this.scenario;
       const trust = this.socialTrust !== undefined ? this.socialTrust : 0.68;
       if (p === "dictatorship" || p === "colonization" || p === "techno_lords") {
-        return Math.random() < 0.55 ? 2 : (Math.random() < 0.5 ? 1 : 3);
+        return this.random() < 0.55 ? 2 : (this.random() < 0.5 ? 1 : 3);
       }
       if (p === "mad_max" || p === "full_chaos" || trust < 0.35) {
-        return Math.random() < 0.55 ? 4 : 3;
+        return this.random() < 0.55 ? 4 : 3;
       }
       if (p === "theocracy" || p === "revival" || p === "holy_war") {
-        return Math.random() < 0.60 ? 5 : 4;
+        return this.random() < 0.60 ? 5 : 4;
       }
       if (p === "altruism" || p === "democracy" || p === "socialism" || trust > 0.72) {
-        return Math.random() < 0.55 ? 0 : 1;
+        return this.random() < 0.55 ? 0 : 1;
       }
       if (p === "secularism") {
-        return Math.random() < 0.55 ? 2 : 1;
+        return this.random() < 0.55 ? 2 : 1;
       }
-      return (Math.random() * MORALS.length) | 0;
+      return (this.random() * MORALS.length) | 0;
     }
 
     _pickInitialCoalition(wealth, age, religion, spotBias = -1) {
@@ -1442,7 +1461,7 @@
       }
       let sum = 0;
       for (let i = 0; i < w.length; i++) sum += w[i];
-      let r = Math.random() * sum;
+      let r = this.random() * sum;
       for (let i = 0; i < w.length; i++) {
         r -= w[i];
         if (r <= 0) return i;
@@ -1468,20 +1487,20 @@
           }
         }
         const avail = namePool.filter((fn) => !takenFirst.has(fn));
-        first = pick(avail.length > 0 ? avail : namePool);
+        first = this.pick(avail.length > 0 ? avail : namePool);
       } else {
-        first = pick(namePool);
+        first = this.pick(namePool);
       }
       const name = `${first} ${opts.surname}`;
-      const angle = randRange(0, Math.PI * 2);
-      const speed = randRange(12, 24);
+      const angle = this.randRange(0, Math.PI * 2);
+      const speed = this.randRange(12, 24);
       const vx = Math.cos(angle) * speed;
       const vz = Math.sin(angle) * speed;
 
-      let polStrength = clamp(opts.polStrength !== undefined ? opts.polStrength : randRange(0.28, 0.96), 0.15, 1.0);
-      let faithStrength = clamp(opts.faithStrength !== undefined ? opts.faithStrength : randRange(0.28, 0.96), 0.15, 1.0);
-      let moralStrength = clamp(opts.moralStrength !== undefined ? opts.moralStrength : randRange(0.32, 0.96), 0.18, 1.0);
-      const moral = opts.moral !== undefined ? (opts.moral | 0) : ((Math.random() * MORALS.length) | 0);
+      let polStrength = clamp(opts.polStrength !== undefined ? opts.polStrength : this.randRange(0.28, 0.96), 0.15, 1.0);
+      let faithStrength = clamp(opts.faithStrength !== undefined ? opts.faithStrength : this.randRange(0.28, 0.96), 0.15, 1.0);
+      let moralStrength = clamp(opts.moralStrength !== undefined ? opts.moralStrength : this.randRange(0.32, 0.96), 0.18, 1.0);
+      const moral = opts.moral !== undefined ? (opts.moral | 0) : ((this.random() * MORALS.length) | 0);
       if (opts.age < 15) {
         polStrength = clamp(polStrength * 0.45, 0.16, 0.45);
         faithStrength = clamp(faithStrength * 0.45, 0.16, 0.45);
@@ -1514,7 +1533,7 @@
         generation: opts.generation,
         originCityId: opts.originCityId !== undefined ? opts.originCityId : -1,
         originName: opts.originName || "Frontier",
-        patriotism: clamp(randRange(0.28, 0.82) + moralStrength * 0.14 - (opts.originCityId === undefined || opts.originCityId < 0 ? 0.12 : 0), 0.1, 1.0),
+        patriotism: clamp(this.randRange(0.28, 0.82) + moralStrength * 0.14 - (opts.originCityId === undefined || opts.originCityId < 0 ? 0.12 : 0), 0.1, 1.0),
         alive: true,
         birthYear: this.year - opts.age,
         deathYear: null,
@@ -1543,15 +1562,18 @@
         trailHead: 0,
         infected: 0,
         immune: 0,
-        birthCooldown: randRange(0, 1.2),
+        birthCooldown: this.randRange(0, 1.2),
         bondCooldown: opts.bondCooldown || 0,
         religionCooldown: 0,
         politicsCooldown: 0,
         moralCooldown: 0,
         _careChatCd: 0,
         _moralChatCd: 0,
-        _migChatCd: 0,
-        _lastCityId: -1,
+        _crossing:null, _crossSide:0, _mobId:-1, _reliefRequest:0,
+        homeId:-1, ancestryId:-1, _news:null, decisions:[], ties:null,
+        nextConversation:0, inheritedStrain:0, job:null, wageFactor:1,
+        movePlan:null, faithReason:null, partyReason:null,
+
         _clashCd: 0,
         _fightTimer: 0,
         _fightTargetId: null,
@@ -1559,6 +1581,7 @@
         _fightCircleDir: 1,
         _fightSparked: false,
         _fightPending: false,
+        _fightReaction: 0,
         grievance: 0, loyalty: 0.5, gratitude: 0,
         fights: null,
         _fleeTimer: 0,
@@ -1588,6 +1611,10 @@
       };
 
       keepOnLand(person, this.watershed);
+      person.homeId=person.originCityId;
+      person._news={faith:person.religion,party:person.politics,visit:null};
+
+      person.ancestryId=person.originCityId;
       this.people.push(person);
       this.archive.set(id, person);
       if (person.generation > this.maxGen) {
@@ -1693,6 +1720,8 @@
         const f = this._fightRecord(person);
         const damage = won ? winnerLoss : loserLoss;
         f[won ? "wins" : "losses"]++;
+        // Signed pose strength waits for the bout to end, then decays over 1.8 seconds.
+        person._fightReaction = won ? 1 : -1;
         f.injury = Math.min(1, f.injury + damage * 3);
         f.confidence = won ? Math.min(1, f.confidence + 0.38) : f.confidence * 0.4;
         f.fear = won ? f.fear * 0.6 : Math.min(1, f.fear + 0.45);
@@ -1723,11 +1752,12 @@
     }
 
     _resolveFight(p, other, conflictActive, lethalityScale) {
+      this.community.connect(p,other,-0.75);
       // Real scuffle damage + scenario spoils/conversions + population-floored casualties
       const dmgBase = (this.activePreset === "city_war" || this.activePreset === "holy_war" || this.activePreset === "bread_riot" || this.activePreset === "mad_max" || this.activePreset === "full_chaos" || this.government === "colonization" || this.government === "techno_lords")
         ? 0.24
         : conflictActive ? 0.17 : 0.08;
-      const loserFirst = (p.health + randRange(-0.18, 0.18)) < other.health;
+      const loserFirst = (p.health + this.randRange(-0.18, 0.18)) < other.health;
       const winner = loserFirst ? other : p;
       const loser = loserFirst ? p : other;
       const winnerBefore = winner.health;
@@ -1738,7 +1768,7 @@
         const nextHp = victim.health - dmg;
         if (lethalityScale > 0) {
           victim.health = Math.max(0, nextHp);
-          if (victim.health <= 0.02 || (victim.health < 0.26 && Math.random() < 0.18 * lethalityScale)) {
+          if (victim.health <= 0.02 || (victim.health < 0.26 && this.random() < 0.18 * lethalityScale)) {
             victim.health = 0.01;
             victim._deathCause = "combat";
           }
@@ -1746,8 +1776,8 @@
           victim.health = Math.max(Math.min(0.18, victim.health), nextHp);
         }
       };
-      applyCombatHit(loser, randRange(dmgBase * 0.75, dmgBase * 1.25));
-      applyCombatHit(winner, randRange(dmgBase * 0.25, dmgBase * 0.65));
+      applyCombatHit(loser, this.randRange(dmgBase * 0.75, dmgBase * 1.25));
+      applyCombatHit(winner, this.randRange(dmgBase * 0.25, dmgBase * 0.65));
 
       if (this.activePreset === "bread_riot" || this.activePreset === "revolution" || this.activePreset === "mad_max" || this.activePreset === "full_chaos" || this.government === "techno_lords") {
         const lootCap = (this.activePreset === "mad_max" || this.activePreset === "full_chaos") ? 22 : 16;
@@ -1759,7 +1789,8 @@
           transferred = loot;
         }
       }
-      if (this.activePreset === "holy_war" && loser.health > 0.10 && loser.religion !== winner.religion && Math.random() < 0.28) {
+      if (this.activePreset === "holy_war" && loser.health > 0.10 && loser.religion !== winner.religion && this.random() < 0.28) {
+        loser.faithReason="forced conversion";
         loser.religion = winner.religion;
         loser.conversions++;
         loser.religionCooldown = 14;
@@ -1769,7 +1800,8 @@
           text: `Adopted ${RELIGIONS[winner.religion].name} during Holy War`,
           color: RELIGIONS[winner.religion].color
         });
-      } else if (this.activePreset === "revolution" && loser.health > 0.10 && loser.politics !== winner.politics && Math.random() < 0.28) {
+      } else if (this.activePreset === "revolution" && loser.health > 0.10 && loser.politics !== winner.politics && this.random() < 0.28) {
+        loser.partyReason="defeat in a clash";
         loser.politics = winner.politics;
         loser.polShifts++;
         loser.politicsCooldown = 10;
@@ -1784,7 +1816,7 @@
       this._recordFightOutcome(p, winner, loser, winnerBefore - winner.health, loserBefore - loser.health, faction, transferred);
       const spots = this.hotspots;
       const spotCount = spots.length;
-      if (loser.health > 0.02 && loser.migrateTimer <= 0 && spotCount > 1 && Math.random() < (conflictActive ? 0.12 : 0.25)) {
+      if (loser.health > 0.02 && loser.migrateTimer <= 0 && spotCount > 1 && this.random() < (conflictActive ? 0.12 : 0.25)) {
         let friendSpot = -1;
         let bestFriendScore = -1;
         for (let h = 0; h < spotCount; h++) {
@@ -1796,8 +1828,9 @@
           }
         }
         if (friendSpot >= 0) {
+          loser.movePlan={to:friendSpot,time:this._civicTime,reason:"displacement after a fight"};
           loser.migrateSpotId = friendSpot;
-          loser.migrateTimer = randRange(7, 12);
+          loser.migrateTimer = this.randRange(7, 12);
           this._fightLog(loser, "Migration", `Seeking refuge in ${spots[friendSpot].name}`);
         }
       }
@@ -1845,7 +1878,7 @@
         z,
         color,
         age: 0,
-        duration: type === "tribute" ? 3.8 : type === "death" ? 2.1 : type === "birth" ? 2.6 : (type === "pair" || type === "shift" || type === "convert" || type === "illness") ? 2.0 : 0.9,
+        duration: type === "tribute" ? 7.2 : type === "death" ? 2.1 : type === "birth" ? 2.6 : (type === "pair" || type === "shift" || type === "convert" || type === "illness") ? 2.0 : 0.9,
         maxRadius: radius,
         personId,
         snap
@@ -1874,7 +1907,7 @@
       const byKind = this._recentChatByKind || (this._recentChatByKind = Object.create(null));
       const recent = byKind[kind] || (byKind[kind] = []);
       const fresh = pool.filter((s) => !recent.includes(s));
-      const chosen = pick(fresh.length ? fresh : pool);
+      const chosen = this.pick(fresh.length ? fresh : pool);
       const maxKeep = Math.min(Math.max(1, pool.length - 1), 12);
       recent.push(chosen);
       while (recent.length > maxKeep) recent.shift();
@@ -2178,7 +2211,7 @@
       const dramaActive = this.isDramaChatFocusActive();
       const isDramaEv = DRAMA_EVENT_KINDS.has(kind) || (kind === "gift" && this.activePreset === "altruism");
       if (dramaActive && !isDramaEv) {
-        if (Math.random() < 0.88) return;
+        if (this.random() < 0.88) return;
         if ((this._routineEmitted || 0) * 4 >= Math.max(1, this._dramaEmitted || 0)) {
           return;
         }
@@ -2285,108 +2318,6 @@
       return themes;
     }
 
-    _sampleCityAmbientChats(dt) {
-      if (!this.people || this.people.length === 0) return;
-      const focusOn = this.isDramaChatFocusActive();
-      const stepPeriod = focusOn ? 0.24 : 0.42;
-      const samplesPerTick = focusOn ? 4 : 3;
-      this._ambientSampleAccum = (this._ambientSampleAccum || 0) + dt;
-      let loops = 0;
-      while (this._ambientSampleAccum >= stepPeriod && loops < 3) {
-        this._ambientSampleAccum -= stepPeriod;
-        loops++;
-        const n = this.people.length;
-        const shockCat = (this.shock && this.shock.remaining > 0) ? `shock_${this.shock.type}` : null;
-        const dramaThemes = this.getActiveDramaChatThemes();
-        const hasDrama = dramaThemes.length > 0 || Boolean(shockCat);
-        for (let s = 0; s < samplesPerTick; s++) {
-          const p = this.people[(Math.random() * n) | 0];
-          if (!p || !p.alive || p.age < 16) continue;
-          const dramaEligible = [];
-          if (shockCat) dramaEligible.push(shockCat);
-          for (let d = 0; d < dramaThemes.length; d++) dramaEligible.push(dramaThemes[d]);
-
-          const everydayEligible = [];
-          if (p.partner && p.partner.alive && Math.hypot(p.x - p.partner.x, p.z - p.partner.z) < 48) {
-            everydayEligible.push("couple");
-          }
-          if (p.age >= 18 && p.childrenIds && p.childrenIds.length > 0) {
-            let hasToddler = false;
-            let hasYouth = false;
-            for (let k = 0; k < p.childrenIds.length; k++) {
-              const ch = this.archive.get(p.childrenIds[k]);
-              if (ch && ch.alive && ch.age < 16 && Math.hypot(p.x - ch.x, p.z - ch.z) < 42) {
-                if (ch.age < 4) hasToddler = true;
-                else hasYouth = true;
-              }
-            }
-            if (hasToddler) everydayEligible.push("toddler");
-            if (hasYouth) everydayEligible.push("youth");
-          }
-          const cx = clamp((p.x / CELL_SIZE) | 0, 0, this.cols - 1);
-          const cz = clamp((p.z / CELL_SIZE) | 0, 0, this.slices - 1);
-          let other = null;
-          let bestD2 = 48 * 48;
-          let idx = this.cellHead[cz * this.cols + cx];
-          let hops = 0;
-          while (idx !== -1 && hops < 12) {
-            const cand = this.people[idx];
-            idx = this.nextInCell[idx];
-            hops++;
-            if (!cand || cand.id === p.id) continue;
-            const dx = p.x - cand.x;
-            const dz = p.z - cand.z;
-            const d2 = dx * dx + dz * dz;
-            if (d2 < bestD2) {
-              bestD2 = d2;
-              other = cand;
-            }
-          }
-          if (other) {
-            if (!p.partner && !other.partner && p.sex !== other.sex && p.age >= 18 && other.age >= 18) {
-              everydayEligible.push("courting");
-            }
-            if (other.politics !== p.politics) {
-              everydayEligible.push("debate");
-            } else {
-              everydayEligible.push("coalition");
-            }
-            if (other.religion !== p.religion) {
-              everydayEligible.push("interfaith");
-            }
-            if (other.moral !== p.moral && (Math.random() < 0.45 || hasDrama)) {
-              dramaEligible.push("moral_dilemma");
-            }
-          }
-          if (p.age >= 68) everydayEligible.push("elder");
-          if (p.wealth < 15) everydayEligible.push("struggle");
-          if (p.wealth > 180) everydayEligible.push("affluent");
-          if (other || everydayEligible.length === 0) everydayEligible.push("civic");
-
-          if (hasDrama) {
-            const baseDramaPool = [];
-            if (shockCat) baseDramaPool.push(shockCat, shockCat);
-            for (let d = 0; d < dramaThemes.length; d++) baseDramaPool.push(dramaThemes[d], dramaThemes[d]);
-            if (other && other.moral !== p.moral && Math.random() < 0.25) baseDramaPool.push("moral_dilemma");
-            if (Math.random() < 0.84 && baseDramaPool.length > 0) {
-              this.recordAmbientChat(pick(baseDramaPool));
-            } else if (everydayEligible.length > 0 && (this._routineEmitted || 0) * 4 < Math.max(4, this._dramaEmitted || 0)) {
-              this.recordAmbientChat(pick(everydayEligible));
-            } else if (baseDramaPool.length > 0) {
-              this.recordAmbientChat(pick(baseDramaPool));
-            }
-          } else {
-            const calmPool = Math.random() < 0.16 && dramaEligible.includes("moral_dilemma")
-              ? ["moral_dilemma"]
-              : everydayEligible;
-            if (calmPool.length > 0) {
-              this.recordAmbientChat(pick(calmPool));
-            }
-          }
-        }
-      }
-    }
-
     triggerShock(type) {
       const durations = { boom: 14, famine: 12, plague: 13 };
       const dur = durations[type] || 12;
@@ -2395,9 +2326,9 @@
       if (type === "plague" && this.people.length > 0) {
         const patientCount = Math.min(35, Math.max(6, Math.floor(this.people.length * 0.015)));
         for (let i = 0; i < patientCount; i++) {
-          const p = this.people[(Math.random() * this.people.length) | 0];
+          const p = this.people[(this.random() * this.people.length) | 0];
           if (p.immune <= 0) {
-            p.infected = randRange(5, 8);
+            p.infected = this.randRange(5, 8);
             this._pushLog(p, `Year ${Math.floor(this.year)}: Contracted outbreak illness`, {
               type: "illness",
               badge: "Outbreak",
@@ -2613,8 +2544,8 @@
       let isLiberation = false;
 
       if (preset === "bread_riot") {
-        originSpot = sortedByRich[sortedByRich.length - 1 - ((Math.random() * 2) | 0)];
-        targetSpot = sortedByRich[(Math.random() * 2) | 0];
+        originSpot = sortedByRich[sortedByRich.length - 1 - ((this.random() * 2) | 0)];
+        targetSpot = sortedByRich[(this.random() * 2) | 0];
         label = "Bread Rioters";
         groupKey = "wealth:poor";
         color = "#f97316";
@@ -2624,11 +2555,11 @@
         const sideSpots = spots.filter((s) => s.alliance === flipSide);
         const oppSpots = spots.filter((s) => s.alliance !== flipSide);
         if (sideSpots.length > 0 && oppSpots.length > 0) {
-          originSpot = sideSpots[(Math.random() * sideSpots.length) | 0];
+          originSpot = sideSpots[(this.random() * sideSpots.length) | 0];
           const libTargets = oppSpots.filter((s) => s.capturedByCityId >= 0 && s.homeAlliance === flipSide);
-          targetSpot = (libTargets.length > 0 && Math.random() < 0.65)
-            ? libTargets[(Math.random() * libTargets.length) | 0]
-            : oppSpots[(Math.random() * oppSpots.length) | 0];
+          targetSpot = (libTargets.length > 0 && this.random() < 0.65)
+            ? libTargets[(this.random() * libTargets.length) | 0]
+            : oppSpots[(this.random() * oppSpots.length) | 0];
           isLiberation = targetSpot.capturedByCityId >= 0 && targetSpot.homeAlliance === flipSide;
           side = flipSide;
           alliance = flipSide;
@@ -2639,7 +2570,7 @@
         } else {
           const occupied = spots.filter((s) => s.capturedByCityId >= 0 && s.homeFlag);
           if (!occupied.length) return null;
-          targetSpot = occupied[(Math.random() * occupied.length) | 0];
+          targetSpot = occupied[(this.random() * occupied.length) | 0];
           originSpot = targetSpot;
           isLiberation = true;
           side = targetSpot.homeAlliance;
@@ -2652,11 +2583,11 @@
         }
       } else if (preset === "holy_war") {
         const flipFaith = ((this._nextMobId || 1) % 2);
-        const fId = flipFaith === 0 ? 0 : (Math.random() < 0.55 ? 1 : 3);
+        const fId = flipFaith === 0 ? 0 : (this.random() < 0.55 ? 1 : 3);
         const ownSpots = spots.filter((s) => s.faithBias === fId);
         const foeSpots = spots.filter((s) => s.faithBias !== fId);
-        originSpot = ownSpots.length ? ownSpots[(Math.random() * ownSpots.length) | 0] : spots[(Math.random() * spots.length) | 0];
-        targetSpot = foeSpots.length ? foeSpots[(Math.random() * foeSpots.length) | 0] : spots[spots.length - 1 - originSpot.id];
+        originSpot = ownSpots.length ? ownSpots[(this.random() * ownSpots.length) | 0] : spots[(this.random() * spots.length) | 0];
+        targetSpot = foeSpots.length ? foeSpots[(this.random() * foeSpots.length) | 0] : spots[spots.length - 1 - originSpot.id];
         side = flipFaith;
         groupKey = `rel:${fId}`;
         label = RELIGIONS[fId] ? `${RELIGIONS[fId].name} Crusade` : "Holy Crusade";
@@ -2667,8 +2598,8 @@
         if (isInsurgent) {
           const consSpots = spots.filter((s) => s.polBias === 3 || s.polBias === 4);
           const freeSpots = spots.filter((s) => s.polBias === 0 || s.polBias === 1);
-          originSpot = freeSpots.length ? freeSpots[(Math.random() * freeSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
-          targetSpot = consSpots.length ? consSpots[(Math.random() * consSpots.length) | 0] : sortedByRich[0];
+          originSpot = freeSpots.length ? freeSpots[(this.random() * freeSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          targetSpot = consSpots.length ? consSpots[(this.random() * consSpots.length) | 0] : sortedByRich[0];
           side = 0;
           groupKey = "pol:0";
           label = "Revolutionaries";
@@ -2677,7 +2608,7 @@
         } else {
           const freeSpots = spots.filter((s) => s.polBias === 0 || s.polBias === 1);
           originSpot = sortedByRich[0];
-          targetSpot = freeSpots.length ? freeSpots[(Math.random() * freeSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          targetSpot = freeSpots.length ? freeSpots[(this.random() * freeSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
           side = 1;
           groupKey = "pol:3";
           label = "Loyalist Guard";
@@ -2690,7 +2621,7 @@
           const trSpots = spots.filter((s) => s.polBias === 4 || s.polBias === 3);
           const opp = spots.filter((s) => s.polBias !== 4);
           originSpot = trSpots.length ? trSpots[0] : spots[0];
-          targetSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : spots[spots.length - 1];
+          targetSpot = opp.length ? opp[(this.random() * opp.length) | 0] : spots[spots.length - 1];
           side = 0;
           groupKey = "pol:4";
           label = "State Patrol";
@@ -2699,8 +2630,8 @@
         } else {
           const resSpots = spots.filter((s) => s.polBias === 0 || s.polBias === 1);
           const stateSpots = spots.filter((s) => s.polBias === 4 || s.polBias === 3);
-          originSpot = resSpots.length ? resSpots[(Math.random() * resSpots.length) | 0] : spots[spots.length - 1];
-          targetSpot = stateSpots.length ? stateSpots[(Math.random() * stateSpots.length) | 0] : spots[0];
+          originSpot = resSpots.length ? resSpots[(this.random() * resSpots.length) | 0] : spots[spots.length - 1];
+          targetSpot = stateSpots.length ? stateSpots[(this.random() * stateSpots.length) | 0] : spots[0];
           side = 1;
           groupKey = "pol:0";
           label = "Resistance Cell";
@@ -2712,8 +2643,8 @@
         const metSpots = spots.filter((s) => s.isMetropole);
         const frSpots = spots.filter((s) => !s.isMetropole);
         if (isImperial) {
-          originSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
-          targetSpot = frSpots.length ? frSpots[(Math.random() * frSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          originSpot = metSpots.length ? metSpots[(this.random() * metSpots.length) | 0] : sortedByRich[0];
+          targetSpot = frSpots.length ? frSpots[(this.random() * frSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
           side = 0;
           groupKey = "pol:3";
           label = "Imperial Expedition";
@@ -2721,8 +2652,8 @@
           newPolBias = 3;
           newFaithBias = 0;
         } else {
-          originSpot = frSpots.length ? frSpots[(Math.random() * frSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
-          targetSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
+          originSpot = frSpots.length ? frSpots[(this.random() * frSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          targetSpot = metSpots.length ? metSpots[(this.random() * metSpots.length) | 0] : sortedByRich[0];
           side = 1;
           groupKey = "pol:0";
           label = "Frontier Resistance";
@@ -2735,7 +2666,7 @@
         if (isGuard) {
           const opp = spots.filter((s) => s.id !== cap.id && s.polBias !== 4);
           originSpot = cap;
-          targetSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : spots[(cap.id + 1) % spots.length];
+          targetSpot = opp.length ? opp[(this.random() * opp.length) | 0] : spots[(cap.id + 1) % spots.length];
           side = 0;
           groupKey = "pol:4";
           label = "Iron Guard Patrol";
@@ -2743,7 +2674,7 @@
           newPolBias = 4;
         } else {
           const oppSpots = spots.filter((s) => s.id !== cap.id);
-          originSpot = oppSpots.length ? oppSpots[(Math.random() * oppSpots.length) | 0] : spots[spots.length - 1];
+          originSpot = oppSpots.length ? oppSpots[(this.random() * oppSpots.length) | 0] : spots[spots.length - 1];
           targetSpot = cap;
           side = 1;
           groupKey = "moral:2";
@@ -2754,7 +2685,7 @@
       } else if (preset === "monarchy") {
         const cap = spots[this.capitalSpotId || 0] || spots[0];
         const opp = spots.filter((s) => s.id !== cap.id);
-        originSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : spots[spots.length - 1];
+        originSpot = opp.length ? opp[(this.random() * opp.length) | 0] : spots[spots.length - 1];
         targetSpot = cap;
         side = 1;
         groupKey = "moral:2";
@@ -2764,8 +2695,8 @@
       } else if (preset === "communism") {
         const commSpots = spots.filter((s) => s.polBias === 0);
         const opp = spots.filter((s) => s.polBias !== 0);
-        originSpot = commSpots.length ? commSpots[(Math.random() * commSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
-        targetSpot = opp.length ? opp[(Math.random() * opp.length) | 0] : sortedByRich[0];
+        originSpot = commSpots.length ? commSpots[(this.random() * commSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+        targetSpot = opp.length ? opp[(this.random() * opp.length) | 0] : sortedByRich[0];
         side = 0;
         groupKey = "pol:0";
         label = "Party Commissars";
@@ -2777,8 +2708,8 @@
         const metSpots = spots.filter((s) => s.isMetropole);
         const valSpots = spots.filter((s) => !s.isMetropole);
         if (isDroneGuard) {
-          originSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
-          targetSpot = valSpots.length ? valSpots[(Math.random() * valSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          originSpot = metSpots.length ? metSpots[(this.random() * metSpots.length) | 0] : sortedByRich[0];
+          targetSpot = valSpots.length ? valSpots[(this.random() * valSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
           side = 0;
           groupKey = "wealth:rich";
           label = "Cyber-Sec Enforcers";
@@ -2786,8 +2717,8 @@
           newPolBias = 3;
           newFaithBias = 4;
         } else {
-          originSpot = valSpots.length ? valSpots[(Math.random() * valSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
-          targetSpot = metSpots.length ? metSpots[(Math.random() * metSpots.length) | 0] : sortedByRich[0];
+          originSpot = valSpots.length ? valSpots[(this.random() * valSpots.length) | 0] : sortedByRich[sortedByRich.length - 1];
+          targetSpot = metSpots.length ? metSpots[(this.random() * metSpots.length) | 0] : sortedByRich[0];
           side = 1;
           groupKey = "wealth:poor";
           label = "Gig Uprising";
@@ -2805,14 +2736,14 @@
         const cSide = (this._nextMobId || 1) % 4;
         const cols4 = ["#ef4444", "#f97316", "#f43f5e", "#eab308"];
         originSpot = spots[(this._nextMobId || 1) % spots.length];
-        targetSpot = spots[(originSpot.id + 1 + ((Math.random() * (spots.length - 1)) | 0)) % spots.length];
+        targetSpot = spots[(originSpot.id + 1 + ((this.random() * (spots.length - 1)) | 0)) % spots.length];
         side = cSide;
         label = `Anarchy Mob ${cSide + 1}`;
         color = cols4[cSide];
         newPolBias = (cSide + 1) % COALITIONS.length;
       } else if (rivalRule) {
-        originSpot = spots[(Math.random() * spots.length) | 0];
-        targetSpot = spots[(originSpot.id + 1 + ((Math.random() * (spots.length - 1)) | 0)) % spots.length];
+        originSpot = spots[(this.random() * spots.length) | 0];
+        targetSpot = spots[(originSpot.id + 1 + ((this.random() * (spots.length - 1)) | 0)) % spots.length];
         groupKey = rivalRule.groupA;
         label = "Armed Faction";
         color = "#fb7185";
@@ -2822,7 +2753,7 @@
         targetSpot = spots[(originSpot.id + 1) % spots.length];
       }
 
-      const ang = randRange(0, Math.PI * 2);
+      const ang = this.randRange(0, Math.PI * 2);
       const mob = {
         id: this._nextMobId++,
         kind,
@@ -2862,23 +2793,42 @@
     _observeResident(p, city) {
       const now=this._civicTime;
       if (!p._news) {
-        p._news={faith:p.religion,party:p.politics,city:city?.id,visit:null};
+        p._news={faith:p.religion,party:p.politics,visit:null};
+        p.homeId=city?.id ?? -1;
         return;
       }
       const prev=p._news;
+      const record=(type,from,to,reason)=>{
+        const event={type,id:p.id,from,to,time:now,year:Math.floor(this.year),reason};
+        this.newsChanges.push(event);
+        const log=p.decisions || (p.decisions=[]);
+        log.unshift(event);
+        if(log.length>10) log.pop();
+      };
       if (prev.faith!==p.religion) {
-        this.newsChanges.push({type:"faith",id:p.id,from:prev.faith,to:p.religion,time:now});
+        record("faith",prev.faith,p.religion,p.faithReason);
         prev.faith=p.religion;
       }
       if (prev.party!==p.politics) {
-        this.newsChanges.push({type:"party",id:p.id,from:prev.party,to:p.politics,time:now});
+        record("party",prev.party,p.politics,p.partyReason);
         prev.party=p.politics;
       }
-      if (!city || city.id===prev.city) { prev.visit=null; return; }
+      p.faithReason=p.partyReason=null;
+      if (!city || city.id===p.homeId || p._fightTimer>0 || p._mobId>=0 && this.mobs.some(m=>m.id===p._mobId)) {
+        prev.visit=null; return;
+      }
       if (prev.visit!==city.id) { prev.visit=city.id; prev.since=now; return; }
-      if (now-prev.since<6) return;
-      if (prev.city!=null) this.newsChanges.push({type:"city",id:p.id,from:prev.city,to:city.id,time:now});
-      prev.city=city.id;
+      const planned=p.movePlan?.to===city.id && now-p.movePlan.time<60;
+      if (now-prev.since<(planned?12:30)) return;
+      if (p.homeId>=0) {
+        record("city",p.homeId,city.id,planned?p.movePlan.reason:null);
+        if(p.name) {
+          this._pushLog(p,"Year "+Math.floor(this.year)+": Settled in "+city.name);
+          this._emitChat("migration",p,this._eventChatLine("migration",{city:city.name}),"#2dd4bf","➤",3,11.5);
+        }
+      }
+      p.homeId=city.id;
+      p.movePlan=null;
       prev.visit=null;
     }
 
@@ -2893,69 +2843,58 @@
       const net=new Map(), flows=new Map();
       for (const e of this.newsChanges) {
         const key=e.type+":"+e.id;
-        if (net.has(key)) net.get(key).to=e.to;
+        if (net.has(key)) { net.get(key).to=e.to; net.get(key).reason=null; }
         else net.set(key,{...e});
       }
       for (const e of net.values()) {
         if (e.from===e.to) continue;
         const key=e.type+":"+e.from+":"+e.to;
-        if (!flows.has(key)) flows.set(key,{...e,count:0});
+        if (!flows.has(key)) flows.set(key,{...e,count:0,reasons:new Map()});
+        if(e.reason) { const reasons=flows.get(key).reasons; reasons.set(e.reason,(reasons.get(e.reason)||0)+1); }
         flows.get(key).count++;
       }
       const minimum=Math.max(8,Math.ceil(this.people.length*0.01));
-      const causeClause = (type, from, to, topic) => {
-        const pName = this.activePreset || "pluralism";
-        const shockType = this.shock && this.shock.remaining > 0 ? this.shock.type : null;
-        if (shockType === "plague") return " as plague spreads across districts";
-        if (shockType === "famine") return " amid worsening food scarcity";
-        if (shockType === "boom") return " during the economic boom";
-        if (type === "faith") {
-          if (pName === "theocracy") return " under theocratic decrees";
-          if (pName === "secularism" || pName === "communism" || pName === "techno_lords") return " as civic norms reshape belief";
-          if (this.groupRules && this.groupRules.some((r) => r.action === "proselytize")) return " amid active missionary outreach";
-          return " through neighborhood persuasion";
-        }
-        if (type === "party") {
-          if (pName === "revolution" || pName === "dictatorship" || pName === "martial_law") return " in reaction to heavy-handed rule";
-          if ((this.meanGrievance || 0) >= 0.45) return " as public grievance pushes voters to realign";
-          return " following local political debate";
-        }
-        if (type === "city") {
-          const fromSpot = this.hotspots?.[from];
-          const toSpot = this.hotspots?.[to];
-          if (fromSpot && fromSpot.capturedByCityId >= 0) return ` as residents leave occupied ${fromSpot.name}`;
-          if (fromSpot && (fromSpot.tributeBalance || 0) < -15) return ` under heavy tribute strain in ${fromSpot.name}`;
-          if (toSpot && toSpot.richness > (fromSpot?.richness || 1) + 0.08) return ` drawn by stronger opportunity in ${toSpot.name}`;
-          return " seeking safer neighborhoods and trade";
-        }
-        if (type === "talk") {
-          if (topic === "illness" || topic === "recovery") return " because local sickness rates have spiked";
-          if (topic === "conflict" || topic === "unrest" || topic === "revolution") return " as factional tensions and clashes escalate";
-          if (topic === "the monarchy" || topic === "elections") return " following recent shifts in leadership";
-          if (topic === "financial hardship" || topic === "famine") return " as household affordability tightens";
-          if (topic === "politics" || topic === "religion" || topic === "morality") return " sparked by competing civic factions";
-        }
-        return "";
+      // Compare to completed, non-overlapping half-minute intervals only.
+      const windows=this.trendWindows || (this.trendWindows=new Map());
+      const totals=new Map();
+      const unusual=(key,count,floor)=>{
+        totals.set(key,count);
+        const prior=(windows.get(key)||[]).filter(row=>row.time<=now-30);
+        if(prior.length<3) return count>=floor;
+        const mean=prior.reduce((sum,r)=>sum+r.count,0)/prior.length;
+        const variance=prior.reduce((sum,r)=>sum+(r.count-mean)**2,0)/prior.length;
+        return count>=Math.max(floor,mean+Math.max(3,2*Math.sqrt(variance)));
       };
-      for (const {type,from,to,count} of flows.values()) {
-        if (count<minimum) continue;
+      for (const [key,{type,from,to,count,reasons}] of flows) {
+        if (!unusual(key,count,minimum)) continue;
+        const top=[...reasons].sort((a,b)=>b[1]-a[1])[0];
+        const detail=top && top[1]>=3 ? " Of these, "+top[1]+" involved "+top[0]+"." : "";
         const groups=type==="city"?this.hotspots:type==="faith"?this.religions:this.coalitions;
         if (!groups[from] || !groups[to]) continue;
         const verb=type==="city"?"moved":"switched";
-        reports.push({type,count,cityId:type==="city"?to:undefined,
+        reports.push({type,count,storyId:key,cityId:type==="city"?to:undefined,
           title:type==="city"?"Migration":type==="faith"?"Faith shift":"Political shift",
-          text:count+" people "+verb+" from "+groups[from].name+" to "+groups[to].name+causeClause(type, from, to, null)+"."});
+          text:count+" people "+verb+" from "+groups[from].name+" to "+groups[to].name+" in the last 30 seconds."+detail});
       }
-      if (now<60) return;
+
       const topics=new Map();
       for (const e of this.newsChats) {
         if (!topics.has(e.topic)) topics.set(e.topic,[new Set(),new Set()]);
         topics.get(e.topic)[now-e.time<30?1:0].add(e.id);
       }
       for (const [topic,[before,after]] of topics) {
-        if (after.size<6 || after.size<before.size*1.5 || after.size-before.size<4) continue;
-        reports.push({type:"talk",title:"Public conversation",count:after.size,clip:"talk-"+topic.replaceAll(" ","-"),
-          text:after.size+" people discussed "+topic+", up from "+before.size+" earlier"+causeClause("talk", -1, -1, topic)+"."});
+        if (!unusual("talk:"+topic,after.size,6) || now<60 || after.size<before.size*1.5 || after.size-before.size<4) continue;
+        reports.push({type:"talk",storyId:"talk:"+topic,title:"Public conversation",count:after.size,clip:"talk-"+topic.replaceAll(" ","-"),
+          text:after.size+" people discussed "+topic+", up from "+before.size+" in the previous 30 seconds."});
+      }
+      if(now>=this.nextBaseline) {
+        this.nextBaseline=now+30;
+        for(const key of new Set([...windows.keys(),...totals.keys()])) {
+          const rows=windows.get(key)||[];
+          rows.push({time:now,count:totals.get(key)||0});
+          if(rows.length>7) rows.shift();
+          windows.set(key,rows);
+        }
       }
     }
 
@@ -2968,6 +2907,7 @@
       this._sampleIn = 1;
       let grievance = 0, health = 0, loyalty = 0, gratitude = 0, wealth = 0;
       const cities = this.hotspots;
+      this.community.begin(elapsed);
       for (const city of cities) {
         city.dissenters = city.residents = 0;
         city.protestCooldown = Math.max(0, city.protestCooldown - elapsed);
@@ -2980,7 +2920,7 @@
         const cityOccupied = !!(city && city.capturedByCityId >= 0);
         const occupationStrain = homeOccupied ? 0.16 : (cityOccupied ? 0.09 : 0);
         const deprivation = p.wealth < Math.max(8,q25) ? 0.42 : 0;
-        const hardship = deprivation + occupationStrain + Math.max(0,0.65-p.health) * 0.7 +
+        const hardship = this.community.resident(p) + deprivation + occupationStrain + Math.max(0,0.65-p.health) * 0.7 +
           (p.infected > 0 ? 0.15 : 0) + (city && city.tributeBalance < -15 ? 0.14 : 0) +
           (this.shock?.type === "famine" ? 0.28 : 0);
         p.gratitude *= Math.exp(-elapsed / 24);
@@ -3031,11 +2971,21 @@
           this._recordAction("crisis",city.x,city.z,"Demonstration in " + city.name,-1);
         }
       }
+      this.community.finish();
       this._updateSocietyTrends();
+      const sum=key=>cities.reduce((total,c)=>total+c[key],0);
+      const headline=this.directorEvents?.findLast(e=>e.time>this._civicTime-elapsed)?.label ||
+        this.societyTrends[0]?.text;
       this.dramaHistory.push({time:this._civicTime,year:this.year,population:this.people.length,
+        employment:sum("workers")/Math.max(1,sum("eligible")),
+        production:sum("output")/elapsed,consumption:sum("consumed")/elapsed,
+        cities:cities.map(c=>({name:c.name,x:+(c.x/this.worldW).toFixed(3),z:+(c.z/this.worldD).toFixed(3),
+          pop:c.populationHome,siege:c.siegeProgress>0})),
+        headline:headline!==this._previousHeadline?headline:undefined,
         pressure:this.pressure,unrest:this.tensionLevel,trust:this.socialTrust,grievance:this.meanGrievance,
         loyalty:this.meanLoyalty,gratitude:gratitude/n,health:health/n,wealth:wealth/n,
         treasury:cities.reduce((sum,c) => sum+c.treasury,0)});
+      this._previousHeadline=headline;
       if (this.dramaHistory.length > 180) this.dramaHistory.shift();
     }
 
@@ -3083,7 +3033,7 @@
         this._mobSpawnCd = Math.max(0, (this._mobSpawnCd || 0) - dt);
         if (this.mobs.length < desiredMobs && this._mobSpawnCd <= 0) {
           this._spawnConflictMob(false);
-          this._mobSpawnCd = highConflict ? randRange(5.5, 8.5) : randRange(9.0, 13.0);
+          this._mobSpawnCd = highConflict ? this.randRange(5.5, 8.5) : this.randRange(9.0, 13.0);
         }
       }
 
@@ -3213,6 +3163,7 @@
             this.hallCaptures++;
             this._clashPulse = Math.min(1, (this._clashPulse || 0) + 0.45);
             const fxCol = liberated && targetSpot.homeFlag ? (targetSpot.homeFlag.c1 || m.color) : m.color;
+            this.community.remember(targetSpot,"Change of control",0.32);
             this._emitFx("capture", targetSpot.x, 0, targetSpot.z, fxCol, 138, -1);
             const actionText = liberated
               ? `${targetSpot.name} liberated — homeland banner restored!`
@@ -3249,14 +3200,14 @@
                   cand.grievance = Math.min(1, cand.grievance + 0.28);
                   cand.gratitude = Math.max(0, cand.gratitude - 0.18);
                   cand.moralStrength = Math.min(1, cand.moralStrength + 0.12);
-                  if (cand.moral === 0 && Math.random() < 0.22) cand.moral = 4; // Compassion witness shifts toward Loyalty/defiance
+                  if (cand.moral === 0 && this.random() < 0.22) cand.moral = 4; // Compassion witness shifts toward Loyalty/defiance
                 }
               } else if ((conqId >= 0 && cand.originCityId === conqId) || cand._mobId === m.id) {
                 cand.patriotism = clamp((cand.patriotism || 0.5) + 0.10, 0.1, 1);
                 cand.loyalty = Math.min(1, cand.loyalty + 0.15);
                 cand.gratitude = Math.min(1, cand.gratitude + 0.12);
                 cand.moralStrength = Math.min(1, cand.moralStrength + 0.08);
-                if (!liberated && cand.moral === 2 && Math.random() < 0.15) cand.moral = 3; // Conquest pulls some Liberty toward Order
+                if (!liberated && cand.moral === 2 && this.random() < 0.15) cand.moral = 3; // Conquest pulls some Liberty toward Order
               } else if (hd2 < 220 * 220) {
                 if (liberated) {
                   cand.patriotism = clamp((cand.patriotism || 0.5) + 0.06, 0.1, 1);
@@ -3522,7 +3473,7 @@
         this.socialClimate = { tribalism: 0.28, wealthGap: 0.36, volatility: 0.62 };
         this._electionTimer = 3.5;
         for (let i = 0; i < this.people.length; i++) {
-          this.people[i]._fightTimer = 0;
+          this.people[i]._fightTimer = this.people[i]._fightReaction = 0;
           this.people[i]._fleeTimer = 0;
         }
       } else if (presetId === "monarchy") {
@@ -3551,7 +3502,7 @@
         this.addGroupRule("moral:2", "favor");
         this.addGroupRule("moral:1", "favor");
         for (let i = 0; i < this.people.length; i++) {
-          this.people[i]._fightTimer = 0;
+          this.people[i]._fightTimer = this.people[i]._fightReaction = 0;
           this.people[i]._fleeTimer = 0;
         }
       } else if (presetId === "oligarchy") {
@@ -3586,7 +3537,7 @@
         this.socialClimate = { tribalism: 0.14, wealthGap: 0.12, volatility: 0.22 };
         this._aiPulseTimer = 1.4;
         for (let i = 0; i < this.people.length; i++) {
-          this.people[i]._fightTimer = 0;
+          this.people[i]._fightTimer = this.people[i]._fightReaction = 0;
           this.people[i]._fleeTimer = 0;
         }
       } else if (presetId === "capitalism") {
@@ -3605,7 +3556,7 @@
       } else if (presetId === "altruism") {
         this.socialClimate = { tribalism: 0.08, wealthGap: 0.14, volatility: 0.18 };
         for (let i = 0; i < this.people.length; i++) {
-          this.people[i]._fightTimer = 0;
+          this.people[i]._fightTimer = this.people[i]._fightReaction = 0;
           this.people[i]._fleeTimer = 0;
         }
       } else if (presetId === "techno_lords") {
@@ -3634,7 +3585,7 @@
       } else {
         this.socialClimate = { tribalism: 0.20, wealthGap: 0.30, volatility: 0.25 };
         for (let i = 0; i < this.people.length; i++) {
-          this.people[i]._fightTimer = 0;
+          this.people[i]._fightTimer = this.people[i]._fightReaction = 0;
           this.people[i]._fleeTimer = 0;
         }
         presetId = "pluralism";
@@ -3733,6 +3684,11 @@
                 : this.government === "techno_lords"
                   ? "#22d3ee"
                   : "#eab308";
+            // Rotate the illustrated route independently of the payment schedule.
+            const route = this.elapsedSeconds >= this._nextTributeVisual
+              ? subjects.findIndex((_, k) => subjects[(this._tributeRoute + k) % subjects.length].treasury > 0)
+              : -1;
+            const illustrated = route < 0 ? -1 : (this._tributeRoute + route) % subjects.length;
             for (let i = 0; i < subjects.length; i++) {
               const from = subjects[i];
               const to = hubs[i % hubs.length];
@@ -3743,7 +3699,11 @@
               from.tributeBalance -= amount;
               to.treasury += amount;
               to.tributeBalance += amount;
-              this._emitFx("tribute", from.x, 0, from.z, tCol, 95, -1, { tx: to.x, tz: to.z, fromId: from.id, toId: to.id });
+              if (i === illustrated) {
+                this._emitFx("tribute", from.x, 0, from.z, tCol, 95, -1, { tx: to.x, tz: to.z, fromId: from.id, toId: to.id });
+                this._nextTributeVisual = this.elapsedSeconds + 18;
+                this._tributeRoute = (i + 1) % subjects.length;
+              }
               this.tributePulses++;
             }
           }
@@ -3769,11 +3729,12 @@
           for (let i = 0; i < this.people.length; i++) {
             const p = this.people[i];
             if (!p || !p.alive) continue;
-            if (p.religion !== sFaith && p.religionCooldown <= 0 && p.moral !== 2 && Math.random() < 0.035) {
+            if (p.religion !== sFaith && p.religionCooldown <= 0 && p.moral !== 2 && this.random() < 0.035) {
+              p.faithReason="a religious decree";
               p.religion = sFaith;
               p.religionCooldown = 18;
               p.conversions++;
-              p.faithStrength = clamp(randRange(0.65, 0.94), 0.2, 1.0);
+              p.faithStrength = clamp(this.randRange(0.65, 0.94), 0.2, 1.0);
             }
             if (!spoke && p.age >= 20 && p.religion === sFaith) {
               spoke = true;
@@ -3795,11 +3756,12 @@
           for (let i = 0; i < this.people.length; i++) {
             const p = this.people[i];
             if (!p || !p.alive) continue;
-            if (p.infected > 0 && Math.random() < 0.60) {
+            if (p.infected > 0 && this.random() < 0.60) {
               p.infected = 0;
               p.immune = 18;
             }
-            if (p.age >= 18 && p.politicsCooldown <= 0 && p.politics !== 2 && Math.random() < 0.04) {
+            if (p.age >= 18 && p.politicsCooldown <= 0 && p.politics !== 2 && this.random() < 0.04) {
+              p.partyReason="an AI directive";
               p.politics = p.politics > 2 ? p.politics - 1 : p.politics + 1;
               p.politicsCooldown = 12;
             }
@@ -4037,6 +3999,17 @@
       }
     }
 
+    // Keep the simulation clock separate from animation and rendering.
+    advance(seconds) {
+      if(!Number.isFinite(seconds) || seconds<=0) return 0;
+      this._stepDebt+=seconds;
+      const ticks=Math.min(8,Math.floor((this._stepDebt+1e-9)/this.fixedStep));
+      for(let i=0;i<ticks;i++) this.step(this.fixedStep);
+      this._stepDebt-=ticks*this.fixedStep;
+      this.renderFraction=clamp(this._stepDebt/this.fixedStep,0,1);
+      return ticks;
+    }
+
     step(dtSec) {
       const dt = clamp(dtSec, 0.001, 0.06);
       const dYears = dt / YEAR_SECONDS;
@@ -4047,8 +4020,8 @@
       // Update drifting cultural & political era waves
       this.polEraTimer -= dYears;
       if (this.polEraTimer <= 0) {
-        this.activePolEra = (this.activePolEra + 1 + ((Math.random() * 4) | 0)) % COALITIONS.length;
-        this.polEraTimer = randRange(12, 22);
+        this.activePolEra = (this.activePolEra + 1 + ((this.random() * 4) | 0)) % COALITIONS.length;
+        this.polEraTimer = this.randRange(12, 22);
       }
       const polLerp = Math.min(1, dYears * 0.35);
       for (let c = 0; c < COALITIONS.length; c++) {
@@ -4058,8 +4031,8 @@
 
       this.faithEraTimer -= dYears;
       if (this.faithEraTimer <= 0) {
-        this.activeFaithEra = (this.activeFaithEra + 1 + ((Math.random() * 4) | 0)) % RELIGIONS.length;
-        this.faithEraTimer = randRange(16, 26);
+        this.activeFaithEra = (this.activeFaithEra + 1 + ((this.random() * 4) | 0)) % RELIGIONS.length;
+        this.faithEraTimer = this.randRange(16, 26);
       }
       const faithLerp = Math.min(1, dYears * 0.28);
       for (let r = 0; r < RELIGIONS.length; r++) {
@@ -4113,7 +4086,7 @@
       }
 
       this._rebuildGrid();
-      this._sampleCityAmbientChats(dt);
+      this.conversations.update();
 
       const people = this.people;
       const n = people.length;
@@ -4294,10 +4267,12 @@
         p.age += dYears;
         if (p._careChatCd > 0) p._careChatCd -= dt;
         if (p._moralChatCd > 0) p._moralChatCd -= dt;
-        if (p._migChatCd > 0) p._migChatCd -= dt;
         if (p._clashCd > 0) p._clashCd -= dt;
         if (p.fights) this._recoverFromFight(p, dYears);
         if (p._fightTimer > 0) p._fightTimer = Math.max(0, p._fightTimer - dt);
+        else if (p._fightReaction) {
+          p._fightReaction = Math.sign(p._fightReaction) * Math.max(0, Math.abs(p._fightReaction) - dt / 1.8);
+        }
         if (p._fleeTimer > 0) p._fleeTimer = Math.max(0, p._fleeTimer - dt);
         if (prevAge < 18 && p.age >= 18) {
           this._emitChat("coming_of_age", p, this._eventChatLine("coming_of_age"), "#a78bfa", "★", 3, 11.5);
@@ -4311,23 +4286,23 @@
         if (p.religionCooldown > 0) p.religionCooldown -= dYears;
         if (p.politicsCooldown > 0) p.politicsCooldown -= dYears;
         if (p.moralCooldown > 0) p.moralCooldown -= dYears;
-        if (p.age >= 14 && p.age <= 34 && (p.moralCooldown || 0) <= 0 && Math.random() < 0.008 * dt) {
+        if (p.age >= 14 && p.age <= 34 && (p.moralCooldown || 0) <= 0 && this.random() < 0.008 * dt) {
           let shiftMoral = -1;
           if (pName === "dictatorship" || pName === "colonization" || pName === "techno_lords") {
-            shiftMoral = Math.random() < 0.65 ? 2 : 1;
+            shiftMoral = this.random() < 0.65 ? 2 : 1;
           } else if (pName === "mad_max" || pName === "full_chaos" || trustNow < 0.34) {
-            shiftMoral = Math.random() < 0.58 ? 4 : 3;
+            shiftMoral = this.random() < 0.58 ? 4 : 3;
           } else if (pName === "theocracy" || pName === "revival") {
             shiftMoral = 5;
           } else if (pName === "altruism" || pName === "democracy" || trustNow > 0.78) {
-            shiftMoral = Math.random() < 0.58 ? 0 : 1;
+            shiftMoral = this.random() < 0.58 ? 0 : 1;
           } else if (pName === "secularism") {
-            shiftMoral = Math.random() < 0.55 ? 2 : 1;
+            shiftMoral = this.random() < 0.55 ? 2 : 1;
           }
           if (shiftMoral >= 0 && shiftMoral !== p.moral) {
             p.moral = shiftMoral;
             p.moralCooldown = 20;
-            p.moralStrength = clamp(randRange(0.50, 0.90), 0.25, 1.0);
+            p.moralStrength = clamp(this.randRange(0.50, 0.90), 0.25, 1.0);
           }
         }
         if (p.immune > 0) p.immune -= dt;
@@ -4376,7 +4351,7 @@
           const originBonus = s.id === p.originCityId
             ? (s.capturedByCityId >= 0 ? 0.88 : (1.0 + 0.26 * (p.patriotism || 0.5)))
             : 1.0;
-          const score = (s.richness * s.richness * s.crowdMult * polMatchBonus * faithMatchBonus * originBonus) / (d2 + 18000);
+          const score = (s.id===p.homeId?1.25:1) * (s.richness * s.richness * s.crowdMult * polMatchBonus * faithMatchBonus * originBonus) / (d2 + 18000);
           if (score > bestPull) {
             bestPull = score;
             bestSpot = s;
@@ -4387,7 +4362,7 @@
         }
         inSpotRichness = Math.max(0.30, inSpotRichness);
 
-        p.wanderAngle += randRange(-2.2, 2.2) * dt;
+        p.wanderAngle += this.randRange(-2.2, 2.2) * dt;
         let ax = Math.cos(p.wanderAngle) * 18;
         let az = Math.sin(p.wanderAngle) * 18;
 
@@ -4400,11 +4375,6 @@
           if (md < ms.radius * 0.45) {
             p.migrateTimer = 0;
             p.migrateSpotId = -1;
-            if (p._lastCityId !== ms.id && (p._migChatCd || 0) <= 0) {
-              this._emitChat("migration", p, this._eventChatLine("migration", { city: ms.name }), "#2dd4bf", "➤", 3, 11.5);
-              p._migChatCd = 24;
-            }
-            p._lastCityId = ms.id;
           } else if (md > 1) {
             ax += (mdx / md) * 24;
             az += (mdz / md) * 24;
@@ -4474,11 +4444,12 @@
                   }
                 }
                 if (calmSpot >= 0) {
+                  p.movePlan={to:calmSpot,time:this._civicTime,reason:"flight from conflict"};
                   p.migrateSpotId = calmSpot;
-                  p.migrateTimer = randRange(5, 9);
+                  p.migrateTimer = this.randRange(5, 9);
                 }
               }
-              if ((p._clashCd || 0) <= 0 && Math.random() < 0.22 * dt) {
+              if ((p._clashCd || 0) <= 0 && this.random() < 0.22 * dt) {
                 p._clashCd = 18;
                 this._emitChat("flee", p, this._eventChatLine("flee"), "#fbbf24", "!", 4, 10.5);
               }
@@ -4494,16 +4465,6 @@
           az += (bdz / bd) * 56;
           p._fleeTimer = 3.0;
         }
-        if (curCityId >= 0) {
-          if (p._lastCityId === undefined) {
-            p._lastCityId = curCityId;
-          } else if (p._lastCityId !== curCityId && p.age >= 16 && (p._migChatCd || 0) <= 0) {
-            p._lastCityId = curCityId;
-            p._migChatCd = 26;
-            this._emitChat("migration", p, this._eventChatLine("migration", { city: spots[curCityId].name }), "#2dd4bf", "➤", 3, 11.5);
-          }
-        }
-
         // Partner cohesion, caregiving, interfaith influence & household sharing
         const partner = p.partner;
         let hasCaregiver = false;
@@ -4521,8 +4482,8 @@
               hasCaregiver = true;
               const needsCareChat = p.infected > 0 || p.health < 0.48;
               const careChatRate = p.infected > 0 ? 0.22 : 0.018;
-              if (needsCareChat && (partner._careChatCd || 0) <= 0 && Math.random() < careChatRate * dt) {
-                partner._careChatCd = 95 + Math.random() * 45;
+              if (needsCareChat && (partner._careChatCd || 0) <= 0 && this.random() < careChatRate * dt) {
+                partner._careChatCd = 95 + this.random() * 45;
                 this._emitChat("caregiving", partner, this._eventChatLine("caregiving", { target: p.name.split(" ")[0] }), "#67e8f9", "♥", 3, 11.0, p.id);
               }
             }
@@ -4535,12 +4496,13 @@
               relOpenness > 0 &&
               p.religion !== partner.religion &&
               d2 < 4096 &&
-              Math.random() < 0.05 * relOpenness * (0.35 + partner.faithStrength * 1.15) * dYears
+              this.random() < 0.05 * relOpenness * (0.35 + partner.faithStrength * 1.15) * dYears
             ) {
+              p.faithReason="partner influence";
               p.religion = partner.religion;
               p.religionCooldown = 18;
               p.conversions++;
-              p.faithStrength = clamp(randRange(0.68, 0.96), 0.15, 1.0);
+              p.faithStrength = clamp(this.randRange(0.68, 0.96), 0.15, 1.0);
               relOpenness = 0;
               this._pushLog(p, `Year ${Math.floor(this.year)}: Adopted ${RELIGIONS[partner.religion].name} with ${partner.name}`, {
                 type: "faith",
@@ -4603,7 +4565,7 @@
           }
         }
 
-        // XZ Neighbor interactions staggered across 3 interleaved phases (20 Hz social, 60 Hz movement/collisions)
+        // XZ Neighbor interactions staggered across 3 interleaved phases (one social pass per three simulation ticks)
         const doSocial = (i + this._tickCount) % 3 === 0;
         if (doSocial) {
           relOpenness = updateNeighbors(p, i, partner, relOpenness, inSpotRichness, bestSpot);
@@ -4621,12 +4583,13 @@
           relOpenness > 0 &&
           p.religion !== 4 &&
           (p.faithStrength < 0.45 || pName === "secularism") &&
-          Math.random() < (pName === "secularism" ? 0.055 : 0.018) * (p.moral === 5 ? 0.45 : 1.0) * relOpenness * dYears
+          this.random() < (pName === "secularism" ? 0.055 : 0.018) * (p.moral === 5 ? 0.45 : 1.0) * relOpenness * dYears
         ) {
+          p.faithReason=pName==="secularism"?"secular policy":"voluntary secularization";
           p.religion = 4;
           p.religionCooldown = 18;
           p.conversions++;
-          p.faithStrength = clamp(randRange(0.55, 0.85), 0.15, 1.0);
+          p.faithStrength = clamp(this.randRange(0.55, 0.85), 0.15, 1.0);
           this._pushLog(p, `Year ${Math.floor(this.year)}: Adopted Secular`, {
             type: "faith",
             badge: "Faith",
@@ -4658,9 +4621,9 @@
               !p._birthHuddle &&
               !prt._birthHuddlePartner &&
               dx * dx + dz * dz < 6400 &&
-              Math.random() < birthProb * relFert * ageFert * famTaper * shockFert
+              this.random() < birthProb * relFert * ageFert * famTaper * shockFert
             ) {
-              p.birthCooldown = randRange(1.8, 3.2);
+              p.birthCooldown = this.randRange(1.8, 3.2);
               prt.birthCooldown = p.birthCooldown;
               p._birthHuddle = { father: prt, timer: 3.5, closeTime: 0, cued: false };
               prt._birthHuddlePartner = p;
@@ -4839,17 +4802,18 @@
 
                         if (this.activePreset === "altruism" || (p.moral === 0 && trustNow > 0.48)) {
                           const shareProb = this.activePreset === "altruism" ? 0.10 : (0.025 * (0.6 + trustNow));
-                          if (p.wealth > other.wealth + 18 && other.wealth < q50 && Math.random() < shareProb * dt * 3) {
+                          if (p.wealth > other.wealth + 18 && other.wealth < q50 && this.random() < shareProb * dt * 3) {
                             const giftAmt = Math.min((p.wealth - other.wealth) * (this.activePreset === "altruism" ? 0.14 : 0.08), this.activePreset === "altruism" ? 9 : 4.5);
                             if (giftAmt > 0.5) {
                               p.wealth = Math.max(0, p.wealth - giftAmt);
                               other.wealth += giftAmt;
                               other.gratitude = Math.min(1,other.gratitude + giftAmt/25);
+                              this.community.connect(p,other,0.45);
                               this.altruismGifts++;
                               this._emitFx("gift", other.x, 0, other.z, "#34d399", 24, p.id, {recipientId:other.id});
                               const giftNow = this._civicTime || 0;
                               const isAltruism = this.activePreset === "altruism";
-                              if ((p._careChatCd || 0) <= 0 && giftNow >= (this._nextGiftChatTime || 0) && Math.random() < (isAltruism ? 0.55 : 0.14)) {
+                              if ((p._careChatCd || 0) <= 0 && giftNow >= (this._nextGiftChatTime || 0) && this.random() < (isAltruism ? 0.55 : 0.14)) {
                                 p._careChatCd = isAltruism ? 18 : 34;
                                 this._nextGiftChatTime = giftNow + (isAltruism ? 7 : 16);
                                 this._emitChat("gift", p, this._eventChatLine("gift", { target: other.name.split(" ")[0] }), "#34d399", "♥", isAltruism ? 3 : 2, 11.0, other.id);
@@ -4865,7 +4829,7 @@
                           p.moral === 2 &&
                           (p._moralChatCd || 0) <= 0 &&
                           (pName === "dictatorship" || pName === "techno_lords" || pName === "colonization" || pName === "theocracy" || pName === "ai_governance") &&
-                          Math.random() < 0.008 * dt * 3
+                          this.random() < 0.008 * dt * 3
                         ) {
                           p._moralChatCd = 38;
                           this._emitChat("moral_dissent", p, this._eventChatLine("moral_dissent", { moral: "Liberty" }), "#38bdf8", "✦", 4, 11.5, other.id);
@@ -4877,7 +4841,7 @@
                           p._fleeTimer = 2.6;
                         }
                         var pairSeg = false;
-                        var pairRival = Boolean(retaliate);
+                        var pairRival = Boolean(retaliate) || !!p.ties?.some(t=>t.id===other.id && t.score<=-0.5);
                         if (!p._fightTimer && (wary || distrust)) {
                           const avoid = retaliate ? -18 : (wary ? 26 : 0) + distrust * 16;
                           sAx -= dx / d * avoid;
@@ -4919,16 +4883,17 @@
                           const trustDamp = trustNow > 0.70 ? 0.72 : trustNow < 0.35 ? 1.25 : 1.0;
                           const willingness = memory ? (1 + memory.confidence * 0.6) * (1 - 0.8 * memory.fear) : 1;
                           const clashProb = willingness * (conflictActive ? (0.095 + volat * 0.14) : (0.045 + volat * 0.08)) * compassionVeto * trustDamp * dt * 3;
-                          if (bothAdults && !p.fights?.detained && !other.fights?.detained && !p._birthHuddle && !other._birthHuddle && !p._birthHuddlePartner && !other._birthHuddlePartner && d2 < 1225 && p._fightTimer <= 0 && other._fightTimer <= 0 && (p._clashCd || 0) <= 0 && Math.random() < clashProb) {
+                          if (bothAdults && !p.fights?.detained && !other.fights?.detained && !p._birthHuddle && !other._birthHuddle && !p._birthHuddlePartner && !other._birthHuddlePartner && d2 < 1225 && p._fightTimer <= 0 && other._fightTimer <= 0 && (p._clashCd || 0) <= 0 && this.random() < clashProb) {
                             p._clashCd = conflictActive ? 5.5 : 14;
                             other._clashCd = conflictActive ? 5.5 : 14;
+                            p._fightReaction = other._fightReaction = 0;
                             p._fightTimer = 2.8;
                             other._fightTimer = 2.8;
                             p._fightTargetId = other.id;
                             other._fightTargetId = p.id;
                             p._fightPhase = 0;
                             other._fightPhase = Math.PI;
-                            const cDir = Math.random() < 0.5 ? 1 : -1;
+                            const cDir = this.random() < 0.5 ? 1 : -1;
                             p._fightCircleDir = cDir;
                             other._fightCircleDir = cDir;
                             p._fightSparked = false;
@@ -4967,7 +4932,7 @@
                     }
 
                     // Neighborhood religion drift (weighted by persuader devotion + campaign recruitment + crisis revival)
-                    if (d2 < 1600 && Math.random() < influenceProb * 3) {
+                    if (d2 < 1600 && this.random() < influenceProb * 3) {
                       const canRecruitExtra = relRecruit[other.religion] && p.conversions < 3;
                       const effOpenness = canRecruitExtra && relOpenness === 0 && p.religionCooldown <= 0 && p.age >= 15
                         ? 0.65 * clamp(1.32 - p.faithStrength, 0.2, 1.1)
@@ -4980,12 +4945,13 @@
                         const crisisFaithBoost = (shockType === "famine" || shockType === "plague") && other.religion !== 4 ? 1.55 : 1.0;
                         const persuaderBoost = (0.35 + other.faithStrength * 1.15) * (relRecruit[other.religion] ? 3.4 : 1.0);
                         const volMult = 0.65 + volat * 1.85;
-                        if (Math.random() < 0.00042 * effOpenness * persuaderBoost * waveBoost * crisisFaithBoost * sat * volMult) {
+                        if (this.random() < 0.00042 * effOpenness * persuaderBoost * waveBoost * crisisFaithBoost * sat * volMult) {
                           if (relRecruit[other.religion]) relRecruit[other.religion].impact++;
+                          p.faithReason="personal persuasion";
                           p.religion = other.religion;
                           p.religionCooldown = 18;
                           p.conversions++;
-                          p.faithStrength = clamp(randRange(0.68, 0.96), 0.15, 1.0);
+                          p.faithStrength = clamp(this.randRange(0.68, 0.96), 0.15, 1.0);
                           relOpenness = 0;
                           this._pushLog(p, `Year ${Math.floor(this.year)}: Adopted ${RELIGIONS[other.religion].name}`, {
                             type: "faith",
@@ -5002,8 +4968,8 @@
 
                     // Plague contagion
                     if (p.infected > 0 && other.infected <= 0 && other.immune <= 0 && d2 < 1600) {
-                      if (Math.random() < contagionBase * 3) {
-                        other.infected = randRange(4.5, 7.5);
+                      if (this.random() < contagionBase * 3) {
+                        other.infected = this.randRange(4.5, 7.5);
                         this._pushLog(other, `Year ${Math.floor(this.year)}: Contracted illness`, {
                           type: "illness",
                           badge: "Illness",
@@ -5039,7 +5005,7 @@
                       const reputation = Math.max(p.fights?.notoriety || 0, other.fights?.notoriety || 0);
                       const rulePairBlock = mutualGrudge || p._fightTimer || other._fightTimer ? 0 :
                         (pairSeg || pairRival ? 0.06 : 1) * (1 - 0.8 * reputation);
-                      if (Math.random() < 6.0 * ageCompat * polCompat * relCompat * rulePairBlock * dt) {
+                      if (this.random() < 6.0 * ageCompat * polCompat * relCompat * rulePairBlock * dt) {
                         p.partnerId = other.id;
                         p.partner = other;
                         p.widowed = false;
@@ -5099,7 +5065,7 @@
             p.age >= 18 && p.age <= 35 &&
             (inSpotRichness < 0.85 || neighborCount >= 6) &&
             spotCount > 1 &&
-            Math.random() < 0.04 * dYears * 3
+            this.random() < 0.04 * dYears * 3
           ) {
             let bestTarget = -1;
             let bestTargetScore = -1;
@@ -5108,16 +5074,18 @@
               if (h === curId) continue;
               const s = spots[h];
               const cult = (s.polBias === p.politics ? 1.2 : 1.0) * (s.faithBias === p.religion ? 1.15 : 1.0);
-              const ts = s.richness * s.crowdMult * cult;
+              const ts = s.richness * s.crowdMult * cult * s.wage * (1-s.shortage*0.4);
               if (ts > bestTargetScore) {
                 bestTargetScore = ts;
                 bestTarget = h;
               }
             }
             if (bestTarget >= 0) {
+              p.movePlan={to:bestTarget,time:this._civicTime,reason:inSpotRichness<0.85?"low local income opportunities":"crowding"};
               p.migrateSpotId = bestTarget;
-              p.migrateTimer = randRange(8, 14);
+              p.migrateTimer = this.randRange(8, 14);
               if (partner && partner.alive) {
+                partner.movePlan={to:bestTarget,time:this._civicTime,reason:"following a partner"};
                 partner.migrateSpotId = bestTarget;
                 partner.migrateTimer = p.migrateTimer;
               }
@@ -5139,7 +5107,7 @@
             const sanctityShield = (p.moral === 5 || partner.moral === 5) ? 0.5 : 1.0;
             const trustCoupleMult = trustNow > 0.70 ? 0.70 : trustNow < 0.35 ? 1.35 : 1.0;
             const clashMult = (1 + tribal * 3.5 + (coupleRuleClash ? 4.0 : 0)) * sanctityShield * trustCoupleMult;
-            if ((polClash || faithClash || coupleRuleClash) && Math.random() < 0.025 * clashMult * dYears * 3) {
+            if ((polClash || faithClash || coupleRuleClash) && this.random() < 0.025 * clashMult * dYears * 3) {
               let hasYoungChild = false;
               for (let k = 0; k < p.childrenIds.length; k++) {
                 const kc = this.archive.get(p.childrenIds[k]);
@@ -5394,11 +5362,11 @@
             break;
           }
         }
-        income *= favoredIncomeMult;
+        income *= favoredIncomeMult * (p.wageFactor ?? 1);
         const progUpkeep = Math.max(0, p.wealth - 80) * 0.0032 * Math.max(0.2, 1.7 - wGap * 1.45);
-        const upkeep = (1.25 + crowdPressure * 2.1 + progUpkeep) * dt * favoredUpkeepMult;
+        const upkeep = (1.25 + (spots[p.homeId]?.shortage || 0)*1.6 + crowdPressure * 2.1 + progUpkeep) * dt * favoredUpkeepMult;
         p.wealth = Math.max(0, p.wealth + income - upkeep);
-        const city = spots[curCityId] || spots[p.originCityId] || bestSpot;
+        const city = spots[p.homeId] || spots[curCityId] || bestSpot;
         if (city) {
           const levy = Math.min(p.wealth, income * 0.015 + civicTax);
           city.treasury += levy;
@@ -5437,7 +5405,7 @@
         }
 
         // Dynamic political coalition realignment (spectrum inertia + volatility + recruitment + conviction persuasion)
-        if (doSocial && p.age >= 16 && p.politicsCooldown <= 0 && Math.random() < realignProb * (0.65 + volat * 1.85) * 3) {
+        if (doSocial && p.age >= 16 && p.politicsCooldown <= 0 && this.random() < realignProb * (0.65 + volat * 1.85) * 3) {
           const isCrisis = shockType === "famine" || shockType === "plague";
           const isBoom = shockType === "boom";
           const loyalty = 0.70 + p.polStrength * 1.15 + (p.age > 35 ? 0.35 : 0);
@@ -5461,7 +5429,7 @@
               + (originBiasPol === c ? 0.16 : 0)
               + (prtPol === c ? prtWeight : 0)
               + antiMonopoly
-              + randRange(-0.42, 0.42);
+              + this.randRange(-0.42, 0.42);
 
             if (c === 0) {
               s += (p.wealth < q25 ? 0.90 : p.wealth < q50 ? 0.30 : -0.25) + (p.age < 32 ? 0.30 : 0) + (isCrisis ? 0.95 : 0);
@@ -5483,10 +5451,11 @@
 
           if (bestC !== p.politics) {
             if (polRecruit[bestC]) polRecruit[bestC].impact++;
+            p.partyReason=polRecruit[bestC]?"recruitment incentives in the vote calculation":"a reassessment of local and personal preferences";
             p.politics = bestC;
             p.politicsCooldown = 6;
             p.polShifts++;
-            p.polStrength = clamp(randRange(0.45, 0.88), 0.15, 1.0);
+            p.polStrength = clamp(this.randRange(0.45, 0.88), 0.15, 1.0);
             this._pushLog(p, `Year ${Math.floor(this.year)}: Joined ${COALITIONS[bestC].name}`, {
               type: "politics",
               badge: "Coalition",
@@ -5527,8 +5496,8 @@
 
         // Seasonal illness flare-ups in crowded or low-wealth pockets
         const baseIllProb = p.wealth < q25 ? 0.00075 : 0.00035;
-        if (!plagueActive && p.infected <= 0 && p.immune <= 0 && neighborCount >= 5 && Math.random() < baseIllProb * resMult * dt) {
-          p.infected = randRange(3.5, 5.5);
+        if (!plagueActive && p.infected <= 0 && p.immune <= 0 && neighborCount >= 5 && this.random() < baseIllProb * resMult * dt) {
+          p.infected = this.randRange(3.5, 5.5);
           this._pushLog(p, `Year ${Math.floor(this.year)}: Contracted seasonal illness`, {
             type: "illness",
             badge: "Illness",
@@ -5566,7 +5535,7 @@
         let dies = p.health <= 0.02;
         if (!dies && p.age > p.lifespan * 0.80) {
           const over = (p.age - p.lifespan * 0.80) / (p.lifespan * 0.20);
-          if (Math.random() < (0.025 + 0.42 * over * over) * dYears) dies = true;
+          if (this.random() < (0.025 + 0.42 * over * over) * dYears) dies = true;
         }
         if (dies) {
           deaths.push(p);
@@ -5587,15 +5556,15 @@
         if (spotCount > 0) nearSpot = this._nearestSpotInfo(mother.x, mother.z);
         const fallbackSpot = nearSpot || (spotCount > 0 ? spots[0] : null);
 
-        let childPol = Math.random() < 0.5 ? mother.politics : father.politics;
-        if (Math.random() < 0.16) {
-          childPol = Math.random() < 0.35 ? this.activePolEra : clamp(childPol + (Math.random() < 0.5 ? -1 : 1), 0, COALITIONS.length - 1);
+        let childPol = this.random() < 0.5 ? mother.politics : father.politics;
+        if (this.random() < 0.16) {
+          childPol = this.random() < 0.35 ? this.activePolEra : clamp(childPol + (this.random() < 0.5 ? -1 : 1), 0, COALITIONS.length - 1);
         }
 
-        let childRel = Math.random() < 0.5 ? mother.religion : father.religion;
-        if (Math.random() < 0.16 && fallbackSpot) {
+        let childRel = this.random() < 0.5 ? mother.religion : father.religion;
+        if (this.random() < 0.16 && fallbackSpot) {
           const secWeight = shockType === "boom" ? 0.38 : (shockType === "famine" || shockType === "plague") ? 0.14 : 0.30;
-          const r = Math.random();
+          const r = this.random();
           if (r < 0.40) {
             childRel = globalRelShare[this.activeFaithEra] < 0.38 ? this.activeFaithEra : fallbackSpot.faithBias;
           } else if (r < 0.40 + secWeight) {
@@ -5607,7 +5576,7 @@
 
         mother._birthHuddle = null;
         father._birthHuddlePartner = null;
-        const bAng = randRange(0, Math.PI * 2);
+        const bAng = this.randRange(0, Math.PI * 2);
         const mx = (mother.x + father.x) * 0.5;
         const mz = (mother.z + father.z) * 0.5;
         let bx = clamp(mx + Math.cos(bAng) * 11, 24, this.worldW - 24);
@@ -5627,19 +5596,19 @@
         const child = this._spawnPerson({
           x: bx,
           z: bz,
-          sex: Math.random() < 0.5 ? "F" : "M",
+          sex: this.random() < 0.5 ? "F" : "M",
           age: 0,
-          lifespan: clamp((mother.lifespan + father.lifespan) * 0.5 + randRange(-7, 7), 70, 102),
+          lifespan: clamp((mother.lifespan + father.lifespan) * 0.5 + this.randRange(-7, 7), 70, 102),
           health: clamp((mother.health + father.health) * 0.5 + 0.1, 0.68, 1.0),
           wealth: 5 + mGift + fGift,
           politics: childPol,
           religion: childRel,
           moral: this._pickChildMoral(mother, father),
-          polStrength: clamp((mother.polStrength + father.polStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
-          faithStrength: clamp((mother.faithStrength + father.faithStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
-          moralStrength: clamp(((mother.moralStrength || 0.6) + (father.moralStrength || 0.6)) * 0.5 + randRange(-0.16, 0.16), 0.22, 0.98),
+          polStrength: clamp((mother.polStrength + father.polStrength) * 0.5 + this.randRange(-0.18, 0.18), 0.18, 0.98),
+          faithStrength: clamp((mother.faithStrength + father.faithStrength) * 0.5 + this.randRange(-0.18, 0.18), 0.18, 0.98),
+          moralStrength: clamp(((mother.moralStrength || 0.6) + (father.moralStrength || 0.6)) * 0.5 + this.randRange(-0.16, 0.16), 0.22, 0.98),
           generation: Math.max(mother.generation, father.generation) + 1,
-          surname: Math.random() < 0.5 ? father.surname : mother.surname,
+          surname: this.random() < 0.5 ? father.surname : mother.surname,
           parentIds: [mother.id, father.id],
           primaryParent: mother,
           originCityId: nearSpot ? nearSpot.id : -1,
@@ -5647,6 +5616,7 @@
           logMsg: `Year ${Math.floor(this.year)}: Born to ${mother.name} & ${father.name}`
         });
 
+        this.community.inherit(child,mother,father);
         mother.childrenIds.push(child.id);
         father.childrenIds.push(child.id);
         this._pushLog(mother, `Year ${Math.floor(this.year)}: Child ${child.name} born`, {
@@ -5679,7 +5649,7 @@
       }
 
       // Post-integration solid-body collision & elastic bounce resolution
-      this._resolveSolidCollisions(true, 3, false);
+      this._resolveSolidCollisions(true, 2, false);
 
       // Face-forward displacement EMA smoothing & zero-allocation ground trail ring buffer
       const invDt = 1 / dt;
@@ -5819,7 +5789,7 @@
                 text: `Inherited ${partnerShare.toFixed(1)} cr from ${p.name}`,
                 color: "#d4a259"
               });
-              if (livingKids.length === 0 && partnerShare >= 20 && Math.random() < 0.45) {
+              if (livingKids.length === 0 && partnerShare >= 20 && this.random() < 0.45) {
                 this._emitChat("inherit", partner, this._eventChatLine("inherit", { target: pFirst }), "#f59e0b", "◈", 3, 11.5);
               } else {
                 this._emitChat("loss", partner, this._eventChatLine("loss", { target: pFirst }), "#94a3b8", "†", 4, 12.5);
@@ -5867,20 +5837,20 @@
       }
 
       // Rescue guard
-      if (this.people.length < 120 && Math.random() < 1.5 * dt) {
-        const spot = pick(this.hotspots);
+      if (this.people.length < 120 && this.random() < 1.5 * dt) {
+        const spot = this.pick(this.hotspots);
         this._spawnPerson({
-          x: clamp(spot.x + randRange(-80, 80), 40, this.worldW - 40),
-          z: clamp(spot.z + randRange(-80, 80), 40, this.worldD - 40),
-          sex: Math.random() < 0.5 ? "F" : "M",
-          age: randRange(20, 32),
-          lifespan: randRange(76, 94),
+          x: clamp(spot.x + this.randRange(-80, 80), 40, this.worldW - 40),
+          z: clamp(spot.z + this.randRange(-80, 80), 40, this.worldD - 40),
+          sex: this.random() < 0.5 ? "F" : "M",
+          age: this.randRange(20, 32),
+          lifespan: this.randRange(76, 94),
           health: 0.9,
           wealth: 15,
-          politics: (Math.random() * COALITIONS.length) | 0,
-          religion: (Math.random() * RELIGIONS.length) | 0,
+          politics: (this.random() * COALITIONS.length) | 0,
+          religion: (this.random() * RELIGIONS.length) | 0,
           generation: 1,
-          surname: pick(LAST_NAMES),
+          surname: this.pick(LAST_NAMES),
           parentIds: [],
           primaryParent: null,
           logMsg: `Year ${Math.floor(this.year)}: Arrived as migrant`
@@ -5908,533 +5878,6 @@
       if (this.history.length > 240) {
         this.history.shift();
       }
-    }
-
-    cueUpcomingEvent(kind, excludeId = null) {
-      const people = this.people;
-      const n = people.length;
-      if (n === 0) return null;
-      const start = (Math.random() * n) | 0;
-
-      if (kind === "births") {
-        let best = null;
-        let bestCooldown = Infinity;
-        for (let step = 0; step < Math.min(n, 450); step++) {
-          const p = people[(start + step) % n];
-          if (!p.alive || p.id === excludeId || p.sex !== "F" || !p.partner || !p.partner.alive) continue;
-          if (p.age < 18 || p.age > 47 || p.health <= 0.45) continue;
-          const prt = p.partner;
-          if (prt.age < 18 || prt.age > 56 || prt.health <= 0.40) continue;
-          const d2 = (prt.x - p.x) ** 2 + (prt.z - p.z) ** 2;
-          if (d2 > 110 * 110) continue;
-          if (p.birthCooldown < bestCooldown) {
-            bestCooldown = p.birthCooldown;
-            best = p;
-            if (p.birthCooldown <= 0.25) break;
-          }
-        }
-        if (best) {
-          best.birthCooldown = Math.max(best.birthCooldown, 1.2);
-          const prt = best.partner;
-          best._birthHuddle = { father: prt, timer: 6.5, closeTime: 0, cued: true };
-          prt._birthHuddlePartner = best;
-          return {
-            kind: "births",
-            personId: best.id,
-            partnerId: prt.id,
-            x: (best.x + prt.x) * 0.5,
-            z: (best.z + prt.z) * 0.5,
-            label: `Expecting · ${best.name} & ${prt.name}`,
-            pitch: 0.24,
-            distance: 265,
-            yawOffset: 0.28
-          };
-        }
-        return null;
-      }
-
-      if (kind === "souls") {
-        let best = null;
-        let bestScore = -1e9;
-        for (let step = 0; step < Math.min(n, 500); step++) {
-          const p = people[(start + step) % n];
-          if (!p.alive || p.id === excludeId) continue;
-          const sc = (p.age / Math.max(1, p.lifespan)) * 2.0 + (1 - p.health) * 2.5;
-          if (sc > bestScore) {
-            bestScore = sc;
-            best = p;
-          }
-        }
-        if (best) {
-          return {
-            kind: "souls",
-            personId: best.id,
-            partnerId: null,
-            x: best.x,
-            z: best.z,
-            label: `Twilight · ${best.name}`,
-            pitch: 0.20,
-            distance: 270,
-            yawOffset: 0.32
-          };
-        }
-        return null;
-      }
-
-      if (kind === "bonds") {
-        const singles = [];
-        for (let step = 0; step < Math.min(n, 420); step++) {
-          const p = people[(start + step) % n];
-          if (!p.alive || p.id === excludeId || p.partner !== null || p.bondCooldown > 0) continue;
-          if (p.age < 18 || p.age > 56 || p.health <= 0.40) continue;
-          singles.push(p);
-        }
-        let bestA = null;
-        let bestB = null;
-        let bestD2 = 90 * 90;
-        for (let i = 0; i < singles.length; i++) {
-          const a = singles[i];
-          for (let j = i + 1; j < singles.length; j++) {
-            const b = singles[j];
-            if (a.sex === b.sex || this._isCloseKin(a, b)) continue;
-            const d2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
-            if (d2 < bestD2) {
-              bestD2 = d2;
-              bestA = a;
-              bestB = b;
-            }
-          }
-        }
-        if (bestA && bestB) {
-          return {
-            kind: "bonds",
-            personId: bestA.id,
-            partnerId: bestB.id,
-            x: (bestA.x + bestB.x) * 0.5,
-            z: (bestA.z + bestB.z) * 0.5,
-            label: `Meeting · ${bestA.name} & ${bestB.name}`,
-            pitch: 0.24,
-            distance: 260,
-            yawOffset: 0.26
-          };
-        }
-        return null;
-      }
-
-      if (kind === "shifts") {
-        let pickAgent = null;
-        for (let step = 0; step < Math.min(n, 250); step++) {
-          const p = people[(start + step) % n];
-          if (!p.alive || p.id === excludeId || p.age < 15) continue;
-          pickAgent = p;
-          break;
-        }
-        if (pickAgent) {
-          const isFaith = Math.random() < 0.35;
-          let targetPol = pickAgent.politics;
-          let targetRel = pickAgent.religion;
-          if (isFaith) {
-            targetRel = this.activeFaithEra !== pickAgent.religion
-              ? this.activeFaithEra
-              : (pickAgent.religion + 1 + ((Math.random() * (RELIGIONS.length - 1)) | 0)) % RELIGIONS.length;
-          } else {
-            targetPol = this.activePolEra !== pickAgent.politics
-              ? this.activePolEra
-              : (pickAgent.politics + 1 + ((Math.random() * (COALITIONS.length - 1)) | 0)) % COALITIONS.length;
-          }
-          return {
-            kind: "shifts",
-            personId: pickAgent.id,
-            partnerId: null,
-            shiftType: isFaith ? "faith" : "politics",
-            targetPol,
-            targetRel,
-            x: pickAgent.x,
-            z: pickAgent.z,
-            label: `Turning point · ${pickAgent.name}`,
-            pitch: 0.26,
-            distance: 275,
-            yawOffset: 0.28
-          };
-        }
-        return null;
-      }
-
-      if (kind === "crisis") {
-        let best = null;
-        let bestScore = -1e9;
-        for (let step = 0; step < Math.min(n, 450); step++) {
-          const p = people[(start + step) % n];
-          if (!p.alive || p.id === excludeId) continue;
-          const sc = (p.infected > 0 ? 4.0 : 0) + (1 - p.health) * 2.5;
-          if (sc > bestScore) {
-            bestScore = sc;
-            best = p;
-            if (p.infected > 0 && p.health < 0.35) break;
-          }
-        }
-        if (best) {
-          return {
-            kind: "crisis",
-            personId: best.id,
-            partnerId: null,
-            x: best.x,
-            z: best.z,
-            label: `Health watch · ${best.name}`,
-            pitch: 0.25,
-            distance: 275,
-            yawOffset: 0.28
-          };
-        }
-        return null;
-      }
-
-      return null;
-    }
-
-    getCuePosition(cue) {
-      if (!cue) return { x: this.worldW * 0.5, z: this.worldD * 0.5, valid: false };
-      const p = this.getPerson(cue.personId);
-      if (!p || !p.alive) return { x: cue.x, z: cue.z, valid: false };
-      if (cue.partnerId !== null && cue.partnerId !== undefined) {
-        const prt = this.getPerson(cue.partnerId);
-        if (!prt || !prt.alive) return { x: p.x, z: p.z, valid: false };
-        let ready = true;
-        if (cue.kind === "births") {
-          const dx = prt.x - p.x;
-          const dz = prt.z - p.z;
-          const d = Math.hypot(dx, dz);
-          let momErr = Math.atan2(dx, dz) - p.facing;
-          while (momErr > Math.PI) momErr -= Math.PI * 2;
-          while (momErr < -Math.PI) momErr += Math.PI * 2;
-          let dadErr = Math.atan2(-dx, -dz) - prt.facing;
-          while (dadErr > Math.PI) dadErr -= Math.PI * 2;
-          while (dadErr < -Math.PI) dadErr += Math.PI * 2;
-          ready = d <= (p.r + prt.r) * 0.80 && Math.abs(momErr) < 0.38 && Math.abs(dadErr) < 0.38;
-        }
-        return { x: (p.x + prt.x) * 0.5, z: (p.z + prt.z) * 0.5, valid: true, ready };
-      }
-      return { x: p.x, z: p.z, valid: true };
-    }
-
-    triggerCuedEvent(cue) {
-      if (!cue) return { triggered: false };
-      const spots = this.hotspots;
-      const spotCount = spots.length;
-      const shockType = this.shock ? this.shock.type : null;
-
-      if (cue.kind === "births") {
-        const mother = this.getPerson(cue.personId);
-        const father = this.getPerson(cue.partnerId);
-        if (!mother || !mother.alive || !father || !father.alive) {
-          return { triggered: false };
-        }
-        mother.birthCooldown = randRange(1.8, 3.2);
-        father.birthCooldown = mother.birthCooldown;
-        mother._birthHuddle = null;
-        father._birthHuddlePartner = null;
-        const dxPair = father.x - mother.x;
-        const dzPair = father.z - mother.z;
-        const dPair = Math.hypot(dxPair, dzPair);
-        const targetTouch = (mother.r + father.r) * 0.60;
-        let mx = (mother.x + father.x) * 0.5;
-        let mz = (mother.z + father.z) * 0.5;
-        if (dPair > (mother.r + father.r) * 0.80) {
-          const ang = dPair > 0.01 ? Math.atan2(dzPair, dxPair) : randRange(0, Math.PI * 2);
-          mother.x = clamp(mx - Math.cos(ang) * targetTouch * 0.5, 24, this.worldW - 24);
-          mother.z = clamp(mz - Math.sin(ang) * targetTouch * 0.5, 24, this.worldD - 24);
-          father.x = clamp(mx + Math.cos(ang) * targetTouch * 0.5, 24, this.worldW - 24);
-          father.z = clamp(mz + Math.sin(ang) * targetTouch * 0.5, 24, this.worldD - 24);
-          mx = (mother.x + father.x) * 0.5;
-          mz = (mother.z + father.z) * 0.5;
-        }
-        mother.facing = Math.atan2(father.x - mother.x, father.z - mother.z);
-        father.facing = Math.atan2(mother.x - father.x, mother.z - father.z);
-        const mGift = Math.min(mother.wealth * 0.16, 12);
-        const fGift = Math.min(father.wealth * 0.16, 12);
-        mother.wealth = Math.max(0, mother.wealth - mGift);
-        father.wealth = Math.max(0, father.wealth - fGift);
-
-        let childPol = Math.random() < 0.5 ? mother.politics : father.politics;
-        if (Math.random() < 0.16) {
-          childPol = Math.random() < 0.35 ? this.activePolEra : clamp(childPol + (Math.random() < 0.5 ? -1 : 1), 0, COALITIONS.length - 1);
-        }
-
-        let childRel = Math.random() < 0.5 ? mother.religion : father.religion;
-        if (Math.random() < 0.16 && spotCount > 0) {
-          let nearSpot = spots[0];
-          let nearD2 = Infinity;
-          for (let h = 0; h < spotCount; h++) {
-            const s = spots[h];
-            const d2 = (s.x - mother.x) ** 2 + (s.z - mother.z) ** 2;
-            if (d2 < nearD2) {
-              nearD2 = d2;
-              nearSpot = s;
-            }
-          }
-          const secWeight = shockType === "boom" ? 0.38 : (shockType === "famine" || shockType === "plague") ? 0.14 : 0.30;
-          const r = Math.random();
-          if (r < 0.40) {
-            childRel = this.activeFaithEra;
-          } else if (r < 0.40 + secWeight) {
-            childRel = 4;
-          } else {
-            childRel = nearSpot.faithBias;
-          }
-        }
-
-        const bAng = randRange(0, Math.PI * 2);
-        const cuedOriginSpot = spotCount > 0 ? this._nearestSpotInfo(mx, mz) : null;
-        const child = this._spawnPerson({
-          x: clamp(mx + Math.cos(bAng) * 11, 24, this.worldW - 24),
-          z: clamp(mz + Math.sin(bAng) * 11, 24, this.worldD - 24),
-          sex: Math.random() < 0.5 ? "F" : "M",
-          age: 0,
-          lifespan: clamp((mother.lifespan + father.lifespan) * 0.5 + randRange(-7, 7), 70, 102),
-          health: clamp((mother.health + father.health) * 0.5 + 0.1, 0.68, 1.0),
-          wealth: 5 + mGift + fGift,
-          politics: childPol,
-          religion: childRel,
-          moral: this._pickChildMoral(mother, father),
-          polStrength: clamp((mother.polStrength + father.polStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
-          faithStrength: clamp((mother.faithStrength + father.faithStrength) * 0.5 + randRange(-0.18, 0.18), 0.18, 0.98),
-          moralStrength: clamp(((mother.moralStrength || 0.6) + (father.moralStrength || 0.6)) * 0.5 + randRange(-0.16, 0.16), 0.22, 0.98),
-          generation: Math.max(mother.generation, father.generation) + 1,
-          surname: Math.random() < 0.5 ? father.surname : mother.surname,
-          parentIds: [mother.id, father.id],
-          primaryParent: mother,
-          originCityId: cuedOriginSpot ? cuedOriginSpot.id : -1,
-          originName: cuedOriginSpot ? cuedOriginSpot.name : "Frontier",
-          logMsg: `Year ${Math.floor(this.year)}: Born to ${mother.name} & ${father.name}`
-        });
-
-        mother.childrenIds.push(child.id);
-        father.childrenIds.push(child.id);
-        this._pushLog(mother, `Year ${Math.floor(this.year)}: Child ${child.name} born`, {
-          type: "birth",
-          badge: "New Child",
-          text: `Had child ${child.name} with ${father.name}`,
-          color: "#6ea4b8"
-        });
-        this._pushLog(father, `Year ${Math.floor(this.year)}: Child ${child.name} born`, {
-          type: "birth",
-          badge: "New Child",
-          text: `Had child ${child.name} with ${mother.name}`,
-          color: "#6ea4b8"
-        });
-        this.totalBirths++;
-        this._emitFx("birth", child.x, 0, child.z, "#ffd86b", 44, child.id, {
-          sex: child.sex,
-          r: child.r || 4.0,
-          height: child.height || 10.0,
-          facing: child.facing || 0,
-          politics: child.politics,
-          religion: child.religion,
-          wealth: child.wealth,
-          age: 0,
-          health: 1.0
-        });
-        this._recordAction("birth", child.x, child.z, `Newborn ${child.name}`, child.id);
-        const cFirst = child.name.split(" ")[0];
-        this._emitChat("birth", mother, this._eventChatLine("birth", { child: cFirst }), "#fde047", "✦", 4, 13.0);
-        this._resolveSolidCollisions(true, 2, false);
-        return { triggered: true, x: child.x, z: child.z, label: `Newborn ${child.name}`, focusId: child.id };
-      }
-
-      if (cue.kind === "souls") {
-        const p = this.getPerson(cue.personId);
-        if (!p || !p.alive) return { triggered: false };
-        p.alive = false;
-        this._succeedMonarch(p);
-        p.health = 0;
-        p.deathYear = this.year;
-        this.totalDeaths++;
-        this._pushLog(p, `Year ${Math.floor(this.year)}: Passed away at age ${Math.floor(p.age)}`, {
-          type: "death",
-          badge: "Deceased",
-          text: `Passed away at age ${Math.floor(p.age)}`,
-          color: "#8b9bb4"
-        });
-        this._emitFx("death", p.x, 0, p.z, "#a8d5e5", 42, p.id, {
-          sex: p.sex,
-          r: p.r || 6.5,
-          height: p.height || 22,
-          facing: p.facing || 0,
-          politics: p.politics,
-          religion: p.religion,
-          wealth: p.wealth,
-          age: p.age,
-          health: 0.2
-        });
-        this._recordAction("death", p.x, p.z, `${p.name} passed away`, p.id);
-
-        let estate = p.wealth;
-        const partner = p.partner;
-        const pFirst = p.name.split(" ")[0];
-        if (estate > 0.5) {
-          const livingKids = p.childrenIds
-            .map((cid) => this.archive.get(cid))
-            .filter((c) => c && c.alive);
-          if (partner && partner.alive) {
-            const partnerShare = livingKids.length > 0 ? estate * 0.5 : estate;
-            partner.wealth += partnerShare;
-            estate -= partnerShare;
-            partner.partner = null;
-            partner.partnerId = null;
-            partner.widowed = true;
-            partner.bondCooldown = 1.5;
-            this._pushLog(partner, `Year ${Math.floor(this.year)}: Inherited ${partnerShare.toFixed(1)} from ${p.name}`, {
-              type: "inherit",
-              badge: "Inherited",
-              text: `Inherited ${partnerShare.toFixed(1)} cr from ${p.name}`,
-              color: "#d4a259"
-            });
-            if (livingKids.length === 0 && partnerShare >= 20 && Math.random() < 0.45) {
-              this._emitChat("inherit", partner, this._eventChatLine("inherit", { target: pFirst }), "#f59e0b", "◈", 3, 11.5);
-            } else {
-              this._emitChat("loss", partner, this._eventChatLine("loss", { target: pFirst }), "#94a3b8", "†", 4, 12.5);
-            }
-          }
-          if (livingKids.length > 0 && estate > 0.1) {
-            const each = estate / livingKids.length;
-            estate = 0;
-            for (let k = 0; k < livingKids.length; k++) {
-              livingKids[k].wealth += each;
-              this._pushLog(livingKids[k], `Year ${Math.floor(this.year)}: Inherited ${each.toFixed(1)} from ${p.name}`, {
-                type: "inherit",
-                badge: "Inherited",
-                text: `Inherited ${each.toFixed(1)} cr from ${p.name}`,
-                color: "#d4a259"
-              });
-            }
-            this._emitChat("inherit", livingKids[0], this._eventChatLine("inherit", { target: pFirst }), "#f59e0b", "◈", 3, 11.5);
-          }
-          if (estate > 0.5) {
-            this._distributeHeirlessEstate(p, estate);
-          }
-        } else if (partner) {
-          if (partner.alive) {
-            partner.widowed = true;
-            partner.bondCooldown = 1.5;
-            this._pushLog(partner, `Year ${Math.floor(this.year)}: Partner ${p.name} passed away`, {
-              type: "loss",
-              badge: "Loss",
-              text: `Partner ${p.name} passed away`,
-              color: "#8b9bb4"
-            });
-            this._emitChat("loss", partner, this._eventChatLine("loss", { target: pFirst }), "#94a3b8", "†", 4, 12.5);
-          }
-          partner.partner = null;
-          partner.partnerId = null;
-        }
-        p.partner = null;
-        p.wealth = 0;
-        p.trailCount = 0;
-        const idx = this.people.indexOf(p);
-        if (idx >= 0) this.people.splice(idx, 1);
-        return { triggered: true, x: p.x, z: p.z, label: `${p.name} passed away`, focusId: p.id };
-      }
-
-      if (cue.kind === "bonds") {
-        const a = this.getPerson(cue.personId);
-        const b = this.getPerson(cue.partnerId);
-        if (!a || !a.alive || !b || !b.alive || a.partner !== null || b.partner !== null) {
-          return { triggered: false };
-        }
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const dist = Math.hypot(dx, dz) || 1;
-        if (dist > 34) {
-          const midX = (a.x + b.x) * 0.5;
-          const midZ = (a.z + b.z) * 0.5;
-          a.x = clamp(midX - (dx / dist) * 13, 24, this.worldW - 24);
-          a.z = clamp(midZ - (dz / dist) * 13, 24, this.worldD - 24);
-          b.x = clamp(midX + (dx / dist) * 13, 24, this.worldW - 24);
-          b.z = clamp(midZ + (dz / dist) * 13, 24, this.worldD - 24);
-        }
-        a.partnerId = b.id;
-        a.partner = b;
-        a.widowed = false;
-        b.partnerId = a.id;
-        b.partner = a;
-        b.widowed = false;
-        this._pushLog(a, `Year ${Math.floor(this.year)}: Bonded with ${b.name}`, {
-          type: "bond",
-          badge: "Bonded",
-          text: `Bonded with ${b.name}`,
-          color: "#d4a259"
-        });
-        this._pushLog(b, `Year ${Math.floor(this.year)}: Bonded with ${a.name}`, {
-          type: "bond",
-          badge: "Bonded",
-          text: `Bonded with ${a.name}`,
-          color: "#d4a259"
-        });
-        const mx = (a.x + b.x) * 0.5;
-        const mz = (a.z + b.z) * 0.5;
-        this._emitFx("pair", mx, 0, mz, "#d4a259", 36, a.id);
-        this._recordAction("bond", mx, mz, `${a.name} & ${b.name} bonded`, a.id);
-        this._emitChat("bond", a, this._eventChatLine("bond", { target: b.name.split(" ")[0] }), "#f4b860", "♥", 4, 12.5, b.id);
-        return { triggered: true, x: mx, z: mz, label: `${a.name} & ${b.name} bonded`, focusId: a.id };
-      }
-
-      if (cue.kind === "shifts") {
-        const p = this.getPerson(cue.personId);
-        if (!p || !p.alive) return { triggered: false };
-        if (cue.shiftType === "faith") {
-          p.religion = cue.targetRel;
-          p.religionCooldown = 28;
-          p.conversions++;
-          p.faithStrength = clamp(randRange(0.68, 0.96), 0.15, 1.0);
-          const fname = RELIGIONS[p.religion].name;
-          const fcol = RELIGIONS[p.religion].color;
-          this._pushLog(p, `Year ${Math.floor(this.year)}: Embraced ${fname}`, {
-            type: "faith",
-            badge: "Converted",
-            text: `Adopted ${fname} faith`,
-            color: fcol
-          });
-          this._emitFx("convert", p.x, 0, p.z, fcol, 38, p.id);
-          this._recordAction("faith", p.x, p.z, `${p.name} adopted ${fname}`, p.id);
-          this._emitChat("faith", p, this._eventChatLine("faith", { faith: fname }), fcol, "✧", 3, 11.5);
-          return { triggered: true, x: p.x, z: p.z, label: `${p.name} adopted ${fname}`, focusId: p.id };
-        }
-        p.politics = cue.targetPol;
-        p.politicsCooldown = 1.6;
-        p.polShifts++;
-        p.polStrength = clamp(randRange(0.45, 0.88), 0.15, 1.0);
-        const pname = COALITIONS[p.politics].name;
-        const pcol = COALITIONS[p.politics].color;
-        this._pushLog(p, `Year ${Math.floor(this.year)}: Joined ${pname}`, {
-          type: "politics",
-          badge: "Realigned",
-          text: `Aligned with ${pname}`,
-          color: pcol
-        });
-        this._emitFx("shift", p.x, 0, p.z, pcol, 38, p.id);
-        this._recordAction("politics", p.x, p.z, `${p.name} joined ${pname}`, p.id);
-        this._emitChat("politics", p, this._eventChatLine("politics", { pol: pname }), pcol, "▲", 3, 11.5);
-        return { triggered: true, x: p.x, z: p.z, label: `${p.name} joined ${pname}`, focusId: p.id };
-      }
-
-      if (cue.kind === "crisis") {
-        const p = this.getPerson(cue.personId);
-        if (!p || !p.alive) return { triggered: false };
-        p.health = Math.min(p.health, 0.18);
-        p.infected = Math.max(p.infected, 3.0);
-        this._pushLog(p, `Year ${Math.floor(this.year)}: Fell critically ill`, {
-          type: "illness",
-          badge: "Illness",
-          text: "Health dropped to critical level",
-          color: "#c9645b"
-        });
-        this._emitFx("illness", p.x, 0, p.z, "#d95c54", 44, p.id);
-        this._recordAction("illness", p.x, p.z, `Outbreak · ${p.name}`, p.id);
-        this._emitChat("outbreak", p, this._eventChatLine("outbreak"), "#fb7185", "!", 4, 12.0);
-        return { triggered: true, x: p.x, z: p.z, label: `Outbreak · ${p.name}`, focusId: p.id };
-      }
-
-      return { triggered: false };
     }
 
     getActionFocus(kind = "horizon", beat = 0) {
@@ -6530,8 +5973,8 @@
           }
         }
         if (bestFx) {
-          const actMatch = this.recentActions.find((a) => a.personId === bestFx.personId && sp.actTypes.includes(a.type));
-          const defLabel = k === "births" ? "Joyful birth" : k === "bonds" ? "Couple bonding" : k === "crisis" ? (bestFx.type === "capture" ? "City Hall captured!" : "Street skirmish") : "Soul ascending";
+          const actMatch = bestFx.personId>=0 && this.recentActions.findLast(a=>a.personId===bestFx.personId && this._civicTime-a.time<=5 && sp.actTypes.includes(a.type));
+          const defLabel = k === "births" ? "Joyful birth" : k === "bonds" ? "Couple bonding" : k === "crisis" ? (bestFx.type === "capture" ? "City Hall captured!" : "Street skirmish") : k === "shifts" ? "Affiliation change" : "Soul ascending";
           return {
             kind: k,
             x: bestFx.x,
@@ -6547,7 +5990,7 @@
 
         for (let i = this.recentActions.length - 1; i >= 0; i--) {
           const a = this.recentActions[i];
-          if (sp.actTypes.includes(a.type)) {
+          if (sp.actTypes.includes(a.type) && this._civicTime-a.time<=8) {
             return {
               kind: k,
               x: a.x,
@@ -6578,7 +6021,7 @@
               kind: k,
               x: sx / cnt,
               z: sz / cnt,
-              label: "Critical health cluster",
+              label: "Residents in poor health",
               pitch: sp.pitch,
               distance: sp.distance,
               yawOffset: sp.yawOffset,

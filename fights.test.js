@@ -23,13 +23,15 @@ test("fight consequences and recovery", () => {
     assert.equal(a.fights, null, "no outcome while approaching");
     for (let i = 0; i < 90; i++) sim.step(1/30);
     assert.equal(a.fights.wins, 1);
+    assert.ok(a._fightReaction > 0 && a._fightReaction < 1);
+    assert.ok(b._fightReaction < 0 && b._fightReaction > -1);
     assert.equal(b.fights.losses, 1);
     assert.equal(b.fights.grudges[0].id, a.id);
     assert.equal(relative.fights.grudges[0].family, true);
     assert.ok(b.fights.injury > 0 && b.fights.fear > 0 && a.fights.confidence > 0);
     assert.ok(b.lifeLog.some(line => line.includes(a.name)));
 
-    Math.random = () => 0.1;
+    sim.random = () => 0.1;
     sim.activePreset = "revolution";
     Object.assign(a, { politics: 0, health: 1, wealth: 20 });
     Object.assign(b, { politics: 1, health: 0.6, wealth: 50 });

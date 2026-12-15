@@ -12,9 +12,10 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=1.11.0" />
   <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png?v=1.11.0" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=1.11.0" />
-  <link rel="stylesheet" href="styles.css?v=1.11.0" />
+  <link rel="stylesheet" href="styles.css?v=1.12.0" />
 </head>
 <body>
+  <button type="button" id="sound-prompt" hidden>Tap to enable sound</button>
   <canvas id="sim-canvas"></canvas>
   <canvas id="label-canvas"></canvas>
   <svg id="follow-connector" class="follow-connector hidden" aria-hidden="true">
@@ -465,6 +466,19 @@
           <canvas width="540" height="142" id="drama-chart" role="img" aria-label="Recent simulation history"></canvas>
           <div class="civic-note" id="chart-range"></div>
           <div id="scenario-results"></div>
+          <details id="replay-panel">
+            <summary>Replay and compare city history</summary>
+            <p>Recent samples from A and B, aligned by time since recording began. Circle size shows residents. Red indicates a siege. The live world keeps running.</p>
+            <canvas id="replay-map" width="600" height="255" style="width:100%;border-radius:10px" aria-label="Recorded city populations and sieges"></canvas>
+            <div id="replay-clock"></div>
+            <input id="replay-time" type="range" min="0" max="0" step="1" style="width:100%" aria-label="Replay seconds">
+            <div class="civic-grid">
+              <button type="button" class="lens-chip" id="replay-play">Play</button>
+              <button type="button" class="lens-chip" id="replay-refresh">Refresh history</button>
+            </div>
+            <div id="replay-diff"></div>
+            <div id="replay-news"></div>
+          </details>
           <details><summary>Live city treasuries &amp; movements</summary><div id="city-ledger"></div></details>
         </div>
       </div>
@@ -528,9 +542,13 @@
   </div>
 
   <audio id="demo-audio" playsinline webkit-playsinline preload="auto" style="display:none"></audio>
-  <script src="sim.js?v=1.11.0"></script>
-  <script src="renderer.js?v=1.11.0"></script>
-  <script src="director.js?v=1.11.0"></script>
-  <script src="main.js?v=1.11.0"></script>
+  <script src="community.js?v=1.12.0"></script>
+  <script src="conversations.js?v=1.12.0"></script>
+  <script src="sim.js?v=1.12.11"></script>
+  <script src="balloons.js?v=1.12.6"></script>
+  <script src="renderer.js?v=1.12.13"></script>
+  <script src="director.js?v=1.12.0"></script>
+  <script src="replay.js?v=1.12.0"></script>
+  <script src="main.js?v=1.12.0"></script>
 </body>
 </html>

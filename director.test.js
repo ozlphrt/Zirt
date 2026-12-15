@@ -26,17 +26,17 @@ test("society reports count distinct switches, sustained moves and rising conver
   assert.deepEqual(sim.societyTrends.map(r=>r.type),["faith"]);
   director.enter(1);
   assert.match(director.note(director.current).text,/8 people switched from Solari to Verdant/);
-  sim._civicTime=47;
+  sim._civicTime=70;
   for(const p of sim.people) sim._observeResident(p,sim.hotspots[1]);
   sim._updateSocietyTrends();
   assert.match(sim.societyTrends.find(r=>r.type==="city").text,/Harbor to Vale/);
-  assert.ok(!director.candidates().some(c=>c.kind==="trend"));
-  sim._civicTime=60;
+  assert.ok(!director.candidates().some(c=>c.report?.type==="faith"));
+  sim._civicTime=72;
   for(let i=0;i<10;i++) sim.recordNewsChat("gift",1);
   sim._updateSocietyTrends();
   assert.ok(!sim.societyTrends.some(r=>r.type==="talk"));
   assert.equal(director.choose().cityId,1);
-  sim._civicTime=80;
+  sim._civicTime=102;
   for(let i=0;i<7;i++) sim.recordNewsChat("politics",i);
   sim._updateSocietyTrends();
   const news=director.choose();
@@ -273,4 +273,21 @@ test("a birth continues the family shot and director travel tracks the child and
   director.update(0.5,1);
   assert.equal(director.current.kind,"generation");
   assert.equal(camera.frame.targetX,246);
+});
+
+test("a city follow-up compares recorded reserves and does not claim causation",()=>{
+  const {sim,city,director}=setup();
+  Object.assign(city,{treasury:250,populationHome:130});
+  director.start({kind:"election",key:"e1",cityId:0,x:city.x,z:city.z,label:"Election"});
+  city.treasury=217;
+  sim._civicTime+=29;
+  assert.equal(director.candidates().length,0);
+  sim._civicTime+=2;
+  const follow=director.choose();
+  const note=director.note(follow);
+  assert.equal(note.title,"Story continues");
+  assert.match(note.text,/Since the election in Harbor, the treasury lost 33 credits/);
+  director.start(follow);
+  sim._civicTime+=20;
+  assert.equal(director.candidates().length,0);
 });
