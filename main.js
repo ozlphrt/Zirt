@@ -2022,7 +2022,7 @@
   }
 
   async function playBulletinClip(clip, token) {
-    const url = "audio/news/" + clip + ".wav?v=1.10.3";
+    const url = "audio/news/" + clip + ".wav?v=1.11.0";
     const current = () => activeCitizenUtterance === token;
     const done = () => { if (current()) finishCitizenVoice(); };
     try {
